@@ -1065,6 +1065,9 @@ test('Moose Droppings: step up, aim, drop, the ball drifts down and wins a prize
   await page.keyboard.up('ArrowRight');
   const aimed = await page.evaluate(() => window.__bb.arcade.active.aim);
   expect(aimed).toBeGreaterThan(info.aim + 0.08);
+  // then drop from a fixed spot: how far a held key steers depends on the machine's key
+  // repeat, and a drop down the edge can miss every nail (no tinks)
+  await page.evaluate(() => window.__bb.arcade.active.setAim(0.02));
 
   // drop: one slow ball, and it lands in a slot and announces the prize
   // (tests share one page, so use a listener of our own: earlier tests left theirs attached)
