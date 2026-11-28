@@ -1,5 +1,5 @@
 // The prize corner by the entrance: a row of capsule-toy (gacha) machines along the
-// front window and a Lucky Hit drop board (the street stall from Shenmue) in the
+// front window and a Moose Droppings drop board (the street stall from Shenmue) in the
 // front-left corner.
 // Playing them and the always-win prize draw come later (docs/roadmap.md), so the
 // moving parts (cranks, ball tray, lights) are kept as separate objects to animate.
@@ -8,16 +8,19 @@ import { DIM, BRAND } from './config.js';
 import { FONT } from './fonts.js';
 import { makeCanvas, rng, shade } from './util.js';
 import { toTexture, neonTexture } from './textures.js';
-import { LUCKY, boardForDay, dayNumber } from './luckyhit-physics.js';
+import { BOARD, boardForDay, dayNumber } from './droppings-physics.js';
+import { customUrl, loadImage, drawCover } from './custom.js';
 
-// One card theme per machine. They line up with the channel's series, so later each
-// machine could hand out tapes from "its" part of the store.
-const GACHA_THEMES = [
-  { body: '#e3262c', title: 'TAPE PALS', bg: ['#ffd23f', '#ff8c1a'], mascot: 'tape' },
-  { body: '#1fa64a', title: 'SNACK PALS', bg: ['#fff3b0', '#ff5d5d'], mascot: 'burger' },
-  { body: '#f2c200', title: 'GAME PALS', bg: ['#9be7ff', '#3d7bff'], mascot: 'controller' },
-  { body: '#2a63d8', title: 'TV PALS', bg: ['#ffc6f0', '#b14dff'], mascot: 'tv' },
+// One theme per machine, and what it gives out: stickers, pins, figurines (prizes.json /
+// custom.json). The cards are generic fillers until custom.json names your own art.
+export const GACHA_THEMES = [
+  { body: '#e3262c', title: 'STICKERS', line: 'PEEL & STICK', bg: ['#ffd23f', '#ff8c1a'], mascot: 'tape', gives: 'sticker' },
+  { body: '#1fa64a', title: 'PINS', line: 'ENAMEL PINS', bg: ['#fff3b0', '#ff5d5d'], mascot: 'burger', gives: 'pin' },
+  { body: '#f2c200', title: 'FIGURINES', line: 'COLLECT THEM ALL', bg: ['#9be7ff', '#3d7bff'], mascot: 'controller', gives: 'figurine' },
+  { body: '#2a63d8', title: 'FIGURINES', line: 'COLLECT THEM ALL', bg: ['#ffc6f0', '#b14dff'], mascot: 'tv', gives: 'figurine' },
 ];
+// (the art you can swap in, and its size in pixels: see docs/custom.md)
+export const ART_SIZES = { gacha: [512, 736], droppingsBoard: [832, 784] };
 const CAPSULE_COLORS = ['#ff3b3b', '#ffb000', '#3ddc84', '#29b6f6', '#b388ff', '#ff4fa3', '#ff7a00', '#ffe14d'];
 
 const GACHA = { W: 0.42, STAND_H: 0.55, BODY_H: 0.36, WIN_H: 0.42, DEPTH: 0.36, SPACING: 0.5 };
@@ -94,17 +97,53 @@ export function buildPrizeCorner({ root, B, mat, plan, colliders }) {
     group.add(neon);
   }
 
-  // ------------------------------------------------------------ Lucky Hit, front-left corner
+  // ------------------------------------------------------------ Moose Droppings, front-left corner
   // today's board (UTC): nail pattern and jackpot slot change every day.
-  // Dev only: ?luckyday=N previews the board N days from now.
-  const preview = import.meta.env?.DEV ? Number(new URLSearchParams(location.search).get('luckyday')) || 0 : 0;
+  // Dev only: ?boardday=N previews the board N days from now.
+  const preview = import.meta.env?.DEV ? Number(new URLSearchParams(location.search).get('boardday')) || 0 : 0;
   const board = boardForDay(dayNumber() + preview);
   const lx = -W / 2 + DIM.WALL_UNIT + 0.62;
   const lz = D / 2 - 0.42;
-  const luckyHit = buildLuckyHitStall(B, mat, mats, group, board, lx, lz, Math.PI);
+  const droppings = buildDroppingsStall(B, mat, mats, group, board, lx, lz, Math.PI);
   colliders.push({ minX: lx - TABLE.W / 2 - 0.02, maxX: lx + TABLE.W / 2 + 0.02, minZ: lz - TABLE.D / 2 - 0.02, maxZ: D / 2 });
 
-  return { group, gachas, luckyHit };
+  return { group, gachas, droppings };
+}
+
+/**
+ * Paint in your own art (custom.json's `art`) as it loads: a label per gacha machine,
+ * and the picture on the Moose Droppings board (behind the nails; the wood, title and
+ * slots stay).
+ */
+export function applyCustomArt(prizes, art = {}) {
+  const swap = (material, canvas) => {
+    const old = material.map;
+    material.map = toTexture(canvas);
+    old?.dispose();
+  };
+  (art.gacha || []).forEach((file, i) => {
+    const g = prizes.gachas[i];
+    if (!file || !g) return;
+    loadImage(customUrl(file)).then((img) => {
+      if (!img) return;
+      const [w, h] = ART_SIZES.gacha;
+      const c = makeCanvas(w, h);
+      drawCover(c.getContext('2d'), img, 0, 0, w, h);
+      swap(g.card.material, c);
+    });
+  });
+  const d = prizes.droppings;
+  if (art.droppingsBoard && d) {
+    loadImage(customUrl(art.droppingsBoard)).then((img) => img && swap(d.face.material, droppingsBoardArt(d.board, img)));
+  }
+}
+
+/** The filler art, as canvases (admin mode offers them as templates to paint over). */
+export function fillerArt() {
+  return {
+    gacha: GACHA_THEMES.map((t, i) => gachaCard(t, 101 + i * 17, 2)),
+    droppingsBoard: boardPanel(ART_SIZES.droppingsBoard[0], ART_SIZES.droppingsBoard[1], null),
+  };
 }
 
 // ------------------------------------------------------------------ gacha machine
@@ -169,7 +208,7 @@ function buildGacha(B, mat, mats, parent, theme, x, z, rotY, seed, capsules) {
       capsules.push({ owner: seed, y: ly, matrix: _m.clone(), color: CAPSULE_COLORS[Math.floor(r() * CAPSULE_COLORS.length)] });
     }
   }
-  return { machine, crank, theme, seed, size: { ...GACHA, standH: sh, bodyH: bh, front } };
+  return { machine, crank, card, theme, seed, size: { ...GACHA, standH: sh, bodyH: bh, front } };
 }
 
 /** All capsules from every machine: two instanced hemispheres (coloured top, clear-ish bottom). */
@@ -190,7 +229,7 @@ function addCapsules(parent, mats, capsules) {
   return { tops, bottoms };
 }
 
-// ------------------------------------------------------------------ Lucky Hit stall
+// ------------------------------------------------------------------ Moose Droppings stall
 
 const TILT = (14 * Math.PI) / 180; // the board leans back against its prop
 const TABLE = { W: 1.0, D: 0.56, H: 0.78 };
@@ -205,9 +244,9 @@ const THEME_STYLE = {
 /**
  * A wooden board leaning on a little table, nails hammered into today's pattern, prize
  * slots along the bottom with a toy standing in front of each. `board` is the board of
- * the day from luckyhit-physics.js; the nails and slots come straight from it.
+ * the day from droppings-physics.js; the nails and slots come straight from it.
  */
-function buildLuckyHitStall(B, mat, mats, parent, board, x, z, rotY) {
+function buildDroppingsStall(B, mat, mats, parent, board, x, z, rotY) {
   const m = new THREE.Matrix4().makeRotationY(rotY).setPosition(x, 0, z);
   const wood = mats.wood;
   // table
@@ -221,7 +260,7 @@ function buildLuckyHitStall(B, mat, mats, parent, board, x, z, rotY) {
   parent.add(stall);
 
   // the board leans back from the table top; everything on it lives in its own space
-  const { W, H, inner, slots, pin, ball, dropY } = LUCKY;
+  const { W, H, inner, slots, pin, ball, dropY } = BOARD;
   const foot = -0.12; // where its bottom edge rests on the table
   const boardGroup = new THREE.Group();
   boardGroup.position.set(0, TABLE.H + (H / 2) * Math.cos(TILT), foot - (H / 2) * Math.sin(TILT));
@@ -240,7 +279,7 @@ function buildLuckyHitStall(B, mat, mats, parent, board, x, z, rotY) {
   B.geomAt(mats.brass, new THREE.CylinderGeometry(0.004, 0.004, 2 * inner, 10).rotateZ(Math.PI / 2).translate(0, dropY + 0.03, 0.02), bm); // drop rail
 
   // painted face: wood, art, slot colours and labels, nail shadows
-  const face = plane(toTexture(luckyBoardArt(board)), W, H);
+  const face = plane(toTexture(droppingsBoardArt(board)), W, H);
   face.position.z = 0.0005;
   boardGroup.add(face);
 
@@ -302,7 +341,7 @@ function buildLuckyHitStall(B, mat, mats, parent, board, x, z, rotY) {
   stall.add(trophy);
 
   // signs on the table: the stall card and today's chalkboard
-  const card = plane(toTexture(luckyCard()), 0.15, 0.19);
+  const card = plane(toTexture(droppingsCard()), 0.15, 0.19);
   card.position.set(0.38, TABLE.H + 0.095, 0.12);
   card.rotation.set(-0.2, -0.25, 0);
   stall.add(card);
@@ -311,7 +350,7 @@ function buildLuckyHitStall(B, mat, mats, parent, board, x, z, rotY) {
   chalk.rotation.set(-0.25, 0.25, 0);
   stall.add(chalk);
 
-  return { stall, board, boardGroup, holder, ball: ballMesh, glow, foot };
+  return { stall, board, boardGroup, face, holder, ball: ballMesh, glow, foot };
 }
 
 // ------------------------------------------------------------------ canvas art
@@ -466,11 +505,13 @@ function mascot(ctx, kind, cx, cy, s) {
   ctx.restore();
 }
 
-function gachaCard(theme, seed) {
+/** A machine's label. `k` scales it up (the admin templates are drawn at twice the size). */
+function gachaCard(theme, seed, k = 1) {
   const w = 256;
   const h = 368;
-  const c = makeCanvas(w, h);
+  const c = makeCanvas(w * k, h * k);
   const ctx = c.getContext('2d');
+  ctx.scale(k, k);
   swirl(ctx, w, h, theme.bg[0], theme.bg[1], w * 0.5, h * 0.55, 8 + (seed % 4), 0.01);
   // title band
   ctx.fillStyle = '#fff';
@@ -482,7 +523,7 @@ function gachaCard(theme, seed) {
   ctx.fillText(theme.title, w / 2, 34, w - 20);
   ctx.fillStyle = '#111';
   ctx.font = `13px ${FONT.pixel}`;
-  ctx.fillText('CAPSULE TOYS', w / 2, 82, w - 20);
+  ctx.fillText(theme.line, w / 2, 82, w - 20);
   mascot(ctx, theme.mascot, w / 2, 190, 1.25);
   // bottom ribbon
   ctx.fillStyle = BRAND.navy;
@@ -499,9 +540,27 @@ function gachaCard(theme, seed) {
   return c;
 }
 
-/** Hand-painted look for the board face: wood planks, the four pals, slot colours. */
-function luckyBoardArt(board) {
-  const { W, H, inner, slots, field } = LUCKY;
+/**
+ * The picture in the middle of the board, behind the nails: your own (`img`), or the
+ * filler (a swirl and the four mascots), at w×h pixels.
+ */
+function boardPanel(w, h, img) {
+  const c = makeCanvas(Math.round(w), Math.round(h));
+  const ctx = c.getContext('2d');
+  if (img) {
+    drawCover(ctx, img, 0, 0, c.width, c.height);
+    return c;
+  }
+  swirl(ctx, c.width, c.height, '#ffd23f', '#ff6a3d', c.width / 2, c.height * 0.55, 12, 0.012);
+  const kinds = ['tape', 'burger', 'controller', 'tv'];
+  const s = c.width / 416; // (the mascots were drawn for the board's own 416px panel)
+  kinds.forEach((kind, i) => mascot(ctx, kind, c.width * (0.25 + (i % 2) * 0.5), c.height * (0.3 + Math.floor(i / 2) * 0.42), 0.95 * s));
+  return c;
+}
+
+/** Hand-painted look for the board face: wood planks, the picture (yours, or the filler), slot colours. */
+function droppingsBoardArt(board, img = null) {
+  const { W, H, inner, slots, field } = BOARD;
   const k = 800; // pixels per metre
   const w = Math.round(W * k);
   const h = Math.round(H * k);
@@ -544,13 +603,10 @@ function luckyBoardArt(board) {
   ctx.beginPath();
   ctx.roundRect(px0, py0, pw, ph, 24);
   ctx.clip();
-  const art = makeCanvas(Math.round(pw), Math.round(ph));
-  swirl(art.getContext('2d'), art.width, art.height, '#ffd23f', '#ff6a3d', art.width / 2, art.height * 0.55, 12, 0.012);
-  ctx.globalAlpha = 0.72; // let the wood show through a little; the nails need to read on top
-  ctx.drawImage(art, px0, py0);
+  // (a little see-through: the wood shows, and the nails read on top)
+  ctx.globalAlpha = img ? 0.88 : 0.72;
+  ctx.drawImage(boardPanel(pw, ph, img), px0, py0, pw, ph);
   ctx.globalAlpha = 1;
-  const kinds = ['tape', 'burger', 'controller', 'tv'];
-  kinds.forEach((kind, i) => mascot(ctx, kind, px0 + pw * (0.25 + (i % 2) * 0.5), py0 + ph * (0.3 + Math.floor(i / 2) * 0.42), 0.95));
   ctx.restore();
   ctx.lineWidth = 6;
   ctx.strokeStyle = '#f4ecd8';
@@ -564,9 +620,9 @@ function luckyBoardArt(board) {
   ctx.font = `46px ${FONT.bungee}`;
   ctx.lineWidth = 8;
   ctx.strokeStyle = '#5a1010';
-  ctx.strokeText('LUCKY HIT', w / 2, Y(LUCKY.dropY - 0.035));
+  ctx.strokeText('MOOSE DROPPINGS', w / 2, Y(BOARD.dropY - 0.035), w - 60);
   ctx.fillStyle = '#ffe14d';
-  ctx.fillText('LUCKY HIT', w / 2, Y(LUCKY.dropY - 0.035));
+  ctx.fillText('MOOSE DROPPINGS', w / 2, Y(BOARD.dropY - 0.035), w - 60);
 
   // slots: tinted backs and labels underneath
   for (const s of board.slots) {
@@ -598,7 +654,7 @@ function luckyBoardArt(board) {
 }
 
 /** The hand-lettered card propped on the table (like the "prize guaranteed" cards in Shenmue). */
-function luckyCard() {
+function droppingsCard() {
   const c = makeCanvas(300, 380);
   const ctx = c.getContext('2d');
   ctx.fillStyle = '#f7f1e1';
@@ -610,8 +666,9 @@ function luckyCard() {
   ctx.textBaseline = 'middle';
   ctx.fillStyle = '#2e7d32';
   ctx.font = `64px ${FONT.marker}`;
-  ctx.fillText('LUCKY', 150, 80);
-  ctx.fillText('HIT!', 150, 150);
+  ctx.fillText('MOOSE', 150, 80);
+  ctx.font = `48px ${FONT.marker}`;
+  ctx.fillText('DROPPINGS!', 150, 148, 270);
   ctx.fillStyle = '#c62828';
   ctx.font = `34px ${FONT.marker}`;
   ctx.fillText('every ball', 150, 225);

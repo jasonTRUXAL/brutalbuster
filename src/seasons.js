@@ -84,7 +84,7 @@ export function buildSeason({ root, plan, season, colliders, dropBox }) {
   const banner = panelTexture(theme.banner, { w: 1024, h: 256, bg: theme.bannerBg, border: theme.bannerBorder, font: FONT.bebas });
   group.add(signPlane(banner, 2.2, 0.55, door.x, 2.95, z - 0.12, Math.PI));
 
-  // ---- the season's own props (the shop front's floor is taken: Lucky Hit, the drop box,
+  // ---- the season's own props (the shop front's floor is taken: Moose Droppings, the drop box,
   // the security gates and the gacha row; so they go on the counter and the drop box)
   const counterTop = 1.04;
   if (season === 'halloween') {

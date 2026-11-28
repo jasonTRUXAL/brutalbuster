@@ -1,0 +1,9 @@
+{
+  "help": "Your own art, prizes and boards. Upload files into this folder (public/custom/) and name them here. Empty means the store's own painted art. See docs/custom.md.",
+  "art": {
+    "gacha": ["", "", "", ""],
+    "droppingsBoard": ""
+  },
+  "prizes": [],
+  "boards": []
+}

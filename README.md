@@ -77,7 +77,7 @@ The store name, subtitle and tagline are under `store` in `store.config.json`. T
 | Your membership card | `M`, or the token count (in the bar at the bottom) | the token count |
 | Play a prize-corner machine | aim at it and click (or `E`) | tap it |
 | Turn the gacha crank | `Space`, or **Turn the crank** | **Turn the crank** |
-| Lucky Hit: aim, then drop | aim with the mouse or `←` `→`; `Space` or click to drop | drag the **Drop spot** slider; tap **Drop** |
+| Moose Droppings: aim, then drop | aim with the mouse or `←` `→`; `Space` or click to drop | drag the **Drop spot** slider; tap **Drop** |
 | Stand back up | `Q`, **Stand up**, or start walking | **Stand up** |
 | Close the card or the rental slip | `Q` | **Close** |
 | PS1 Mode on / off | `P`, or **PS1 mode** | **PS1** |
@@ -112,10 +112,10 @@ The card is kept in that browser (`localStorage`), so clearing browsing data res
 
 ### The prize corner
 
-The prize corner is by the entrance: four capsule-toy (gacha) machines along the front window, and a Lucky Hit stall (the street drop board from Shenmue) in the corner. Click one and the camera crouches down to the gacha, or steps you up to the stall's table.
+The prize corner is by the entrance: four capsule-toy (gacha) machines along the front window, and a Moose Droppings stall (the street drop board from Shenmue) in the corner. Click one and the camera crouches down to the gacha, or steps you up to the stall's table.
 
 - **Gacha:** the crank turns, a capsule drops out, floats up and pops open. Each machine's pile shrinks as you play and refills when empty.
-- **Lucky Hit:** pick a spot along the top, let go, and one ball drifts slowly down through the nails (about 4 seconds) into a prize slot. Every slot wins something themed like the gacha machines. One narrow gold slot is the jackpot (about 4% of drops), saved for rarer prizes.
+- **Moose Droppings:** pick a spot along the top, let go, and one ball drifts slowly down through the nails (about 4 seconds) into a prize slot. Every slot wins something themed like the gacha machines. One narrow gold slot is the jackpot (about 4% of drops), saved for rarer prizes.
 - **Board of the day:** the nail pattern (Classic, Diamonds, Chevrons, Spiral, Zigzag, Moose, Scatter), the slot order and the jackpot's position change every day (UTC), the same for everyone. A chalkboard on the table shows today's board number. Before a board is used, the game plays it by simulation and rejects it if any ball could get stuck, any slot couldn't be won, or the jackpot is too easy. A fixed, tested Classic board stands in if no variant passes. The unit tests check a full year of boards ahead of time.
 
 Every capsule and jackpot fires a `bb:prize` browser event. The always-win reward system (what's actually inside) will plug in there.
@@ -161,11 +161,11 @@ src/
   ps1.js         PS1 Mode: low-res render, shader patches, sharp thumbnail pass
   controls.js    first-person movement, collision, touch joystick
   crt.js         the TV above the counter
-  prizes.js      prize-corner props: gacha machines and the Lucky Hit stall
+  prizes.js      prize-corner props: gacha machines and the Moose Droppings stall
   arcade.js      hit-testing machines, crouch/sit camera, routing input to a game
   gacha.js       gacha play: crank, capsule drop and open
-  luckyhit.js    Lucky Hit play: aiming, the drop, landing and the prize
-  luckyhit-physics.js  board of the day + 2D ball physics + the daily check (pure, unit tested)
+  droppings.js    Moose Droppings play: aiming, the drop, landing and the prize
+  droppings-physics.js  board of the day + 2D ball physics + the daily check (pure, unit tested)
   theater.js     the lounge working: the VCR, the YouTube player lined up behind the screen, the couches
   ui.js          splash, HUD, details panel, the couch's Stand up, directory
   debug.js       the debug overlay (` or ?debug): frame times, draw calls, memory, the load timeline

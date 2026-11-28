@@ -7,7 +7,7 @@ const $ = (sel, root) => root.querySelector(sel);
 export function mountGamePanel(el, game, { isTouch }) {
   el.innerHTML = '';
   if (game.kind === 'gacha') return gachaPanel(el, game, isTouch);
-  return luckyHitPanel(el, game, isTouch);
+  return droppingsPanel(el, game, isTouch);
 }
 
 function gachaPanel(el, game, isTouch) {
@@ -29,7 +29,7 @@ function gachaPanel(el, game, isTouch) {
   };
 }
 
-function luckyHitPanel(el, game, isTouch) {
+function droppingsPanel(el, game, isTouch) {
   const hint = isTouch ? 'Slide to pick your spot, then drop.' : 'Aim with the mouse or <kbd>←</kbd><kbd>→</kbd>, then drop.';
   el.innerHTML = `
     <p class="pp-hint">${hint}</p>

@@ -1,9 +1,9 @@
 // Walking up to a machine and playing it: hit-testing the machines, easing the camera
-// down into a crouch (gacha) or up to the table (Lucky Hit) and back, and handing input
+// down into a crouch (gacha) or up to the table (Moose Droppings) and back, and handing input
 // to whichever game is being played.
 import * as THREE from 'three';
 import { GachaGame } from './gacha.js';
-import { LuckyHitGame } from './luckyhit.js';
+import { DroppingsGame } from './droppings.js';
 import { easeInOut } from './util.js';
 
 const SIT_TIME = 0.75;
@@ -15,7 +15,7 @@ export class Arcade {
   constructor(prizes, { onPrize, onChange } = {}) {
     const hooks = { onPrize: (p) => onPrize?.(p), onChange: (g) => onChange?.(g) };
     this.games = [...prizes.gachas.map((g) => new GachaGame(g, hooks))];
-    if (prizes.luckyHit) this.games.push(new LuckyHitGame(prizes.luckyHit, hooks));
+    if (prizes.droppings) this.games.push(new DroppingsGame(prizes.droppings, hooks));
     this.boxes = this.games.map((g) => g.hitBox());
     this.active = null;
     this.tween = null; // { from, to, t, onDone }
@@ -60,7 +60,8 @@ export class Arcade {
   }
 
   update(dt, camera) {
-    for (const g of this.games) g.update(dt, camera);
+    // (`focused`: you're settled at that machine, so it may move the camera, e.g. to follow a ball)
+    for (const g of this.games) g.update(dt, camera, this.active === g && !this.tween);
     const tw = this.tween;
     if (!tw) return;
     tw.t += dt;

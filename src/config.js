@@ -31,7 +31,7 @@ export const DIM = {
   // right-hand corner leads to the Extras back room.
   HALL_W: 2.2,
   HALL_LEN: 1.6,
-  HALL_FRONT: 1.6, // plain wall left between the hallway and the front window (Lucky Hit)
+  HALL_FRONT: 1.6, // plain wall left between the hallway and the front window (Moose Droppings)
   OPENING_H: 2.4, // doorways stop under the wall stripe
   WING_W: 7.2,
   ARCH_W: 2.2, // lounge → Streams

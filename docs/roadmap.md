@@ -44,7 +44,7 @@ The user's picks from the ideas list:
 - **Checkout counter:** take a tape to the register to rent it: a printed rental slip (due back in 2 nights, no late fees), the register's screen shows it, and it goes on the card's rental history. Empty-handed, the counter opens your membership card.
 - **OPEN 24 HOURS:** an LED sign facing the street, so it's backwards from inside (the user's idea). It replaced the OPEN neon. No closing time anywhere. (Made neon on 2026-11-26: see HUD and polish.)
 - **Time of day:** the sky, the lot and the street lamps follow the visitor's clock (dawn 5–7, day 7–17, dusk 17–20, night).
-- **Seasons:** Halloween (Oct), winter holidays (1 Dec–6 Jan), Valentine's (1–14 Feb). The floor by the front is full (Lucky Hit, drop box, gates, gacha row), so the props go on the counter, the drop box and the window.
+- **Seasons:** Halloween (Oct), winter holidays (1 Dec–6 Jan), Valentine's (1–14 Feb). The floor by the front is full (Moose Droppings, drop box, gates, gacha row), so the props go on the counter, the drop box and the window.
 
 ## HUD and polish (built 2026-11-26, branch `feature/hud-and-polish`)
 
@@ -73,7 +73,7 @@ Everything is made in code with Web Audio (`src/audio.js`), as the user asked ("
 ## Prize corner (built)
 
 - **Gacha machines (4):** playable. Crank, capsule drop, open, and a pile that empties and refills.
-- **Lucky Hit:** playable. It's the Shenmue street drop board: aim, drop one slow ball, and every slot wins. The nails change daily (board of the day, checked by simulation). The narrow gold jackpot slot (about 4% of drops) is reserved for rare prizes. It replaced the classic pachinko machine on 2026-10-28.
+- **Moose Droppings:** playable. It's the Shenmue street drop board: aim, drop one slow ball, and every slot wins. The nails change daily (board of the day, checked by simulation). The narrow gold jackpot slot (about 4% of drops) is reserved for rare prizes. It replaced the classic pachinko machine on 2026-10-28.
 - **Tokens and the membership card** (built 2026-11-23, branch `feature/membership`, the user's ask): tokens for the day's visit with a streak bonus that tops out (10 a day, +5 per day in a row up to +25; bonuses at 7/30/100/365 days), for lounge watching (1 per 5 minutes, 12 a day max) and for finishing a tape (5, three a day). A membership card (M, or the token chip) shows the streak, stamps, lounge time and rental history. Kept in the browser for now; sign-in accounts (Twitch, follow age) are a separate discussion because they need a server. Not decided yet: what tokens buy (the prize corner is still free to play).
 - **Next: the reward system.** The rule is "you always win something; it's just what you win". Every capsule and jackpot fires a `bb:prize` event carrying `{ kind, machine, … }`. Ideas so far: each gacha machine's theme maps to a part of the store (Tape Pals → Mystery Tapes, Snack Pals → brutalfoods, Game Pals → the game reviews, TV Pals → Televoid!), and a capsule could contain a tape from that section.
 

@@ -1,4 +1,4 @@
-// Lucky Hit: the street-stall drop board from Shenmue. You pick a spot along the top,
+// Moose Droppings: the street-stall drop board from Shenmue. You pick a spot along the top,
 // let go, and one ball drifts down through the nails into a prize slot. Every slot
 // wins; one narrow slot is the jackpot.
 //
@@ -10,7 +10,7 @@
 // +y up the board.
 import { rng, hash, clamp } from './util.js';
 
-export const LUCKY = {
+export const BOARD = {
   W: 0.62, // the whole wooden board
   H: 0.94,
   inner: 0.28, // half-width of the play area between the side rails
@@ -29,6 +29,7 @@ const G = 0.95; // m/s²: a slow, dramatic fall (about 3-4 seconds top to bottom
 const REST_PIN = 0.42;
 const REST_WALL = 0.25;
 const SUBSTEP = 1 / 360;
+const HIT_SPEED = 0.04; // m/s into a nail: slower than this is rolling over it, not a hit
 const MIN_GAP = 2 * (0.0095 + 0.0028) + 0.007; // nails never close enough to cradle a ball
 const BOARD_ONE = Date.UTC(2026, 9, 1) / 86400000; // board #1 was 1 Oct 2026
 
@@ -57,7 +58,7 @@ export function boardForDay(day, { check = true } = {}) {
 
 /** attempt -1 is the fixed fallback: Classic, no jitter, jackpot in a tested spot. */
 export function generateBoard(day, attempt = 0) {
-  const r = rng(hash(`lucky-${day}-${attempt}`));
+  const r = rng(hash(`lucky-${day}-${attempt}`)); // (its old name: changing it would change every board)
   const fallback = attempt < 0;
   const pattern = fallback ? 'Classic' : PATTERNS[((day % PATTERNS.length) + PATTERNS.length) % PATTERNS.length];
   return {
@@ -71,7 +72,7 @@ export function generateBoard(day, attempt = 0) {
 }
 
 function makeSlots(r, day, fixedJackpot) {
-  const { inner, slots } = LUCKY;
+  const { inner, slots } = BOARD;
   const n = slots.regular;
   const jackpotAt = fixedJackpot ?? 1 + Math.floor(r() * (n - 1)); // never at either edge
   const regularW = (2 * inner - slots.jackpotW - n * slots.divider) / n;
@@ -89,7 +90,7 @@ function makeSlots(r, day, fixedJackpot) {
 
 /** Nail positions for a pattern, jittered, then thinned so no two are too close. */
 function makePins(pattern, r, jitter) {
-  const { inner, field } = LUCKY;
+  const { inner, field } = BOARD;
   const raw = [];
   const jit = (a) => (r() - 0.5) * a * (jitter / 0.006);
   const grid = (dx, dy, stagger = true, keep = 1) => {
@@ -157,11 +158,11 @@ const key = (cx, cy) => `${cx},${cy}`;
 
 /** Static colliders for a board: nails, divider caps, divider walls, side rails, floor. */
 export function createWorld(board, seed = 1) {
-  const { inner, pin, slots, ball } = LUCKY;
+  const { inner, pin, slots, ball } = BOARD;
   const posts = board.pins.map(([x, y]) => ({ x, y, r: pin }));
   const walls = [
-    { x0: -inner, y0: slots.y0, x1: -inner, y1: LUCKY.H / 2 }, // side rails
-    { x0: inner, y0: slots.y0, x1: inner, y1: LUCKY.H / 2 },
+    { x0: -inner, y0: slots.y0, x1: -inner, y1: BOARD.H / 2 }, // side rails
+    { x0: inner, y0: slots.y0, x1: inner, y1: BOARD.H / 2 },
     { x0: -inner, y0: slots.y0, x1: inner, y1: slots.y0 }, // floor of the slots
   ];
   for (const s of board.slots.slice(1)) {
@@ -180,15 +181,15 @@ export function createWorld(board, seed = 1) {
       }
     }
   });
-  return { board, posts, walls, grid, balls: [], rand: rng(seed >>> 0), time: 0, nextId: 1 };
+  return { board, posts, walls, grid, balls: [], hits: [], rand: rng(seed >>> 0), time: 0, nextId: 1 };
 }
 
 /** Let go of a ball at `x` (clamped to the drop range). */
 export function drop(world, x) {
   const b = {
     id: world.nextId++,
-    x: clamp(x, -LUCKY.aim, LUCKY.aim),
-    y: LUCKY.dropY,
+    x: clamp(x, -BOARD.aim, BOARD.aim),
+    y: BOARD.dropY,
     vx: (world.rand() - 0.5) * 0.01,
     vy: 0,
     anchor: null,
@@ -229,7 +230,7 @@ export function step(world, dt) {
 }
 
 function advance(world, b, h) {
-  const { ball, slots } = LUCKY;
+  const { ball, slots } = BOARD;
   b.vy -= G * h;
   b.vx *= 1 - 0.15 * h; // a touch of air drag keeps it floaty
   b.x += b.vx * h;
@@ -252,6 +253,8 @@ function advance(world, b, h) {
       b.y = p.y + ny * min;
       const vn = b.vx * nx + b.vy * ny;
       if (vn < 0) {
+        // (the game plays a tick for each: world.hits, which it empties as it reads them)
+        if (vn < -HIT_SPEED && world.hits.length < 32) world.hits.push({ speed: -vn, x: p.x, y: p.y });
         b.vx -= (1 + REST_PIN) * vn * nx;
         b.vy -= (1 + REST_PIN) * vn * ny;
         const jitter = (world.rand() - 0.5) * 0.05; // never balance on a nail
@@ -322,7 +325,7 @@ export function validateBoard(board, { drops = 84 } = {}) {
   let worst = 0;
   let failures = 0;
   for (let i = 0; i < drops; i++) {
-    const x = -LUCKY.aim + ((i + 0.5) / drops) * 2 * LUCKY.aim;
+    const x = -BOARD.aim + ((i + 0.5) / drops) * 2 * BOARD.aim;
     drop(world, x);
     const t0 = world.time;
     let done = null;

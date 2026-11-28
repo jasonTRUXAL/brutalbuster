@@ -21,6 +21,8 @@ import { Membership, REWARDS } from './membership.js';
 import { phaseFor, seasonFor, PHASES, SEASON_IDS } from './calendar.js';
 import { StoreAudio } from './audio.js';
 import { DebugOverlay } from './debug.js';
+import { loadCustom } from './custom.js';
+import { applyCustomArt } from './prizes.js';
 
 const ui = new UI();
 const isTouch = matchMedia('(pointer: coarse)').matches || 'ontouchstart' in window;
@@ -50,6 +52,7 @@ async function main() {
     console.warn(`[catalog] ${a.name}: ${err.message}`);
     return null;
   }));
+  const customFile = loadCustom(); // your own art, prizes and boards (custom.js)
   const mainFile = loadCatalog(fileFor('catalog', 'catalog.json')).then(
     (catalog) => ({ catalog }),
     (error) => ({ error }),
@@ -121,8 +124,10 @@ async function main() {
   const timeParam = PHASES.includes(params.get('time')) ? params.get('time') : null;
   const seasonParam = params.get('season');
   const season = seasonParam === 'none' ? null : SEASON_IDS.includes(seasonParam) ? seasonParam : seasonFor(new Date());
+  const custom = await customFile;
   const store = buildStore(scene, plan, catalog, { season, phase: timeParam || phaseFor(new Date()) });
   mark('store built');
+  applyCustomArt(store.prizes, custom.art); // (painted in as each image arrives)
   const controls = new PlayerControls(camera, canvas, { colliders: store.colliders, bounds: plan.bounds, spawn: plan.spawn });
   const culling = new RoomCulling(plan, store.annex.groups, [...tapes.covers, ...boxSets.meshes]);
   const inspector = new Inspector(catalog);
@@ -176,7 +181,7 @@ async function main() {
   const audio = new StoreAudio();
   ui.setSound(audio.enabled);
   const sound = (name) => audio.play(name);
-  window.addEventListener('bb:sound', (e) => sound(e.detail?.name));
+  window.addEventListener('bb:sound', (e) => audio.play(e.detail?.name, e.detail));
   window.addEventListener('bb:prize', () => sound('prize'));
   member.onEarn = (event) => {
     ui.toast(event);
@@ -561,7 +566,7 @@ async function main() {
   const mouse = new THREE.Vector2();
   canvas.addEventListener('mousemove', (e) => {
     mouse.set((e.clientX / window.innerWidth) * 2 - 1, -(e.clientY / window.innerHeight) * 2 + 1);
-    if (mode === 'play' && arcade.seated) arcade.active.pointer?.(mouse, camera); // e.g. aiming the Lucky Hit drop
+    if (mode === 'play' && arcade.seated) arcade.active.pointer?.(mouse, camera); // e.g. aiming the Moose Droppings drop
   });
   // (the VCR takes the tape when the button comes back up, so whatever starts then can't
   // interrupt the click)

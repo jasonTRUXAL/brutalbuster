@@ -139,10 +139,11 @@ export class StoreAudio {
   }
 
   /** A one-off sound. */
-  play(name) {
+  /** A one-off sound. `opts` are the sound's own (e.g. the nail's `strength`, 0 to 1). */
+  play(name, opts = {}) {
     if (!this.ctx || !this.enabled) return;
     const fn = SOUNDS[name];
-    if (fn) fn(this, this.ctx.currentTime + 0.01);
+    if (fn) fn(this, this.ctx.currentTime + 0.01, opts);
   }
 
   // ---------------------------------------------------------------- music
@@ -365,6 +366,14 @@ const SOUNDS = {
   token(a, t) {
     a._tone(t, 0.06, 988, { type: 'square', gain: 0.035, release: 0.03, cutoff: 3000, out: a.sfx });
     a._tone(t + 0.07, 0.18, 1319, { type: 'square', gain: 0.035, release: 0.12, cutoff: 3000, out: a.sfx });
+  },
+  /** the Moose Droppings ball hitting a nail: a bright little tink, as hard as it hit */
+  nail(a, t, { strength = 0.5, pitch = 0 } = {}) {
+    const g = 0.025 + 0.09 * strength;
+    const f = 2400 + pitch * 900;
+    a._tone(t, 0.004, f, { type: 'sine', gain: g, attack: 0.001, release: 0.09, out: a.sfx });
+    a._tone(t, 0.004, f * 2.71, { type: 'sine', gain: g * 0.4, attack: 0.001, release: 0.04, out: a.sfx });
+    a._burst(t, 0.012, { type: 'highpass', freq: 5000, gain: g * 0.6, out: a.sfx });
   },
   /** a prize: a little fanfare */
   prize(a, t) {

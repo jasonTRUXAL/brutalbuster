@@ -124,13 +124,13 @@ test('the prize corner is in, and nothing blocks the way in', async ({ store: pa
     for (let z = plan.D / 2 - 0.5; z > plan.zFront + 0.5; z -= 0.1) path.push([plan.door.x, z]);
     return {
       gachas: store.prizes.gachas.length,
-      luckyHit: Boolean(store.prizes.luckyHit?.stall),
+      droppings: Boolean(store.prizes.droppings?.stall),
       spawnClear: !blocked(plan.spawn.x, plan.spawn.z),
       pathBlockedAt: path.find(([x, z]) => blocked(x, z)) || null,
     };
   });
   expect(r.gachas).toBeGreaterThan(0);
-  expect(r.luckyHit).toBe(true);
+  expect(r.droppings).toBe(true);
   expect(r.spawnClear).toBe(true);
   expect(r.pathBlockedAt, 'walkway from the door into the store').toBeNull();
 });
@@ -947,9 +947,9 @@ test('gacha: crouch down, turn the crank, get a capsule, stand up', async ({ sto
   expect(stood.eye).toBeGreaterThan(1.5);
 });
 
-test('Lucky Hit: step up, aim, drop, the ball drifts down and wins a prize', async ({ store: page }, testInfo) => {
+test('Moose Droppings: step up, aim, drop, the ball drifts down and wins a prize', async ({ store: page }, testInfo) => {
   test.skip(isPhone(testInfo), 'touch play is covered by the gacha phone test (same panel)');
-  await faceMachine(page, 'luckyhit', 1.7);
+  await faceMachine(page, 'droppings', 1.7);
   await expect(page.locator('#hints .hint-target')).toContainText('step up and play');
   await page.keyboard.press('e');
   await advance(page, 0.9);
@@ -957,7 +957,7 @@ test('Lucky Hit: step up, aim, drop, the ball drifts down and wins a prize', asy
     const g = window.__bb.arcade.active;
     return { kind: g?.kind, number: g.board.number, pattern: g.board.pattern, aim: g.aim };
   });
-  expect(info.kind).toBe('luckyhit');
+  expect(info.kind).toBe('droppings');
   await expect(page.locator('#play .pp-sub')).toContainText(`#${info.number}`);
   await expect(page.locator('#play .pp-sub')).toContainText(info.pattern);
 
@@ -971,8 +971,10 @@ test('Lucky Hit: step up, aim, drop, the ball drifts down and wins a prize', asy
   // drop: one slow ball, and it lands in a slot and announces the prize
   // (tests share one page, so use a listener of our own: earlier tests left theirs attached)
   await page.evaluate(() => {
-    window.__luckyPrizes = [];
-    window.addEventListener('bb:prize', (e) => e.detail.kind === 'lucky-hit' && window.__luckyPrizes.push(e.detail));
+    window.__droppingsPrizes = [];
+    window.addEventListener('bb:prize', (e) => e.detail.kind === 'moose-droppings' && window.__droppingsPrizes.push(e.detail));
+    window.__tinks = 0;
+    window.addEventListener('bb:sound', (e) => e.detail?.name === 'nail' && window.__tinks++);
   });
   await page.keyboard.press('Space');
   const landed = await page.evaluate(() => {
@@ -982,18 +984,19 @@ test('Lucky Hit: step up, aim, drop, the ball drifts down and wins a prize', asy
       window.__bb.advance(0.25);
       t += 0.25;
     }
-    return { state: g.state, t, result: g.result, prizes: window.__luckyPrizes, slots: g.board.slots.length };
+    return { state: g.state, t, result: g.result, prizes: window.__droppingsPrizes, slots: g.board.slots.length };
   });
   expect(landed.state).toBe('landed');
   expect(landed.t).toBeGreaterThan(1.5); // it's meant to be slow
   expect(landed.result.slot).toBeGreaterThanOrEqual(0);
   expect(landed.result.slot).toBeLessThan(landed.slots);
   expect(landed.prizes).toHaveLength(1);
-  expect(landed.prizes[0]).toMatchObject({ kind: 'lucky-hit', board: info.number });
+  expect(landed.prizes[0]).toMatchObject({ kind: 'moose-droppings', board: info.number });
+  expect(await page.evaluate(() => window.__tinks), 'a tink for the nails it hit on the way').toBeGreaterThan(0);
   await expect(page.locator('#play .pp-msg')).toContainText('!');
 
-  // a fresh ball is back in the cup a moment later
-  await advance(page, 2.2);
+  // a fresh ball is back in the cup a moment later (the landing's shown for 2.6 s)
+  await advance(page, 3);
   expect(await page.evaluate(() => window.__bb.arcade.active.state)).toBe('aim');
 
   await page.locator('#play [data-act="stand"]').click();

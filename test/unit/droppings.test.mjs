@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { LUCKY, PATTERNS, THEMES, dayNumber, boardForDay, generateBoard, validateBoard, createWorld, drop, step } from '../../src/luckyhit-physics.js';
+import { BOARD, PATTERNS, THEMES, dayNumber, boardForDay, generateBoard, validateBoard, createWorld, drop, step } from '../../src/droppings-physics.js';
 
 const TODAY = dayNumber(new Date(Date.UTC(2026, 9, 28)));
 
@@ -16,12 +16,12 @@ test('the board of the day is the same for everyone (deterministic)', () => {
 });
 
 test('every pattern keeps nails on the board and far enough apart that no ball can wedge', () => {
-  const minGap = 2 * (LUCKY.ball + LUCKY.pin);
+  const minGap = 2 * (BOARD.ball + BOARD.pin);
   for (let d = 0; d < PATTERNS.length; d++) {
     const b = generateBoard(TODAY + d);
     assert.ok(b.pins.length > 30, `${b.pattern}: only ${b.pins.length} nails`);
     for (const [x, y] of b.pins) {
-      assert.ok(Math.abs(x) < LUCKY.inner && y >= LUCKY.field.y0 && y <= LUCKY.field.y1, `${b.pattern}: nail off the field`);
+      assert.ok(Math.abs(x) < BOARD.inner && y >= BOARD.field.y0 && y <= BOARD.field.y1, `${b.pattern}: nail off the field`);
     }
     for (let i = 0; i < b.pins.length; i++) for (let j = i + 1; j < b.pins.length; j++) {
       const [ax, ay] = b.pins[i];
@@ -35,13 +35,13 @@ test('slots: one narrow jackpot (never at an edge), regular slots cycle the gach
   const b = boardForDay(TODAY);
   const jackpots = b.slots.filter((s) => s.jackpot);
   assert.equal(jackpots.length, 1);
-  assert.equal(b.slots.length, LUCKY.slots.regular + 1);
+  assert.equal(b.slots.length, BOARD.slots.regular + 1);
   const jp = jackpots[0];
   assert.ok(jp.index > 0 && jp.index < b.slots.length - 1);
   const regular = b.slots.filter((s) => !s.jackpot);
   assert.ok(jp.x1 - jp.x0 < (regular[0].x1 - regular[0].x0) / 2, 'jackpot should be much narrower');
   assert.ok(regular.every((s) => THEMES.includes(s.theme)));
-  assert.equal(b.slots.at(-1).x1.toFixed(4), LUCKY.inner.toFixed(4), 'slots fill the board exactly');
+  assert.equal(b.slots.at(-1).x1.toFixed(4), BOARD.inner.toFixed(4), 'slots fill the board exactly');
 });
 
 test('a full year of daily boards all pass the simulation check', () => {
