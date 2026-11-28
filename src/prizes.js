@@ -8,7 +8,7 @@ import { DIM, BRAND } from './config.js';
 import { FONT } from './fonts.js';
 import { makeCanvas, rng, shade } from './util.js';
 import { toTexture, neonTexture } from './textures.js';
-import { BOARD, boardForDay, dayNumber } from './droppings-physics.js';
+import { BOARD, boardFor, makeCustomBoard, dayNumber } from './droppings-physics.js';
 import { customUrl, loadImage, drawCover } from './custom.js';
 
 // One theme per machine, and what it gives out: stickers, pins, figurines (prizes.json /
@@ -44,7 +44,7 @@ function zCylinder(r, len, seg = 16) {
   return new THREE.CylinderGeometry(r, r, len, seg).rotateX(Math.PI / 2);
 }
 
-export function buildPrizeCorner({ root, B, mat, plan, colliders }) {
+export function buildPrizeCorner({ root, B, mat, plan, colliders, boards = [], tryBoard = null }) {
   const { W, D, door, counter } = plan;
   const group = new THREE.Group();
   group.name = 'prize-corner';
@@ -101,7 +101,10 @@ export function buildPrizeCorner({ root, B, mat, plan, colliders }) {
   // today's board (UTC): nail pattern and jackpot slot change every day.
   // Dev only: ?boardday=N previews the board N days from now.
   const preview = import.meta.env?.DEV ? Number(new URLSearchParams(location.search).get('boardday')) || 0 : 0;
-  const board = boardForDay(dayNumber() + preview);
+  // (a hand-made one, from custom.json or being tried out in admin mode, if it's for today and passes)
+  const day = dayNumber() + preview;
+  const trying = tryBoard && makeCustomBoard(day, tryBoard);
+  const board = trying?.check.ok ? trying : boardFor(day, boards);
   const lx = -W / 2 + DIM.WALL_UNIT + 0.62;
   const lz = D / 2 - 0.42;
   const droppings = buildDroppingsStall(B, mat, mats, group, board, lx, lz, Math.PI);

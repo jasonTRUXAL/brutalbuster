@@ -30,7 +30,7 @@ const REST_PIN = 0.42;
 const REST_WALL = 0.25;
 const SUBSTEP = 1 / 360;
 const HIT_SPEED = 0.04; // m/s into a nail: slower than this is rolling over it, not a hit
-const MIN_GAP = 2 * (0.0095 + 0.0028) + 0.007; // nails never close enough to cradle a ball
+export const MIN_GAP = 2 * (0.0095 + 0.0028) + 0.007; // nails never close enough to cradle a ball
 const BOARD_ONE = Date.UTC(2026, 9, 1) / 86400000; // board #1 was 1 Oct 2026
 
 /** UTC day number: everyone in the world sees the same board at the same moment. */
@@ -54,6 +54,45 @@ export function boardForDay(day, { check = true } = {}) {
     if (b.check.ok) return b;
   }
   return generateBoard(day, -1);
+}
+
+/** A UTC day number as a date, "2026-12-25". */
+export const dateOf = (day) => new Date(day * 86400000).toISOString().slice(0, 10);
+
+/** Nails as given, kept to the play field and the minimum gap (later ones that crowd an earlier one are dropped). */
+export function cleanPins(pins) {
+  const { inner, field } = BOARD;
+  const out = [];
+  for (const p of pins || []) {
+    const [x, y] = (p || []).map(Number);
+    if (!Number.isFinite(x) || !Number.isFinite(y) || y < field.y0 || y > field.y1 || Math.abs(x) > inner - MIN_GAP) continue;
+    if (out.some(([px, py]) => (px - x) ** 2 + (py - y) ** 2 < MIN_GAP * MIN_GAP)) continue;
+    out.push([x, y]);
+  }
+  return out;
+}
+
+/**
+ * A hand-made board (`{ pins, name }`, from custom.json's `boards` or the admin editor)
+ * for `day`: its nails with that day's slots. Checked like every other board: returns
+ * it, with `check`, either way; use it only if `check.ok`.
+ */
+export function makeCustomBoard(day, entry) {
+  const base = generateBoard(day, 0);
+  const b = { ...base, pattern: String(entry.name || 'Special').slice(0, 24), pins: cleanPins(entry.pins), custom: true };
+  b.check = validateBoard(b);
+  return b;
+}
+
+/** Today's board: a hand-made one dated today (custom.json) if it passes the check, else the generated one. */
+export function boardFor(day, customBoards = []) {
+  const entry = customBoards.find((e) => e?.date === dateOf(day));
+  if (entry) {
+    const b = makeCustomBoard(day, entry);
+    if (b.check.ok) return b;
+    console.warn(`[custom] the board for ${entry.date} fails the check (${b.check.reasons.join('; ')}): using the day's own`);
+  }
+  return boardForDay(day);
 }
 
 /** attempt -1 is the fixed fallback: Classic, no jitter, jackpot in a tested spot. */

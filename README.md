@@ -80,6 +80,7 @@ The store name, subtitle and tagline are under `store` in `store.config.json`. T
 | Moose Droppings: aim, then drop | aim with the mouse or `←` `→`; `Space` or click to drop | drag the **Drop spot** slider; tap **Drop** |
 | Stand back up | `Q`, **Stand up**, or start walking | **Stand up** |
 | Close the card or the rental slip | `Q` | **Close** |
+| Admin mode (board editor, art templates: docs/custom.md) | `Ctrl+Shift+A`, or `?admin` in the address | `?admin` |
 | PS1 Mode on / off | `P`, or **PS1 mode** | **PS1** |
 | Sound on / off | `N`, or **Sound** | **Sound** |
 

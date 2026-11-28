@@ -30,3 +30,25 @@ live store until you upload the files.
 
 Other sizes work: the picture is scaled to fill and the edges that don't fit are cropped.
 PNG or JPG. Keep them under about 1 MB each.
+
+## Moose Droppings boards
+
+The board changes every day by itself. To set one by hand for a particular day (a holiday,
+a stream night), make it in **admin mode** (`?admin`, or Ctrl+Shift+A):
+
+1. **Moose Droppings board**: start from today's board, one of the patterns, or nothing.
+   Click to put a nail in or take one out; click along the top to drop a test ball.
+   **Mirror** copies the left half to the right.
+2. **Check the board**: it's played 84 times, the way every daily board is. It has to pass
+   (every ball lands, every slot can be won, the jackpot is rare but possible).
+3. **Try it at the stall** puts it on the stall in your browser tab (just yours) to play.
+4. Give it a name and a date, **Copy for custom.json**, and paste it into the `boards` list:
+
+```json
+"boards": [
+  { "date": "2026-12-25", "name": "Christmas", "pins": [[0.12, 0.3], [-0.05, 0.28]] }
+]
+```
+
+On that date (UTC, like the daily boards) it replaces the day's own board. A board in the
+file that doesn't pass the check is skipped and the day's own is used.

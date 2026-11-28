@@ -1020,3 +1020,22 @@ test('phone: tap a machine to play, tap to turn, stand up', async ({ store: page
   await advance(page, 1);
   expect(await page.evaluate(() => window.__bb.mode)).toBe('walk');
 });
+
+// ------------------------------------------------------------------ admin mode
+
+test('admin mode: Ctrl+Shift+A opens the board editor; the board checks; templates download', async ({ store: page }, testInfo) => {
+  test.skip(isPhone(testInfo), 'a keyboard shortcut (?admin on a phone)');
+  await page.keyboard.press('Control+Shift+KeyA');
+  await expect(page.locator('#admin')).toBeVisible();
+  expect(await page.evaluate(() => window.__bb.mode)).toBe('admin');
+  await page.locator('#admin [data-act="check"]').click();
+  await expect(page.locator('.ab-result')).toContainText('Passes'); // (today's own board always does)
+  await expect(page.locator('#admin [data-act="copy"]')).toBeEnabled();
+  await page.locator('[data-tab="templates"]').click();
+  await expect(page.locator('.at-item')).toHaveCount(5);
+  await expect(page.locator('.at-item').first()).toHaveAttribute('download', 'gacha-1.png');
+  // off again, so the other tests see the store as everyone does
+  await page.locator('#admin [data-act="off"]').click();
+  await expect(page.locator('#admin')).toBeHidden();
+  await expect(page.locator('#btn-admin')).toBeHidden();
+});

@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { BOARD, PATTERNS, THEMES, dayNumber, boardForDay, generateBoard, validateBoard, createWorld, drop, step } from '../../src/droppings-physics.js';
+import { BOARD, PATTERNS, THEMES, MIN_GAP, dayNumber, boardForDay, boardFor, cleanPins, generateBoard, validateBoard, createWorld, drop, step } from '../../src/droppings-physics.js';
 
 const TODAY = dayNumber(new Date(Date.UTC(2026, 9, 28)));
 
@@ -84,4 +84,24 @@ test('a dropped ball lands in a slot within a few seconds, deterministically', (
   assert.equal(a.length, 5);
   assert.ok(a.every((e) => e.startsWith('landed:')), a.join(' '));
   assert.deepEqual(a, play());
+});
+
+// ---------------------------------------------------------------- hand-made boards (custom.json)
+
+test('a hand-made board for today replaces the day\'s own (custom.json "boards")', () => {
+  const day = dayNumber(new Date(Date.UTC(2026, 11, 25)));
+  const own = boardForDay(day);
+  const entry = { date: '2026-12-25', name: 'Christmas', pins: generateBoard(day + 3, 0).pins };
+  const b = boardFor(day, [entry]);
+  assert.equal(b.custom, true);
+  assert.equal(b.pattern, 'Christmas');
+  assert.ok(b.check.ok);
+  assert.deepEqual(b.slots, generateBoard(day, 0).slots, "the day's own slots");
+  assert.deepEqual(boardFor(day + 1, [entry]).pins, boardForDay(day + 1).pins, 'other days keep their own');
+  assert.notDeepEqual(b.pins, own.pins);
+});
+
+test('hand-made nails are kept to the field and never too close (they could cradle a ball)', () => {
+  const pins = cleanPins([[0, 0], [MIN_GAP * 0.5, 0], [0, BOARD.field.y1 + 0.1], [5, 0], ['x', 0], [0.1, 0.1]]);
+  assert.deepEqual(pins, [[0, 0], [0.1, 0.1]]);
 });

@@ -27,6 +27,10 @@ export class UI {
 
     $('#btn-enter').addEventListener('click', () => this.handlers.enter?.());
     $('#btn-find').addEventListener('click', () => this.handlers.find?.());
+    $('#btn-admin').addEventListener('click', (e) => {
+      e.currentTarget.blur();
+      this.handlers.admin?.();
+    });
     $('#btn-card').addEventListener('click', (e) => {
       e.currentTarget.blur();
       this.handlers.card?.();
@@ -368,6 +372,20 @@ export class UI {
       void chip.offsetWidth;
       chip.classList.add('bump');
     }
+  }
+
+  /** Show the Admin button (admin mode on) or not. */
+  setAdmin(on) {
+    $('#btn-admin').hidden = !on;
+  }
+
+  /** A pop-up with just a line of text ("Admin mode on"). */
+  notice(text) {
+    const t = document.createElement('div');
+    t.className = 'toast';
+    t.textContent = text;
+    this.toasts.appendChild(t);
+    setTimeout(() => t.remove(), 4000);
   }
 
   /** A "+15 TOKENS · Day 2 in a row" pop-up. */

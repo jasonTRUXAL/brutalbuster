@@ -22,6 +22,7 @@ import { phaseFor, seasonFor, PHASES, SEASON_IDS } from './calendar.js';
 import { StoreAudio } from './audio.js';
 import { DebugOverlay } from './debug.js';
 import { loadCustom } from './custom.js';
+import { adminEnabled, setAdminEnabled, tryBoard, AdminPanel } from './admin.js';
 import { applyCustomArt } from './prizes.js';
 
 const ui = new UI();
@@ -125,7 +126,9 @@ async function main() {
   const seasonParam = params.get('season');
   const season = seasonParam === 'none' ? null : SEASON_IDS.includes(seasonParam) ? seasonParam : seasonFor(new Date());
   const custom = await customFile;
-  const store = buildStore(scene, plan, catalog, { season, phase: timeParam || phaseFor(new Date()) });
+  let admin = adminEnabled(params); // (?admin, or Ctrl+Shift+A: admin.js)
+  const boards = Array.isArray(custom.boards) ? custom.boards : [];
+  const store = buildStore(scene, plan, catalog, { season, phase: timeParam || phaseFor(new Date()), boards, tryBoard: admin ? tryBoard() : null });
   mark('store built');
   applyCustomArt(store.prizes, custom.art); // (painted in as each image arrives)
   const controls = new PlayerControls(camera, canvas, { colliders: store.colliders, bounds: plan.bounds, spawn: plan.spawn });
@@ -434,6 +437,42 @@ async function main() {
     resumeWalking(viaGesture);
   }
 
+  // ------------------------------------------------------------ admin mode
+  ui.setAdmin(admin);
+  let adminPanel = null;
+  function openAdmin() {
+    if (!admin) return;
+    if (mode === 'inspect') putBack(false);
+    adminPanel ??= new AdminPanel({ onClose: () => closeAdmin(true), onOff: adminOff });
+    setMode('admin');
+    controls.unlock();
+    adminPanel.open();
+  }
+  function closeAdmin(viaGesture = false) {
+    if (mode !== 'admin') return;
+    adminPanel.close();
+    resumeWalking(viaGesture);
+  }
+  /** Ctrl+Shift+A: open the admin panel, turning admin mode on first if it's off. */
+  function adminKeys() {
+    if (mode === 'admin') return closeAdmin(true);
+    if (!admin) {
+      admin = true;
+      setAdminEnabled(true);
+      ui.setAdmin(true);
+      ui.notice('Admin mode on (in this browser)');
+    }
+    openAdmin();
+  }
+  function adminOff() {
+    admin = false;
+    setAdminEnabled(false);
+    ui.setAdmin(false);
+    closeAdmin(true);
+    ui.notice('Admin mode off');
+  }
+  ui.on('admin', openAdmin);
+
   /** The membership card (the token chip, or M). */
   function openCard() {
     if (mode === 'inspect') putBack(false);
@@ -591,8 +630,13 @@ async function main() {
   });
 
   window.addEventListener('keydown', (e) => {
-    if (e.target instanceof HTMLInputElement) {
-      if (e.key === 'Escape') closeDirectory(); // (the directory's search box)
+    if (e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement || e.target instanceof HTMLTextAreaElement) {
+      if (e.key === 'Escape') (mode === 'admin' ? closeAdmin() : closeDirectory()); // (the directory's search box, admin's fields)
+      return;
+    }
+    if (e.code === 'KeyA' && e.ctrlKey && e.shiftKey && !e.repeat) {
+      e.preventDefault();
+      adminKeys();
       return;
     }
     // Q backs out of whatever you're in: puts the tape back, closes the card or the slip,
@@ -604,6 +648,7 @@ async function main() {
       const gesture = back === 'q'; // (a key press lets us recapture the mouse; Esc doesn't)
       if (mode === 'inspect') putBack(gesture);
       else if (mode === 'directory' || mode === 'card' || mode === 'receipt') closeDirectory(gesture);
+      else if (mode === 'admin') closeAdmin(gesture);
       else if (mode === 'play') exitPlay(gesture);
       else if (mode === 'sit') standUp(gesture);
       return;
