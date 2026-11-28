@@ -115,11 +115,12 @@ The card is kept in that browser (`localStorage`), so clearing browsing data res
 
 The prize corner is by the entrance: four capsule-toy (gacha) machines along the front window, and a Moose Droppings stall (the street drop board from Shenmue) in the corner. Click one and the camera crouches down to the gacha, or steps you up to the stall's table.
 
-- **Gacha:** the crank turns, a capsule drops out, floats up and pops open. Each machine's pile shrinks as you play and refills when empty.
-- **Moose Droppings:** pick a spot along the top, let go, and one ball drifts slowly down through the nails (about 4 seconds) into a prize slot. Every slot wins something themed like the gacha machines. One narrow gold slot is the jackpot (about 4% of drops), saved for rarer prizes.
+- **Every play costs tokens and wins a prize** (10 tokens a capsule, 15 a drop). Machine 1 gives stickers, machine 2 pins, machines 3 and 4 figurines, and Moose Droppings figurines. Your prizes are on your membership card. The store has built-in ones (the four mascots and a rare golden moose) until you add your own: see [docs/custom.md](docs/custom.md).
+- **Gacha:** the crank turns, a capsule drops out, floats up and pops open, and your prize rises out of it. Each machine's pile shrinks as you play and refills when empty.
+- **Moose Droppings** (brutalmoose's name for Shenmue's drop board): pick a spot along the top, let go, and one glowing ball drifts down through the nails into a prize slot, about 7 seconds, slowing right down for the last stretch, with the camera following it and a tink for every nail it hits. Each slot pays the figurine standing in front of it; the narrow gold slot is the jackpot (about 4% of drops), a rare one.
 - **Board of the day:** the nail pattern (Classic, Diamonds, Chevrons, Spiral, Zigzag, Moose, Scatter), the slot order and the jackpot's position change every day (UTC), the same for everyone. A chalkboard on the table shows today's board number. Before a board is used, the game plays it by simulation and rejects it if any ball could get stuck, any slot couldn't be won, or the jackpot is too easy. A fixed, tested Classic board stands in if no variant passes. The unit tests check a full year of boards ahead of time.
 
-Every capsule and jackpot fires a `bb:prize` browser event. The always-win reward system (what's actually inside) will plug in there.
+Every win also fires a `bb:prize` browser event, with the prize.
 
 ### The rooms off the sales floor
 

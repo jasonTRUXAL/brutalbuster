@@ -23,6 +23,8 @@ import { StoreAudio } from './audio.js';
 import { DebugOverlay } from './debug.js';
 import { loadCustom } from './custom.js';
 import { adminEnabled, setAdminEnabled, tryBoard, AdminPanel } from './admin.js';
+import { PRICES, FILLER_PRIZES, customPrizes, prizePools, pickPrize, Collection } from './rewards.js';
+import { prizePicture } from './prize-models.js';
 import { applyCustomArt } from './prizes.js';
 
 const ui = new UI();
@@ -128,7 +130,8 @@ async function main() {
   const custom = await customFile;
   let admin = adminEnabled(params); // (?admin, or Ctrl+Shift+A: admin.js)
   const boards = Array.isArray(custom.boards) ? custom.boards : [];
-  const store = buildStore(scene, plan, catalog, { season, phase: timeParam || phaseFor(new Date()), boards, tryBoard: admin ? tryBoard() : null });
+  const pools = prizePools(custom.prizes); // what each prize-corner machine gives (rewards.js)
+  const store = buildStore(scene, plan, catalog, { season, phase: timeParam || phaseFor(new Date()), boards, tryBoard: admin ? tryBoard() : null, droppingsPool: pools.droppings });
   mark('store built');
   applyCustomArt(store.prizes, custom.art); // (painted in as each image arrives)
   const controls = new PlayerControls(camera, canvas, { colliders: store.colliders, bounds: plan.bounds, spawn: plan.spawn });
@@ -137,11 +140,20 @@ async function main() {
   // the lounge's VCR, projector screen and couches
   const theater = new Theater({ plan, parts: store.annex.lounge, canvas });
   if (!isTouch) theater.prepare(); // its YouTube player, now, before the mouse is captured (see prepare())
-  // The prize corner's machines. Every capsule / jackpot is announced as a `bb:prize`
-  // event; that's where the always-win reward system will plug in.
+  // The prize corner's machines: a play costs tokens (rewards.js PRICES), and every play
+  // wins a prize from that machine's pool (your own from custom.json, or the built-in
+  // ones), kept in your collection. Each win is announced as a `bb:prize` event too.
+  const droppingsPrizes = store.prizes.droppings?.slotPrizes || [];
   const arcade = new Arcade(store.prizes, {
     onPrize: (prize) => window.dispatchEvent(new CustomEvent('bb:prize', { detail: prize })),
     onChange: () => ui.refreshPlay(),
+    price: (game) => PRICES[game.kind] ?? 0,
+    pay: (game) => member.spend(PRICES[game.kind] ?? 0, game.kind === 'gacha' ? `${game.title} machine` : 'Moose Droppings'),
+    award: (game, { slot } = {}) => {
+      const prize = game.kind === 'droppings' ? droppingsPrizes[slot] : pickPrize(pools[game.id]);
+      if (!prize) return null;
+      return { prize, count: collection.add(prize) };
+    },
   });
   // Compile the shaders without freezing the page (the graphics driver can take a second
   // or more over them); the splash carries on meanwhile.
@@ -180,6 +192,7 @@ async function main() {
     // (storage blocked: the card lasts this visit)
   }
   const member = new Membership({ storage }).load();
+  const collection = new Collection(storage); // the prizes you've won (rewards.js)
   // the store's sound, made in code (audio.js): it starts with the click on Enter
   const audio = new StoreAudio();
   ui.setSound(audio.enabled);
@@ -443,7 +456,7 @@ async function main() {
   function openAdmin() {
     if (!admin) return;
     if (mode === 'inspect') putBack(false);
-    adminPanel ??= new AdminPanel({ onClose: () => closeAdmin(true), onOff: adminOff });
+    adminPanel ??= new AdminPanel({ onClose: () => closeAdmin(true), onOff: adminOff, renderer, pools });
     setMode('admin');
     controls.unlock();
     adminPanel.open();
@@ -479,6 +492,8 @@ async function main() {
     setMode('card');
     controls.unlock();
     ui.showCard(member.state, { rewards: REWARDS });
+    const known = new Map([...FILLER_PRIZES, ...customPrizes(custom.prizes)].map((p) => [p.id, p]));
+    ui.showPrizes(collection.list(), (id) => known.has(id) && prizePicture(known.get(id), renderer));
   }
 
   /** Walk to a tape and pick it up (a copy that's on a shelf, not one you've taken). */

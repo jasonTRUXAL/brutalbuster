@@ -10,6 +10,8 @@ import { makeCanvas, rng, shade } from './util.js';
 import { toTexture, neonTexture } from './textures.js';
 import { BOARD, boardFor, makeCustomBoard, dayNumber } from './droppings-physics.js';
 import { customUrl, loadImage, drawCover } from './custom.js';
+import { PRICES, slotPrizes } from './rewards.js';
+import { prizeModel } from './prize-models.js';
 
 // One theme per machine, and what it gives out: stickers, pins, figurines (prizes.json /
 // custom.json). The cards are generic fillers until custom.json names your own art.
@@ -44,7 +46,8 @@ function zCylinder(r, len, seg = 16) {
   return new THREE.CylinderGeometry(r, r, len, seg).rotateX(Math.PI / 2);
 }
 
-export function buildPrizeCorner({ root, B, mat, plan, colliders, boards = [], tryBoard = null }) {
+/** `droppingsPool`: the figurines Moose Droppings pays out (rewards.js prizePools), one per slot. */
+export function buildPrizeCorner({ root, B, mat, plan, colliders, boards = [], tryBoard = null, droppingsPool = null }) {
   const { W, D, door, counter } = plan;
   const group = new THREE.Group();
   group.name = 'prize-corner';
@@ -107,7 +110,10 @@ export function buildPrizeCorner({ root, B, mat, plan, colliders, boards = [], t
   const board = trying?.check.ok ? trying : boardFor(day, boards);
   const lx = -W / 2 + DIM.WALL_UNIT + 0.62;
   const lz = D / 2 - 0.42;
-  const droppings = buildDroppingsStall(B, mat, mats, group, board, lx, lz, Math.PI);
+  // what each slot pays (the same all day), standing in front of it
+  const paysOut = droppingsPool ? slotPrizes(droppingsPool, board.slots, board.day) : [];
+  const droppings = buildDroppingsStall(B, mat, mats, group, board, lx, lz, Math.PI, paysOut);
+  droppings.slotPrizes = paysOut;
   colliders.push({ minX: lx - TABLE.W / 2 - 0.02, maxX: lx + TABLE.W / 2 + 0.02, minZ: lz - TABLE.D / 2 - 0.02, maxZ: D / 2 });
 
   return { group, gachas, droppings };
@@ -137,7 +143,7 @@ export function applyCustomArt(prizes, art = {}) {
   });
   const d = prizes.droppings;
   if (art.droppingsBoard && d) {
-    loadImage(customUrl(art.droppingsBoard)).then((img) => img && swap(d.face.material, droppingsBoardArt(d.board, img)));
+    loadImage(customUrl(art.droppingsBoard)).then((img) => img && swap(d.face.material, droppingsBoardArt(d.board, img, (d.slotPrizes || []).map((p) => p && shortName(p.name)))));
   }
 }
 
@@ -249,7 +255,7 @@ const THEME_STYLE = {
  * slots along the bottom with a toy standing in front of each. `board` is the board of
  * the day from droppings-physics.js; the nails and slots come straight from it.
  */
-function buildDroppingsStall(B, mat, mats, parent, board, x, z, rotY) {
+function buildDroppingsStall(B, mat, mats, parent, board, x, z, rotY, paysOut = []) {
   const m = new THREE.Matrix4().makeRotationY(rotY).setPosition(x, 0, z);
   const wood = mats.wood;
   // table
@@ -282,7 +288,8 @@ function buildDroppingsStall(B, mat, mats, parent, board, x, z, rotY) {
   B.geomAt(mats.brass, new THREE.CylinderGeometry(0.004, 0.004, 2 * inner, 10).rotateZ(Math.PI / 2).translate(0, dropY + 0.03, 0.02), bm); // drop rail
 
   // painted face: wood, art, slot colours and labels, nail shadows
-  const face = plane(toTexture(droppingsBoardArt(board)), W, H);
+  const labels = paysOut.map((p) => p && shortName(p.name));
+  const face = plane(toTexture(droppingsBoardArt(board, null, labels)), W, H);
   face.position.z = 0.0005;
   boardGroup.add(face);
 
@@ -342,6 +349,26 @@ function buildDroppingsStall(B, mat, mats, parent, board, x, z, rotY) {
   trophy.add(cup, stem, base);
   trophy.position.set((jp.x0 + jp.x1) / 2, TABLE.H, foot + 0.05);
   stall.add(trophy);
+
+  // The prizes themselves stand in front of their slots, as they load (until then, and
+  // for any that won't load, the little toys above do).
+  paysOut.forEach((prize, i) => {
+    if (!prize) return;
+    prizeModel(prize).then((model) => {
+      if (!model) return;
+      const s = board.slots[i];
+      model.scale.setScalar(s.jackpot ? 0.075 : 0.06);
+      model.position.set((s.x0 + s.x1) / 2, TABLE.H, foot + 0.06);
+      stall.add(model);
+      if (s.jackpot) trophy.visible = false;
+      else {
+        const k = toys.indexOf(s);
+        bodies.setMatrixAt(k, HIDE);
+        heads.setMatrixAt(k, HIDE);
+        bodies.instanceMatrix.needsUpdate = heads.instanceMatrix.needsUpdate = true;
+      }
+    });
+  });
 
   // signs on the table: the stall card and today's chalkboard
   const card = plane(toTexture(droppingsCard()), 0.15, 0.19);
@@ -405,7 +432,7 @@ function smile(ctx, x, y, w) {
   ctx.stroke();
 }
 
-function mascot(ctx, kind, cx, cy, s) {
+export function mascot(ctx, kind, cx, cy, s) {
   ctx.save();
   ctx.translate(cx, cy);
   ctx.lineJoin = 'round';
@@ -536,7 +563,7 @@ function gachaCard(theme, seed, k = 1) {
   ctx.fillText('ALWAYS A WINNER!', w / 2, h - 46, w - 16);
   ctx.fillStyle = '#fff';
   ctx.font = `12px ${FONT.pixel}`;
-  ctx.fillText('FREE PLAY', w / 2, h - 18);
+  ctx.fillText(`${PRICES.gacha} TOKENS A PLAY`, w / 2, h - 18, w - 16);
   ctx.strokeStyle = '#fff';
   ctx.lineWidth = 6;
   ctx.strokeRect(3, 3, w - 6, h - 6);
@@ -561,8 +588,15 @@ function boardPanel(w, h, img) {
   return c;
 }
 
-/** Hand-painted look for the board face: wood planks, the picture (yours, or the filler), slot colours. */
-function droppingsBoardArt(board, img = null) {
+/** "Tape Pal figurine" → "TAPE PAL": a slot's label. */
+const shortName = (name) => String(name).replace(/\s*(figurine|figure|sticker|pin)$/i, '').toUpperCase();
+const HIDE = new THREE.Matrix4().makeScale(0, 0, 0);
+
+/**
+ * Hand-painted look for the board face: wood planks, the picture (yours, or the filler),
+ * slot colours, and each slot's label (`labels`: the prize it pays, else its colour's name).
+ */
+function droppingsBoardArt(board, img = null, labels = []) {
   const { W, H, inner, slots, field } = BOARD;
   const k = 800; // pixels per metre
   const w = Math.round(W * k);
@@ -639,7 +673,7 @@ function droppingsBoardArt(board, img = null) {
     ctx.save();
     ctx.translate((X(s.x0) + X(s.x1)) / 2, (Y(slots.y1) + Y(slots.y0)) / 2);
     if (!s.jackpot) ctx.rotate(-Math.PI / 2);
-    ctx.fillText(st.label, 0, 1, Y(slots.y0) - Y(slots.y1) - 8);
+    ctx.fillText(s.jackpot ? st.label : labels[s.index] || st.label, 0, 1, Y(slots.y0) - Y(slots.y1) - 8);
     ctx.restore();
   }
   ctx.fillStyle = '#f4ecd8';
@@ -677,8 +711,8 @@ function droppingsCard() {
   ctx.fillText('every ball', 150, 225);
   ctx.fillText('wins a prize', 150, 265);
   ctx.fillStyle = '#111';
-  ctx.font = `46px ${FONT.marker}`;
-  ctx.fillText('FREE', 150, 330);
+  ctx.font = `40px ${FONT.marker}`;
+  ctx.fillText(`${PRICES.droppings} TOKENS`, 150, 330, 270);
   return c;
 }
 

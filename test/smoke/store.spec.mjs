@@ -379,7 +379,7 @@ test('the hint bar: at the bottom, once you have been still for two seconds', as
   for (const id of ['#btn-find', '#btn-card', '#btn-sound', '#btn-ps1']) {
     expect((await page.locator(id).boundingBox()).y, `${id} at the bottom`).toBeGreaterThan(box.y);
   }
-  await expect(page.locator('.hud-top button')).toHaveCount(0);
+  await expect(page.locator('.hud-top button:visible')).toHaveCount(0); // (admin mode's is hidden)
 
   // walking off puts it away at once
   await page.evaluate(() => window.__bb.controls.keys.add('KeyS'));
@@ -901,6 +901,7 @@ const faceMachine = (page, kind, back = 1.3) =>
     ([k, d]) => {
       const bb = window.__bb;
       const game = bb.arcade.games.find((g) => g.kind === k);
+      if (bb.member.state.tokens < 40) bb.member.earn(40, 'test', 'tokens to play with', Date.now()); // (a play costs tokens)
       const V = bb.camera.position.constructor;
       const m = game.refs.machine || game.refs.stall;
       const at = m.localToWorld(new V(0, 0, d));
@@ -930,14 +931,17 @@ test('gacha: crouch down, turn the crank, get a capsule, stand up', async ({ sto
   await expect(page.locator('#play .pp-title')).toHaveText(title);
 
   const before = await page.evaluate(() => window.__bb.arcade.active.capsulesLeft);
+  const tokens = await page.evaluate(() => window.__bb.member.state.tokens);
   await page.locator('#play .pp-main').click();
+  expect(await page.evaluate(() => window.__bb.member.state.tokens), 'a turn costs 10 tokens').toBe(tokens - 10);
   await advance(page, 3.2);
   const after = await page.evaluate(() => ({ state: window.__bb.arcade.active.state, left: window.__bb.arcade.active.capsulesLeft, prizes: window.__prizes }));
   expect(after.state).toBe('done');
   expect(after.left).toBe(before - 1);
   expect(after.prizes).toHaveLength(1);
   expect(after.prizes[0].kind).toBe('capsule');
-  await expect(page.locator('#play .pp-result')).toContainText('capsule');
+  expect(after.prizes[0].prize?.type, 'machine 1 gives stickers').toBe('sticker');
+  await expect(page.locator('#play .pp-result')).toContainText('You got'); // (a prize: rewards.js)
 
   await page.keyboard.press('q');
   await advance(page, 1);

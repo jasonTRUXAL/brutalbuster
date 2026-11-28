@@ -8,6 +8,7 @@ import * as THREE from 'three';
 import { BOARD, createWorld, drop, step } from './droppings-physics.js';
 import { clamp, makeCanvas } from './util.js';
 import { toTexture } from './textures.js';
+import { prizeModel } from './prize-models.js';
 
 const AIM_SPEED = 0.28; // m/s when steering with the arrow keys
 const SHOW_RESULT = 2.6; // seconds the landed ball stays before a fresh one appears
@@ -43,14 +44,19 @@ function glowTexture() {
 
 export class DroppingsGame {
   /** @param refs prizes.droppings (stall, board, boardGroup, holder, ball, glow) */
-  constructor(refs, { onPrize, onChange, seed = Date.now() }) {
+  constructor(refs, hooks, seed = Date.now()) {
+    const { onPrize, onChange } = hooks;
     this.refs = refs;
+    this.id = 'droppings';
+    this.hooks = hooks;
     this.board = refs.board;
     this.kind = 'droppings';
     this.title = 'MOOSE DROPPINGS';
-    this.subtitle = `Today's board #${refs.board.number} · ${refs.board.pattern}`;
+    this.price = hooks.price(this);
+    this.subtitle = `Today's board #${refs.board.number} · ${refs.board.pattern} · ${this.price} tokens a drop`;
     this.onPrize = onPrize;
     this.onChange = onChange;
+    this.broke = false;
     this.world = createWorld(refs.board, seed >>> 0);
     this.state = 'aim'; // aim | falling | landed
     this.aim = 0;
@@ -150,6 +156,11 @@ export class DroppingsGame {
 
   letGo() {
     if (this.state === 'falling') return false;
+    this.broke = !this.hooks.pay(this);
+    if (this.broke) {
+      this.onChange?.(this);
+      return false;
+    }
     if (this.state === 'landed') this.reset();
     const b = drop(this.world, this.aim);
     this.prev.x = b.x;
@@ -218,8 +229,35 @@ export class DroppingsGame {
       if (this.t > SHOW_RESULT) this.reset();
     }
     this._updateTrail();
+    this._updateReveal(dt);
     if (focused) this._follow(dt, camera);
     else this.zoom = 0;
+  }
+
+  /** The prize rises up the board from the slot it landed in, turning, for a moment. */
+  _reveal(slot, prize) {
+    const shown = (this.shown = { at: performance.now() });
+    prizeModel(prize).then((model) => {
+      if (!model || this.shown !== shown) return;
+      this.refs.boardGroup.add(model);
+      model.position.set((slot.x0 + slot.x1) / 2, BOARD.slots.y1 + 0.03, 0.05);
+      model.scale.setScalar(0.001);
+      shown.model = model;
+    });
+  }
+
+  _updateReveal(dt) {
+    const m = this.shown?.model;
+    if (!m) return;
+    const t = (this.shown.t = (this.shown.t || 0) + dt);
+    const k = Math.min(1, t / 0.7);
+    m.scale.setScalar(0.09 * (1 - (1 - k) ** 3));
+    m.position.y = BOARD.slots.y1 + 0.03 + k * 0.1;
+    m.rotation.y += dt * 1.8;
+    if (this.state !== 'landed') {
+      m.removeFromParent();
+      this.shown = null;
+    }
   }
 
   /** A tink for each nail the ball hit (no more than one every 35 ms: a rattle, not a buzz). */
@@ -283,8 +321,10 @@ export class DroppingsGame {
     glow.scale.x = slot.x1 - slot.x0;
     glow.material.color.set(slot.jackpot ? 0xffd84a : 0xfff1b0);
     if (slot.jackpot) this.stats.jackpots++;
-    this.result = { slot: slot.index, theme: slot.theme, themeName: THEME_NAMES[slot.theme], jackpot: slot.jackpot };
-    this.message = slot.jackpot ? '★ JACKPOT! ★' : `${THEME_NAMES[slot.theme]}!`;
+    const won = this.hooks.award(this, { slot: slot.index, jackpot: slot.jackpot });
+    this.result = { slot: slot.index, theme: slot.theme, themeName: THEME_NAMES[slot.theme], jackpot: slot.jackpot, prize: won?.prize || null, count: won?.count || 0 };
+    this.message = slot.jackpot ? '★ JACKPOT! ★' : 'A winner!';
+    if (won) this._reveal(slot, won.prize);
     this.onPrize?.({ kind: 'moose-droppings', machine: this.title, board: this.board.number, ...this.result });
     this.onChange?.(this);
   }

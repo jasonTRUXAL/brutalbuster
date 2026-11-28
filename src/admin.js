@@ -7,6 +7,11 @@
 //   - Templates: the filler art at the right sizes, to paint over.
 import { BOARD, MIN_GAP, cleanPins, createWorld, dateOf, dayNumber, drop, generateBoard, makeCustomBoard, step, PATTERNS } from './droppings-physics.js';
 import { fillerArt, ART_SIZES } from './prizes.js';
+import { MACHINES } from './rewards.js';
+import { prizeRender } from './prize-models.js';
+import { escapeHtml } from './util.js';
+
+const MACHINE_NAMES = { 'gacha-1': 'Capsule machine 1', 'gacha-2': 'Capsule machine 2', 'gacha-3': 'Capsule machine 3', 'gacha-4': 'Capsule machine 4', droppings: 'Moose Droppings' };
 
 const KEY = 'bb.admin';
 const TRY = 'bb.tryBoard';
@@ -48,9 +53,12 @@ const TOP = BOARD.dropY + 0.05;
 const BOTTOM = BOARD.slots.y0 - 0.02;
 
 export class AdminPanel {
-  constructor({ onClose, onOff }) {
+  /** `renderer`: for prize previews; `pools`: what each machine gives now (rewards.js prizePools). */
+  constructor({ onClose, onOff, renderer, pools }) {
     this.onClose = onClose;
     this.onOff = onOff;
+    this.renderer = renderer;
+    this.pools = pools;
     this.el = document.createElement('section');
     this.el.id = 'admin';
     this.el.className = 'overlay';
@@ -61,6 +69,7 @@ export class AdminPanel {
           <h2>Admin</h2>
           <nav class="admin-tabs">
             <button type="button" data-tab="board" aria-pressed="true">Moose Droppings board</button>
+            <button type="button" data-tab="prizes" aria-pressed="false">Prizes</button>
             <button type="button" data-tab="templates" aria-pressed="false">Art templates</button>
           </nav>
           <button class="btn ghost" data-act="off" type="button">Turn admin mode off</button>
@@ -85,6 +94,20 @@ export class AdminPanel {
             </div>
             <p class="ab-trying" hidden>You're trying a board at the stall (this tab only). <button class="btn ghost" data-act="untry" type="button">Stop</button></p>
             <textarea class="ab-out" readonly hidden></textarea>
+          </div>
+        </div>
+        <div class="admin-body" data-page="prizes" hidden>
+          <div class="ap-preview"><img alt="" hidden><p>Pick a picture or a model to see it as a prize.</p></div>
+          <div class="ab-side">
+            <label>Picture (PNG with a see-through background) or model (GLB) <input class="ap-file" type="file" accept=".png,.jpg,.jpeg,.webp,.glb"></label>
+            <label>It's a <select class="ap-type"><option value="sticker">sticker</option><option value="pin">pin</option><option value="figurine">figurine (GLB)</option></select></label>
+            <label>Name <input class="ap-name" maxlength="60" placeholder="Moose sticker"></label>
+            <label class="ap-check"><input class="ap-rare" type="checkbox"> Rare (the jackpot; now and then from a capsule machine)</label>
+            <p class="ap-where"></p>
+            <div class="ab-row"><button class="btn" data-act="prize-copy" type="button" disabled>Copy for custom.json</button></div>
+            <textarea class="ap-out ab-out" readonly hidden></textarea>
+            <h3>What the machines give now</h3>
+            <div class="ap-pools"></div>
           </div>
         </div>
         <div class="admin-body" data-page="templates" hidden>
@@ -143,6 +166,7 @@ export class AdminPanel {
       else if (act === 'try') this._try();
       else if (act === 'untry') this._untry();
       else if (act === 'copy') this._copy();
+      else if (act === 'prize-copy') this._prizeCopy();
     });
     this.canvas.addEventListener('click', (e) => {
       const r = this.canvas.getBoundingClientRect();
@@ -157,6 +181,7 @@ export class AdminPanel {
     this.el.querySelectorAll('[data-tab]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.tab === name)));
     this.el.querySelectorAll('.admin-body').forEach((p) => (p.hidden = p.dataset.page !== name));
     if (name === 'templates') this._templates();
+    if (name === 'prizes') this._prizes();
   }
 
   // ------------------------------------------------------------ the board
@@ -314,6 +339,71 @@ export class AdminPanel {
       ctx.arc(px, py, MIN_GAP * K, 0, Math.PI * 2);
       ctx.stroke();
     }
+  }
+
+  // ------------------------------------------------------------ prizes
+
+  _prizes() {
+    const $ = (s) => this.el.querySelector(s);
+    $('.ap-pools').innerHTML = Object.keys(MACHINES)
+      .map((m) => {
+        const pool = this.pools?.[m];
+        const names = [...new Set([...(pool?.regular || []), ...(pool?.rare || [])].map((p) => `${escapeHtml(p.name)}${p.rare ? ' ★' : ''}`))];
+        return `<p><b>${MACHINE_NAMES[m]}</b> (${MACHINES[m]}s): ${names.join(', ') || 'nothing'}</p>`;
+      })
+      .join('');
+    if (this.prizeWired) return;
+    this.prizeWired = true;
+    const update = () => this._prizePreview();
+    $('.ap-file').addEventListener('change', () => {
+      const f = $('.ap-file').files[0];
+      if (!f) return;
+      if (/\.glb$/i.test(f.name)) $('.ap-type').value = 'figurine';
+      else if ($('.ap-type').value === 'figurine') $('.ap-type').value = 'sticker';
+      if (!$('.ap-name').value) $('.ap-name').value = f.name.replace(/\.[^.]+$/, '').replace(/[-_]+/g, ' ');
+      update();
+    });
+    $('.ap-type').addEventListener('change', update);
+    $('.ap-rare').addEventListener('change', update);
+  }
+
+  async _prizePreview() {
+    const $ = (s) => this.el.querySelector(s);
+    const f = $('.ap-file').files[0];
+    if (!f) return;
+    // (one address per file chosen: a preview of the same file as another type reuses it)
+    if (this.previewFile !== f) {
+      URL.revokeObjectURL(this.previewUrl);
+      this.previewUrl = URL.createObjectURL(f);
+      this.previewFile = f;
+    }
+    const type = $('.ap-type').value;
+    this.previews = (this.previews || 0) + 1;
+    const prize = { id: `preview-${this.previews}`, name: $('.ap-name').value, type, file: this.previewUrl };
+    const img = $('.ap-preview img');
+    const note = $('.ap-preview p');
+    note.textContent = 'Making it…';
+    const url = await prizeRender(prize, this.renderer).catch(() => null);
+    img.hidden = !url;
+    if (url) img.src = url;
+    note.textContent = url ? '' : 'That file would not make a prize (a PNG for stickers and pins, a GLB for figurines).';
+    const machines = Object.keys(MACHINES).filter((m) => MACHINES[m] === type).map((m) => MACHINE_NAMES[m]);
+    $('.ap-where').innerHTML = `Upload <b>${escapeHtml(f.name)}</b> to public/custom/. It goes in: ${machines.join(', ')}${$('.ap-rare').checked ? ' (as a rare one)' : ''}. Your own prizes replace the built-in ones of their kind.`;
+    $('[data-act="prize-copy"]').disabled = !url;
+  }
+
+  _prizeCopy() {
+    const $ = (s) => this.el.querySelector(s);
+    const f = $('.ap-file').files[0];
+    if (!f) return;
+    const name = $('.ap-name').value || f.name;
+    const entry = { id: name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'prize', name, type: $('.ap-type').value, file: f.name, ...($('.ap-rare').checked ? { rare: true } : {}) };
+    const text = JSON.stringify(entry);
+    const out = $('.ap-out');
+    out.hidden = false;
+    out.value = text;
+    out.select();
+    navigator.clipboard?.writeText(text).catch(() => {});
   }
 
   // ------------------------------------------------------------ templates

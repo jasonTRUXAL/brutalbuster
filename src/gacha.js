@@ -1,8 +1,9 @@
-// Playing a capsule-toy machine: the crank turns a full circle, a capsule drops out of
-// the prize flap, floats up in front of you and splits open. What's inside is the prize
-// system's job (onPrize). This file is only the machine.
+// Playing a capsule-toy machine: pay, the crank turns a full circle, a capsule drops out
+// of the prize flap, floats up in front of you and splits open, and your prize rises out
+// of it (which prize is rewards.js's call, via the arcade's `award` hook).
 import * as THREE from 'three';
 import { easeInOut, easeOut } from './util.js';
+import { prizeModel } from './prize-models.js';
 
 const HIDDEN = new THREE.Matrix4().makeScale(0, 0, 0);
 const T = { turn: 1.1, drop: 0.5, rise: 0.55, open: 0.5 };
@@ -15,13 +16,17 @@ const _q = new THREE.Quaternion();
 
 export class GachaGame {
   /** @param refs one entry of prizes.gachas (machine, crank, theme, pile, capsuleMeshes, size) */
-  constructor(refs, { onPrize, onChange }) {
+  constructor(refs, hooks) {
     this.refs = refs;
+    this.id = refs.id; // 'gacha-1'…: which prizes it gives (rewards.js MACHINES)
     this.kind = 'gacha';
+    this.hooks = hooks;
     this.title = refs.theme.title;
-    this.subtitle = 'Capsule toys · free play';
-    this.onPrize = onPrize;
-    this.onChange = onChange;
+    this.price = hooks.price(this);
+    this.subtitle = `${refs.theme.line.toLowerCase()} · ${this.price} tokens a turn`;
+    this.onPrize = hooks.onPrize;
+    this.onChange = hooks.onChange;
+    this.broke = false; // the last try didn't have the tokens
     this.state = 'idle'; // idle | turning | dropping | rising | opening | done
     this.t = 0;
     this.next = 0; // index into the pile of the next capsule to come out
@@ -58,6 +63,11 @@ export class GachaGame {
   /** Turn the crank (ignored while a capsule is still on its way). */
   turn() {
     if (this.busy) return false;
+    this.broke = !this.hooks.pay(this);
+    if (this.broke) {
+      this.onChange?.(this);
+      return false;
+    }
     this.clearCapsule();
     this.result = null;
     this.state = 'turning';
@@ -125,18 +135,45 @@ export class GachaGame {
         c.rotation.y += dt * 0.8;
         const k = this.state === 'opening' ? easeOut(Math.min(1, this.t / T.open)) : 1;
         const { top, bottom, glow } = c.userData;
-        top.position.y = k * 0.03;
-        top.rotation.x = -k * 0.6;
+        // (once the prize is out, the lid swings right up out of its way)
+        const lift = c.userData.prize ? Math.min(1, (c.userData.prize.userData.t || 0) / 0.5) : 0;
+        top.position.y = k * 0.03 + lift * 0.05;
+        top.position.z = -lift * 0.03;
+        top.rotation.x = -k * 0.6 - lift * 0.9;
         bottom.position.y = -k * 0.012;
-        glow.scale.setScalar(0.2 + k * (0.9 + Math.sin(this.t * 6) * 0.08));
+        // (the glow gives way to the prize once it's out)
+        glow.scale.setScalar(c.userData.prize ? Math.max(0.001, glow.scale.x - dt * 3) : 0.2 + k * (0.9 + Math.sin(this.t * 6) * 0.08));
         if (this.state === 'opening' && this.t >= T.open) {
           this.state = 'done';
-          this.result = { machine: this.title, color: c.userData.color, colorName: COLOR_NAMES[c.userData.color] || 'Mystery', turn: this.turns };
+          const won = this.hooks.award(this, {});
+          this.result = { machine: this.title, color: c.userData.color, colorName: COLOR_NAMES[c.userData.color] || 'Mystery', turn: this.turns, prize: won?.prize || null, count: won?.count || 0 };
+          if (won) this._reveal(c, won.prize);
           this.onPrize?.({ kind: 'capsule', ...this.result });
           this.onChange?.(this);
         }
+        // the prize rises out of the open capsule and turns
+        const p = c.userData.prize;
+        if (p) {
+          p.userData.t = (p.userData.t || 0) + dt;
+          const k2 = easeOut(Math.min(1, p.userData.t / 0.6));
+          p.position.y = 0.004 + k2 * 0.02;
+          p.scale.setScalar(p.userData.size * (0.3 + 0.7 * k2));
+          p.rotation.y += dt * 1.6;
+        }
       }
     }
+  }
+
+  /** Put the prize's model in the opened capsule (it loads once, then it's instant). */
+  _reveal(capsule, prize) {
+    prizeModel(prize).then((model) => {
+      if (!model || this.capsule !== capsule) return;
+      // (about 3 cm, before the capsule's own 2.2× while it hovers in front of you)
+      model.userData.size = prize.type === 'figurine' ? 0.05 : 0.048;
+      model.scale.setScalar(0.001);
+      capsule.userData.prize = model;
+      capsule.add(model);
+    });
   }
 
   /** Take the top capsule off this machine's pile and drop it into the flap. */
@@ -183,6 +220,7 @@ export class GachaGame {
     const c = this.capsule;
     if (!c) return;
     c.parent?.remove(c);
+    c.userData.prize?.removeFromParent(); // (it shares its model's parts: those stay)
     c.traverse((o) => {
       o.geometry?.dispose();
       o.material?.dispose();

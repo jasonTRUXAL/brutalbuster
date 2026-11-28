@@ -25,7 +25,7 @@ import { buildOutside } from './outside.js';
  * `boards`: hand-made Moose Droppings boards (custom.json); `tryBoard`: one admin mode is
  * trying out today.
  */
-export function buildStore(scene, plan, catalog, { season = null, phase = 'night', boards = [], tryBoard = null } = {}) {
+export function buildStore(scene, plan, catalog, { season = null, phase = 'night', boards = [], tryBoard = null, droppingsPool = null } = {}) {
   const { W, D, faces, gondolas, counter } = plan;
   const root = new THREE.Group();
   root.name = 'store';
@@ -122,7 +122,7 @@ export function buildStore(scene, plan, catalog, { season = null, phase = 'night
   const decorations = buildSeason({ root, plan, season, colliders: extraColliders, dropBox });
   if (decorations) animated.push(decorations);
   outside.setPhase(phase);
-  const prizes = buildPrizeCorner({ root, B, mat, plan, colliders: extraColliders, animated, boards, tryBoard });
+  const prizes = buildPrizeCorner({ root, B, mat, plan, colliders: extraColliders, animated, boards, tryBoard, droppingsPool });
   buildPosters(root, plan, catalog, trackArt);
   // (the annex's furniture footprints are in plan.colliders already: see planAnnex)
   const annex = buildAnnex({ scene, root, mat, plan, catalog, trackArt, animated });

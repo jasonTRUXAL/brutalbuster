@@ -12,9 +12,13 @@ const _look = new THREE.Matrix4();
 const UP = new THREE.Vector3(0, 1, 0);
 
 export class Arcade {
-  constructor(prizes, { onPrize, onChange } = {}) {
-    const hooks = { onPrize: (p) => onPrize?.(p), onChange: (g) => onChange?.(g) };
-    this.games = [...prizes.gachas.map((g) => new GachaGame(g, hooks))];
+  /**
+   * `pay(game)`: take the play's tokens (false if you haven't enough); `award(game, info)`:
+   * the prize a play wins (rewards.js), or null.
+   */
+  constructor(prizes, { onPrize, onChange, pay, award, price } = {}) {
+    const hooks = { onPrize: (p) => onPrize?.(p), onChange: (g) => onChange?.(g), pay: (g) => pay?.(g) ?? true, award: (g, info) => award?.(g, info) ?? null, price: (g) => price?.(g) ?? 0 };
+    this.games = [...prizes.gachas.map((g, i) => new GachaGame({ ...g, id: `gacha-${i + 1}` }, hooks))];
     if (prizes.droppings) this.games.push(new DroppingsGame(prizes.droppings, hooks));
     this.boxes = this.games.map((g) => g.hitBox());
     this.active = null;

@@ -52,3 +52,41 @@ a stream night), make it in **admin mode** (`?admin`, or Ctrl+Shift+A):
 
 On that date (UTC, like the daily boards) it replaces the day's own board. A board in the
 file that doesn't pass the check is skipped and the day's own is used.
+
+## Prizes
+
+Every play in the prize corner costs tokens (10 a capsule, 15 a Moose Droppings drop:
+`PRICES` in `src/rewards.js`) and wins a prize, kept in your collection (the membership
+card shows it). What each machine gives:
+
+| Machine | Gives |
+|---|---|
+| Capsule machine 1 | stickers |
+| Capsule machine 2 | pins |
+| Capsule machines 3 and 4 | figurines |
+| Moose Droppings | figurines: each slot pays the figurine standing in front of it; the jackpot slot a rare one |
+
+The store has built-in ones (the four mascots and a golden moose). Add your own and they
+replace the built-in ones of their kind:
+
+```json
+"prizes": [
+  { "id": "moose-sticker", "name": "Moose sticker", "type": "sticker", "file": "moose.png" },
+  { "id": "star-pin", "name": "Star pin", "type": "pin", "file": "star.png" },
+  { "id": "wizard", "name": "Wizard", "type": "figurine", "file": "wizard.glb", "machines": ["gacha-3"] },
+  { "id": "gold-moose", "name": "Gold moose", "type": "figurine", "file": "gold-moose.glb", "rare": true }
+]
+```
+
+- **Stickers and pins: a PNG with a see-through background** (a drawing, cut out). The
+  store traces round it: a white die-cut border for a sticker; for a pin, a gold border,
+  thickness and bevelled edges. Square-ish, about 512 to 1024 pixels.
+- **Figurines: a GLB model** (glTF; Blender exports it: File → Export → glTF 2.0, format
+  "glTF Binary"). It's scaled to stand on a little base. Keep it under about 2 MB and 20,000
+  triangles, with textures 1024 px or smaller.
+- `rare: true`: the Moose Droppings jackpot, and now and then (8%) from a capsule machine.
+- `machines` (optional): which of `gacha-1` … `gacha-4` and `droppings` it's in; leave it
+  out for every machine of its kind.
+
+Admin mode's **Prizes** tab shows what a file will look like as a prize before you upload
+it, and copies its entry.

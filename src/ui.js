@@ -434,6 +434,26 @@ export class UI {
       : '<li class="empty">Nothing yet. Grab a tape and take it to the VCR in the lounge.</li>';
   }
 
+  /**
+   * The card's Prizes: `items` [{ id, name, type, count }], and `picture(id)`, a promise of
+   * each one's thumbnail (filled in as they come).
+   */
+  showPrizes(items, picture) {
+    const box = $('.cp-prizes', this.card);
+    if (!items.length) {
+      box.innerHTML = '<p class="cp-empty">Nothing yet. Every play in the prize corner (by the door) wins one.</p>';
+      return;
+    }
+    box.innerHTML = items
+      .map((it) => `<figure data-id="${escapeHtml(it.id)}"><span class="cp-pic"></span><figcaption>${escapeHtml(it.name)}${it.count > 1 ? ` <b>×${it.count}</b>` : ''}</figcaption></figure>`)
+      .join('');
+    box.querySelectorAll('figure').forEach((f) => {
+      picture(f.dataset.id)?.then((url) => {
+        if (url) f.querySelector('.cp-pic').style.backgroundImage = `url(${url})`;
+      });
+    });
+  }
+
   /** The checkout's rental slip, printed. */
   showReceipt({ video, aisle, store, memberNo, now, due }) {
     const date = (d) => d.toLocaleDateString(undefined, { month: '2-digit', day: '2-digit', year: '2-digit' });
