@@ -402,6 +402,54 @@ test('the hint bar: at the bottom, once you have been still for two seconds', as
   await expect(page.locator('#btn-find')).toBeHidden();
 });
 
+test('out of the front door to your car: get in, put a prize on the dash, get out with Q', async ({ store: page }, testInfo) => {
+  test.skip(isPhone(testInfo), 'same on phone');
+  // walk straight out of the door (the doors swing open)
+  const out = await page.evaluate(() => {
+    const bb = window.__bb;
+    const { door, D } = bb.plan;
+    bb.setMode('walk');
+    bb.controls.teleport(door.x, D / 2 - 1.5, Math.PI, 0);
+    bb.advance(0.1);
+    window.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyW' }));
+    for (let i = 0; i < 25; i++) bb.advance(0.1);
+    window.dispatchEvent(new KeyboardEvent('keyup', { code: 'KeyW' }));
+    bb.advance(0.1);
+    return { out: bb.camera.position.z - D / 2, visible: [...bb.culling.visible] };
+  });
+  expect(out.out, 'walked out onto the lot').toBeGreaterThan(2);
+  expect(out.visible).toContain('outside');
+  expect(out.visible, 'from outside, only the rooms just off the sales floor').not.toContain('streams');
+  // a prize won: it's yours to put on show
+  const aimed = await page.evaluate(() => {
+    const bb = window.__bb;
+    bb.collection.add({ id: 'filler-figurine-burger', name: 'Burger figurine', type: 'figurine' });
+    const car = bb.store.car;
+    bb.controls.teleport(car.position.x - 2.4, car.position.z + 1.5, -Math.PI / 2 + 0.5, -0.15); // beside it, looking at it
+    bb.advance(0.1);
+    return { kind: bb.target?.kind, title: document.querySelector('.ht-title').textContent, at: bb.camera.position.toArray() };
+  });
+  expect(aimed).toMatchObject({ kind: 'car', title: 'Your car' });
+  await page.keyboard.press('KeyE');
+  await advance(page, 1.3);
+  expect(await page.evaluate(() => window.__bb.mode)).toBe('car');
+  await expect(page.locator('#car .car-spot')).toHaveCount(4); // (the dashboard's four spots)
+  await page.locator('#car select[data-spot="dash-2"]').selectOption('filler-figurine-burger');
+  await expect.poll(() => page.evaluate(() => window.__bb.store.car.userData.spots['dash-2'].children.length)).toBe(1);
+  expect(await page.evaluate(() => JSON.parse(localStorage.getItem('bb.car'))), 'kept in this browser').toEqual({ 'dash-2': 'filler-figurine-burger' });
+  // one burger: it can't go in two places at once
+  await expect(page.locator('#car select[data-spot="dash-1"] option[value="filler-figurine-burger"]')).toHaveAttribute('disabled', '');
+  await page.locator('#car [data-view="windows"]').click();
+  await advance(page, 1.3);
+  await expect(page.locator('#car .cp-empty')).toContainText('No stickers yet');
+  await page.keyboard.press('q');
+  await advance(page, 1.3);
+  const stood = await page.evaluate(() => ({ mode: window.__bb.mode, at: window.__bb.camera.position.toArray() }));
+  expect(['paused', 'walk']).toContain(stood.mode);
+  stood.at.forEach((v, k) => expect(v).toBeCloseTo(aimed.at[k], 3));
+  await expect(page.locator('#car')).toBeHidden();
+});
+
 test('the door chime rings when you come up to the front door', async ({ store: page }) => {
   const rang = await page.evaluate(() => {
     const bb = window.__bb;

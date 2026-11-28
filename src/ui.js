@@ -18,6 +18,7 @@ export class UI {
     this.receipt = $('#receipt');
     this.toasts = $('#toasts');
     this.play = $('#play');
+    this.car = $('#car');
     this.hints = $('#hints');
     this.mode = 'splash';
     this.target = null; // what the hint bar says you're aiming at
@@ -55,6 +56,17 @@ export class UI {
     this.inspect.addEventListener('click', (e) => {
       const act = e.target.closest('[data-act]')?.dataset.act;
       if (act) this.handlers[act]?.();
+    });
+    this.car.addEventListener('click', (e) => {
+      const b = e.target.closest('[data-act], [data-view]');
+      if (!b) return;
+      b.blur();
+      if (b.dataset.view) this.handlers.carView?.(b.dataset.view);
+      else this.handlers[b.dataset.act]?.();
+    });
+    this.car.addEventListener('change', (e) => {
+      const sel = e.target.closest('select[data-spot]');
+      if (sel) this.handlers.carSpot?.(sel.dataset.spot, sel.value || null);
     });
     this.seat.addEventListener('click', (e) => {
       if (e.target.closest('[data-act="stand"]')) this.handlers.standUp?.();
@@ -147,8 +159,9 @@ export class UI {
     document.body.dataset.mode = mode;
     const inStore = mode !== 'splash';
     this.splash.hidden = mode !== 'splash';
-    this.hud.hidden = !inStore || mode === 'inspect' || mode === 'play' || mode === 'sit';
+    this.hud.hidden = !inStore || mode === 'inspect' || mode === 'play' || mode === 'sit' || mode === 'car';
     this.play.hidden = mode !== 'play';
+    this.car.hidden = mode !== 'car';
     // 'paused' = mouse released (Esc): the store stays visible, a click recaptures the mouse
     this.resumeHint.hidden = mode !== 'paused';
     document.body.classList.toggle('mouse-free', mode === 'paused');
@@ -233,6 +246,41 @@ export class UI {
   leavePlay() {
     this.play.classList.add('leaving');
     this.playRefresh = null;
+  }
+
+  /**
+   * Your car's panel, for one view (`view`: 'dash' | 'seats' | 'windows'): a picker per
+   * spot there, of the prizes you've got of that kind (`owned`: [{ id, name, type,
+   * count }]); `decor` is what's where ({ spotId: prizeId }). A prize can be in as many
+   * spots as you've got of it.
+   */
+  showCar({ views, view, spots, owned, decor }) {
+    $('.car-views', this.car).innerHTML = views
+      .map((v) => `<button class="btn ${v.id === view ? '' : 'ghost'}" type="button" role="tab" aria-selected="${v.id === view}" data-view="${v.id}">${escapeHtml(v.label)}</button>`)
+      .join('');
+    const used = {};
+    for (const id of Object.values(decor)) used[id] = (used[id] || 0) + 1;
+    const here = spots.filter((s) => s.view === view);
+    const kind = here[0]?.type;
+    const mine = owned.filter((p) => p.type === kind);
+    const box = $('.car-spots', this.car);
+    if (!mine.length) {
+      const what = { figurine: 'figurines', pin: 'pins', sticker: 'stickers' }[kind];
+      box.innerHTML = `<p class="cp-empty">No ${what} yet. Win some in the prize corner, by the door inside.</p>`;
+      return;
+    }
+    box.innerHTML = here
+      .map((s) => {
+        const on = decor[s.id] || '';
+        const options = mine
+          .map((p) => {
+            const free = p.count - (used[p.id] || 0) + (on === p.id ? 1 : 0);
+            return `<option value="${escapeHtml(p.id)}"${on === p.id ? ' selected' : ''}${free > 0 ? '' : ' disabled'}>${escapeHtml(p.name)}${p.count > 1 ? ` (${p.count})` : ''}</option>`;
+          })
+          .join('');
+        return `<label class="car-spot"><span>${escapeHtml(s.label)}</span><select data-spot="${escapeHtml(s.id)}"><option value="">(empty)</option>${options}</select></label>`;
+      })
+      .join('');
   }
 
   /** What the crosshair is on ({ aisle, title, hint }), or null: the hint bar says. */

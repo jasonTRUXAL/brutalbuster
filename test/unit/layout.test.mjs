@@ -59,7 +59,7 @@ for (const n of SIZES) {
       assert.equal(plan.aisleSigns.length, plan.K + 1);
     });
 
-    await t.test('every room can be walked to from the door, and nowhere outside', () => {
+    await t.test('every room can be walked to from the door; out of the front door to the lot, and nowhere else outside', () => {
       const { hall, lounge, streams, extras } = plan;
       const walk = walkFrom(plan.colliders, plan.bounds, plan.spawn);
       const mid = (r) => ({ x: (r.x0 + r.x1) / 2, z: (r.z0 + r.z1) / 2 });
@@ -77,10 +77,11 @@ for (const n of SIZES) {
         'between the buildings, by the street': { x: -plan.W / 2 - DIM.HALL_LEN / 2, z: plan.D / 2 - DIM.HALL_FRONT / 2 },
         'behind the store, beside Extras': { x: (-plan.W / 2 + extras.x0) / 2, z: -plan.D / 2 - 1.5 },
       };
-      for (const [name, p] of Object.entries(outside)) {
-        assert.ok(walk.open(p), `${name}: the test spot should be clear of walls`);
-        assert.ok(!walk.reaches(p), `walked out of the building, ${name}`);
-      }
+      for (const [name, p] of Object.entries(outside)) assert.ok(!walk.reaches(p), `walked out of the building, ${name}`);
+      // the front door opens onto the lot
+      assert.ok(walk.reaches({ x: plan.door.x, z: plan.D / 2 + 4 }), 'out of the front door');
+      assert.ok(walk.reaches({ x: plan.door.x + 20, z: plan.D / 2 + 30 }), 'across the lot');
+      assert.equal(roomAt(plan, { x: plan.door.x, z: plan.D / 2 + 4 }), 'outside');
     });
 
     await t.test('rooms sit side by side without overlapping', () => {
@@ -176,12 +177,15 @@ test('which rooms could be in view, through which doorways', async (t) => {
   });
 
   await t.test('rooms are reached doorway by doorway', () => {
-    const all = sorted(plan.rooms.map((r) => r.id));
+    const all = sorted([...plan.rooms.map((r) => r.id), 'outside']); // (the lot, through the shop front)
     assert.deepEqual(sorted(visibleRooms(plan, plan.spawn, () => false)), ['main']);
     assert.deepEqual(sorted(visibleRooms(plan, plan.spawn, () => true)), all);
     assert.deepEqual(sorted(visibleRooms(plan, { x: streams.x0 + 1, z: streams.z0 + 1 }, () => true)), all);
     const hallDoor = (p) => p.rooms.includes('main') && p.rooms.includes('hall');
     assert.deepEqual(sorted(visibleRooms(plan, plan.spawn, hallDoor)), ['hall', 'main']);
+    // from the lot: through the window to the sales floor and the rooms just off it, no further
+    const lot = sorted(visibleRooms(plan, { x: plan.door.x, z: plan.D / 2 + 10 }, () => true));
+    assert.deepEqual(lot, ['extras', 'hall', 'main', 'outside']);
   });
 
   await t.test('with a real camera', () => {

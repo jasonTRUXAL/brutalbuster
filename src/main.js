@@ -26,6 +26,7 @@ import { adminEnabled, setAdminEnabled, tryBoard, AdminPanel } from './admin.js'
 import { PRICES, FILLER_PRIZES, customPrizes, prizePools, pickPrize, Collection } from './rewards.js';
 import { prizePicture } from './prize-models.js';
 import { applyCustomArt } from './prizes.js';
+import { CarSeat, CarDecor, SPOTS, VIEW_OF, dressCar, showPrizes } from './car.js';
 
 const ui = new UI();
 const isTouch = matchMedia('(pointer: coarse)').matches || 'ontouchstart' in window;
@@ -193,6 +194,11 @@ async function main() {
   }
   const member = new Membership({ storage }).load();
   const collection = new Collection(storage); // the prizes you've won (rewards.js)
+  const known = new Map([...FILLER_PRIZES, ...customPrizes(custom.prizes)].map((p) => [p.id, p])); // every prize there is, by id
+  // your car, and what you've put on show in it (car.js)
+  const carSeat = new CarSeat();
+  const decor = new CarDecor(storage);
+  dressCar(store.car, decor, known);
   // the store's sound, made in code (audio.js): it starts with the click on Enter
   const audio = new StoreAudio();
   ui.setSound(audio.enabled);
@@ -220,7 +226,7 @@ async function main() {
     mode = m;
     ui.setMode(m);
     controls.enabled = m === 'walk';
-    inspector.showCarry = m !== 'play'; // (it would sit in front of the machine)
+    inspector.showCarry = m !== 'play' && m !== 'car'; // (it would sit in front of the machine, or the dash)
     if (m !== 'walk') setTarget(null);
     // a new mode's hints wait for you to be still in it (but come straight up on the way in)
     if (was !== 'splash') lastActive = time;
@@ -239,6 +245,7 @@ async function main() {
       return { aisle: 'Prize corner', title: g.kind === 'gacha' ? `${g.title} capsule machine` : `${g.title} drop board`, hint: `${press} to ${verb}` };
     }
     if (t.kind === 'seat') return { aisle: 'Lounge', title: 'Couch', hint: `${press} to sit down` };
+    if (t.kind === 'car') return { aisle: 'Parking lot', title: 'Your car', hint: `${press} to get in` };
     if (t.kind === 'return') return { aisle: 'Returns', title: 'Drop box', hint: `${press} to return “${carried.video.title}”` };
     if (t.kind === 'checkout') return { aisle: 'Checkout', title: 'Rent this tape', hint: `${press} to check out “${carried.video.title}”` };
     if (t.kind === 'counter') return { aisle: 'Checkout', title: '“Got your membership card?”', hint: `${press} to show it` };
@@ -279,6 +286,42 @@ async function main() {
     if (regrab) controls.lock();
     arcade.exit(camera, () => setMode(isTouch || controls.dragLook || regrab ? 'walk' : 'paused'));
   }
+
+  // ---- your car: get in (the driver's seat), look at the dash, the seats or the windows,
+  // and choose what's on show in each spot
+  const CAR_VIEWS = [{ id: 'dash', label: 'Dashboard' }, { id: 'seats', label: 'Seats' }, { id: 'windows', label: 'Windows' }];
+  const carSpots = SPOTS.map((s) => ({ ...s, view: VIEW_OF[s.type] }));
+  const showCarPanel = () => ui.showCar({ views: CAR_VIEWS, view: carSeat.view, spots: carSpots, owned: collection.list().filter((p) => known.has(p.id)), decor: decor.spots });
+  function enterCar() {
+    if (carSeat.busy || arcade.busy || theater.busy) return;
+    setMode('car');
+    controls.unlock();
+    carSeat.enter(store.car, camera, 'dash');
+    sound('door');
+    ui.car.classList.remove('leaving');
+    showCarPanel();
+  }
+  function carView(view) {
+    if (mode !== 'car' || !carSeat.car) return;
+    carSeat.setView(view, camera);
+    showCarPanel();
+  }
+  function leaveCar(viaGesture) {
+    if (mode !== 'car' || !carSeat.car || carSeat.tween?.leaving) return;
+    ui.car.classList.add('leaving');
+    sound('door');
+    const regrab = viaGesture && !isTouch && !controls.dragLook;
+    if (regrab) controls.lock();
+    carSeat.exit(camera, () => setMode(isTouch || controls.dragLook || regrab ? 'walk' : 'paused'));
+  }
+  ui.on('carView', carView);
+  ui.on('leaveCar', () => leaveCar(true));
+  ui.on('carSpot', (spot, prize) => {
+    decor.set(spot, prize);
+    dressCar(store.car, decor, known);
+    showCarPanel();
+    if (prize) sound('pickup');
+  });
 
   /** Sit on a lounge couch. That's all it does: whatever's on the screen carries on. */
   function sitDown(seat) {
@@ -492,7 +535,6 @@ async function main() {
     setMode('card');
     controls.unlock();
     ui.showCard(member.state, { rewards: REWARDS });
-    const known = new Map([...FILLER_PRIZES, ...customPrizes(custom.prizes)].map((p) => [p.id, p]));
     ui.showPrizes(collection.list(), (id) => known.has(id) && prizePicture(known.get(id), renderer));
   }
 
@@ -610,6 +652,7 @@ async function main() {
     else if (t?.kind === 'counter') openCard();
     else if (t?.kind === 'game') enterPlay(t.game);
     else if (t?.kind === 'seat') sitDown(t.seat);
+    else if (t?.kind === 'car') enterCar();
     else if (t?.kind === 'tape') pickUp(t.slot);
     else if (t?.kind === 'boxset') openBox(t.box);
   }
@@ -666,6 +709,7 @@ async function main() {
       else if (mode === 'admin') closeAdmin(gesture);
       else if (mode === 'play') exitPlay(gesture);
       else if (mode === 'sit') standUp(gesture);
+      else if (mode === 'car') leaveCar(gesture);
       return;
     }
     if (e.code === 'Backquote' && !e.repeat) {
@@ -695,6 +739,11 @@ async function main() {
     if (remoteKey(e)) return;
     if (mode === 'sit') {
       if (/^Key[WASD]$/.test(e.code)) standUp(true); // walking off gets you up
+      return;
+    }
+    if (mode === 'car') {
+      const k = { Digit1: 'dash', Digit2: 'seats', Digit3: 'windows' }[e.code];
+      if (k) carView(k);
       return;
     }
     if (mode === 'walk' && e.code === 'KeyE') activateHovered();
@@ -831,6 +880,9 @@ async function main() {
     }
     const seat = theater.pickSeat(raycaster.ray, far);
     if (seat && (!best || seat.distance < best.distance)) best = { kind: 'seat', key: `seat:${seat.index}`, seat: seat.seat, distance: seat.distance };
+    // (your car: only once you're outside, and it's a big thing to click on, so a bit further)
+    const car = culling.visible.has('outside') && camera.position.z > plan.D / 2 ? CarSeat.pick(store.car, raycaster.ray, far + 1.2) : null;
+    if (car !== null && (!best || car < best.distance)) best = { kind: 'car', key: 'car', distance: car };
     return best;
   }
 
@@ -947,7 +999,7 @@ async function main() {
   let byDoor = true;
   function doorChime() {
     const { door, D } = plan;
-    const out = D / 2 - camera.position.z; // how far in from the front wall
+    const out = Math.abs(D / 2 - camera.position.z); // how far from the front wall (in or out)
     const side = Math.abs(camera.position.x - door.x) - door.width / 2;
     if (!byDoor && out < 1.0 && side < 0.5) {
       byDoor = true;
@@ -967,11 +1019,13 @@ async function main() {
       // slow establishing shot down the aisles
       camera.position.set(spawn.x + Math.sin(time * 0.15) * 0.6, DIM.EYE + 0.1, spawn.z - 0.3);
       camera.rotation.set(-0.05, Math.sin(time * 0.12) * 0.35, 0, 'YXZ');
-    } else if (!arcade.busy && !theater.busy) {
+    } else if (!arcade.busy && !theater.busy && !carSeat.busy) {
       controls.update(dt);
     }
     arcade.update(dt, camera); // the machines, and the camera while crouching / seated
     theater.update(dt, camera); // the couch's camera, the tape playing
+    carSeat.update(dt, camera); // getting in and out of your car
+    showPrizes(store.car, camera.position.distanceToSquared(store.car.position) < 18 * 18);
     if (mode === 'walk') {
       // (on a touchscreen there's no crosshair: only the VCR's prompt shows)
       if (!isTouch) setTarget(aim(controls.dragLook ? mouse : center));
@@ -986,14 +1040,14 @@ async function main() {
     // the store's sound: which room, the lounge's tape, the shop window, footsteps
     const here = camera.position;
     const room = roomAt(plan, here);
-    if (room !== 'main') areaHurry = true; // (on your way to Streams: its thumbnails, faster)
+    if (room !== 'main' && room !== 'outside') areaHurry = true; // (on your way to Streams: its thumbnails, faster)
     audio.update(dt, {
       room,
       mode,
       tape: theater.level || 0,
-      front: room === 'main' ? Math.max(0, 1 - (plan.D / 2 - here.z) / 4) : 0,
+      front: room === 'outside' ? 1 : room === 'main' ? Math.max(0, 1 - (plan.D / 2 - here.z) / 4) : 0,
       speed: mode === 'walk' ? Math.min(1, Math.hypot(controls.vel.x, controls.vel.z) / DIM.WALK) : 0,
-      surface: room === 'main' && here.z > plan.D / 2 - 3.4 ? 'tile' : 'carpet',
+      surface: room === 'outside' ? 'asphalt' : room === 'main' && here.z > plan.D / 2 - 3.4 ? 'tile' : 'carpet',
     });
     // lounge watching earns tokens (only while the picture's up and not paused)
     if (theater.stage === 'playing' && !theater.paused) member.watch(dt);
@@ -1003,7 +1057,7 @@ async function main() {
       member.visit();
       if (!timeParam) store.setPhase(phaseFor(new Date())); // (the sky follows the clock)
     }
-    store.update(dt, time);
+    store.update(dt, time, camera);
     inspector.update(dt, mode === 'walk' ? Math.min(1, Math.hypot(controls.vel.x, controls.vel.z) / DIM.WALK) : 0);
     flushTimer += dt;
     if (flushTimer > 0.35) {
@@ -1051,6 +1105,7 @@ async function main() {
     // test hooks: inspect state and step the simulation deterministically
     window.__bb = {
       plan, catalog, controls, camera, scene, renderer, tapes, boxSets, openBox, swapTape, member, openCard, returnTape, checkOut, audio, inspector, store, arcade, ps1, culling, theater, setPS1, goToVideo, pickUp, putBack, grab, insertTape, sitDown, standUp, setMode, raySlot, aim, enterPlay, exitPlay,
+      carSeat, decor, collection, enterCar, carView, leaveCar,
       get mode() { return mode; },
       get hovered() { return hovered; },
       get target() { return target; },

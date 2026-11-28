@@ -10,6 +10,7 @@
 // whoever shows one scales it.
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { makeCanvas } from './util.js';
 import { toTexture } from './textures.js';
 import { mascot } from './prizes.js';
@@ -27,7 +28,7 @@ export async function prizeModel(prize) {
 }
 
 async function build(prize) {
-  if (prize.type === 'figurine') return prize.filler ? fillerFigurine(prize.filler) : loadFigurine(customUrl(prize.file));
+  if (prize.type === 'figurine') return flatten(prize.filler ? fillerFigurine(prize.filler) : await loadFigurine(customUrl(prize.file)));
   const art = await prizeArt(prize);
   if (!art) throw new Error("its picture won't load");
   return prize.type === 'pin' ? pinMesh(dieCut(art, '#d9b24a')) : stickerMesh(dieCut(art, '#ffffff'));
@@ -161,6 +162,54 @@ export function traceOutline(canvas, G = 96) {
 }
 
 // ------------------------------------------------------------------ figurines
+
+/**
+ * A figurine is built from lots of little meshes (a mascot's eyes alone are four), and
+ * each is a draw call wherever it's shown: the prize corner shows a dozen. So they're
+ * merged: plain-coloured parts with the same finish into one vertex-coloured mesh,
+ * textured ones per material. (Skinned or morphing models are left as they are.)
+ */
+function flatten(model) {
+  model.updateMatrixWorld(true);
+  const inverse = new THREE.Matrix4().copy(model.matrixWorld).invert();
+  const lists = new Map(); // key -> { material, geometries }
+  let tricky = false;
+  model.traverse((o) => {
+    if (!o.isMesh) return;
+    if (o.isSkinnedMesh || o.morphTargetInfluences || Array.isArray(o.material)) tricky = true;
+  });
+  if (tricky) return model;
+  model.traverse((o) => {
+    if (!o.isMesh) return;
+    const mat = o.material;
+    let g = o.geometry.index ? o.geometry.toNonIndexed() : o.geometry.clone();
+    g.applyMatrix4(new THREE.Matrix4().multiplyMatrices(inverse, o.matrixWorld));
+    for (const name of Object.keys(g.attributes)) if (!['position', 'normal', 'uv'].includes(name)) g.deleteAttribute(name);
+    if (!g.attributes.normal) g.computeVertexNormals();
+    if (!g.attributes.uv) g.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(g.attributes.position.count * 2), 2));
+    const plain = mat.isMeshStandardMaterial && !mat.map && !mat.transparent;
+    const key = plain ? `plain|${mat.roughness}|${mat.metalness}|${mat.emissive.getHex()}` : mat.uuid;
+    if (plain) {
+      const n = g.attributes.position.count;
+      const c = new Float32Array(n * 3);
+      for (let i = 0; i < n; i++) c.set([mat.color.r, mat.color.g, mat.color.b], i * 3);
+      g.setAttribute('color', new THREE.BufferAttribute(c, 3));
+    }
+    if (!lists.has(key)) {
+      const material = plain ? new THREE.MeshStandardMaterial({ vertexColors: true, roughness: mat.roughness, metalness: mat.metalness, emissive: mat.emissive }) : mat;
+      lists.set(key, { material, geometries: [] });
+    }
+    lists.get(key).geometries.push(g);
+  });
+  const out = new THREE.Group();
+  out.name = model.name;
+  for (const { material, geometries } of lists.values()) {
+    const merged = mergeGeometries(geometries, false);
+    if (!merged) return model; // (attributes that wouldn't line up: keep it as it was)
+    out.add(new THREE.Mesh(merged, material));
+  }
+  return out;
+}
 
 const gltf = new GLTFLoader();
 

@@ -347,11 +347,11 @@ export function planStore(catalog) {
   const door = { x: doorX, width: 1.9, height: 2.35 };
 
   // The rooms off the sales floor, and every wall in the building.
-  const annex = planAnnex(dims, catalog.areas?.streams);
+  const annex = planAnnex({ ...dims, door }, catalog.areas?.streams);
   colliders.push(...annex.colliders);
   slots.push(...annex.slots);
   const bounds = { minX: Infinity, maxX: -Infinity, minZ: Infinity, maxZ: -Infinity };
-  for (const r of annex.rooms) {
+  for (const r of [...annex.rooms, annex.outside]) {
     bounds.minX = Math.min(bounds.minX, r.x0);
     bounds.maxX = Math.max(bounds.maxX, r.x1);
     bounds.minZ = Math.min(bounds.minZ, r.z0);
@@ -368,12 +368,14 @@ export function planStore(catalog) {
     walls: annex.walls,
     portals: annex.portals,
     rooms: annex.rooms,
+    outside: annex.outside, // the lot and beyond, through the front door: { x0, x1, z0, z1 }
+    building: annex.building, // the building's footprint
     hall: annex.hall,
     lounge: annex.lounge,
     streams: annex.streams,
     extras: annex.extras,
     spawn: { x: doorX, z: D / 2 - 1.3, yaw: 0 },
-    // walls do the real work; this just keeps the player inside the building's footprint
+    // walls do the real work; this keeps the player inside the building and the lot
     bounds,
   };
 }
@@ -484,7 +486,9 @@ function planAnnex(d, streamsArea) {
   add(wall('main', 'x', -W / 2, -D / 2, D / 2, 1, { openings: [{ from: h.z0, to: h.z1, h: H }] }));
   add(wall('main', 'x', W / 2, -D / 2, D / 2, -1));
   add(wall('main', 'z', -D / 2, -W / 2, W / 2, 1, { openings: [{ from: bd.x0, to: bd.x1, h: H }], thick: 0.02 }));
-  add(wall('main', 'z', D / 2, -W / 2, W / 2, -1, { draw: false }));
+  // (the shop front: glass, built by store.js; the door opens onto the lot)
+  const doorway = { from: d.door.x - d.door.width / 2, to: d.door.x + d.door.width / 2, h: d.door.height };
+  add(wall('main', 'z', D / 2, -W / 2, W / 2, -1, { draw: false, openings: [doorway] }));
   const main = { id: 'main', x0: -W / 2, x1: W / 2, z0: -D / 2, z1: D / 2 };
 
   // hallway (its ceiling is the openings' height, so no wall shows above them)
@@ -640,21 +644,38 @@ function planAnnex(d, streamsArea) {
   // through one of these, which is what lets the renderer skip the ones out of view.
   const P = 0.1;
   const portals = [
+    { rooms: ['outside', 'main'], x0: -W / 2, x1: W / 2, z0: D / 2 - P, z1: D / 2 + P }, // (the whole shop front: it's glass)
     { rooms: ['main', 'hall'], x0: hx1 - P, x1: hx1 + P, z0: h.z0, z1: h.z1 },
     { rooms: ['hall', 'lounge'], x0: hx0 - P, x1: hx0 + P, z0: h.z0, z1: h.z1 },
     { rooms: ['lounge', 'streams'], x0: arch.x0, x1: arch.x1, z0: zDiv - P, z1: zDiv + P },
     { rooms: ['main', 'extras'], x0: bd.x0, x1: bd.x1, z0: ez1 - P, z1: ez1 + P },
   ].map((p) => ({ ...p, y0: 0, y1: H }));
 
+  // Outside: the lot, the street and what's across it (outside.js builds them), out
+  // through the front door. Everything beside and behind the building is shut off, and
+  // the nook between the store and the lounge wing too (a facade goes across it).
+  const rooms = [main, hall, lounge, streams, extras];
+  const bx0 = Math.min(...rooms.map((r) => r.x0));
+  const bx1 = Math.max(...rooms.map((r) => r.x1));
+  const bz0 = Math.min(...rooms.map((r) => r.z0));
+  const outside = { id: 'outside', x0: -60, x1: 60, z0: D / 2, z1: D / 2 + OUTSIDE_DEPTH };
+  colliders.push(
+    { minX: outside.x0, maxX: bx0, minZ: bz0 - 1, maxZ: D / 2 },
+    { minX: bx1, maxX: outside.x1, minZ: bz0 - 1, maxZ: D / 2 },
+    { minX: hx0, maxX: hx1, minZ: h.z1, maxZ: D / 2 },
+  );
+
   const boxes = [];
   const slots = fillSlots(stocked ? [...chain, endcaps.front, endcaps.rear] : [], boxes);
-  return { walls, colliders, slots, boxes, portals, rooms: [main, hall, lounge, streams, extras], hall, lounge, streams, extras };
+  return { walls, colliders, slots, boxes, portals, rooms, outside, building: { x0: bx0, x1: bx1, z0: bz0, z1: D / 2 }, hall, lounge, streams, extras };
 }
 
 /** Which room is the point in? (The sales floor if it's in none, e.g. out on the street.) */
 export function roomAt(plan, p, slack = 0.1) {
   const inside = (r) => p.x > r.x0 - slack && p.x < r.x1 + slack && p.z > r.z0 - slack && p.z < r.z1 + slack;
-  return plan.rooms.find((r) => r.id !== 'main' && inside(r))?.id || 'main';
+  const room = plan.rooms.find((r) => r.id !== 'main' && inside(r))?.id;
+  if (room) return room;
+  return plan.outside && p.z > plan.outside.z0 ? 'outside' : 'main';
 }
 
 /**
@@ -663,23 +684,30 @@ export function roomAt(plan, p, slack = 0.1) {
  * Generous rather than exact: a room is only left out when no doorway to it is in view.
  */
 export function visibleRooms(plan, at, sees) {
-  const seen = new Set([roomAt(plan, at)]);
-  const queue = [...seen];
+  const start = roomAt(plan, at);
+  const seen = new Set([start]);
+  const queue = [[start, 0]];
+  // From the lot you look in through the shop window: the sales floor and the rooms just
+  // off it, no further (through a window and two doorways, the frustum test alone lets
+  // in nearly everything)
+  const deepest = start === 'outside' ? 2 : Infinity;
   while (queue.length) {
-    const room = queue.shift();
+    const [room, depth] = queue.shift();
+    if (depth >= deepest) continue;
     for (const p of plan.portals) {
       const k = p.rooms.indexOf(room);
       if (k < 0) continue;
       const next = p.rooms[1 - k];
       if (seen.has(next) || !sees(p)) continue;
       seen.add(next);
-      queue.push(next);
+      queue.push([next, depth + 1]);
     }
   }
   return seen;
 }
 
 const MAX_STREAMS_GROWTH = 25; // bays' worth (30 m): past that, the oldest tapes don't fit
+const OUTSIDE_DEPTH = 110; // how far out from the shop front you can walk (past the strip mall, to the drive-in)
 // (a box set goes just before its first tape, which went up at the same moment)
 const uploadOrder = (a, b) => String(a.publishedAt).localeCompare(String(b.publishedAt)) || (b.boxSet ? 1 : 0) - (a.boxSet ? 1 : 0) || a.id.localeCompare(b.id);
 

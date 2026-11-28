@@ -406,7 +406,7 @@ body.drag-look #crosshair { display: none; }
 
 /* ------------------------------------------------------------ prize corner play panel */
 
-#play { position: fixed; inset: 0; z-index: 16; pointer-events: none; }
+#play, #car { position: fixed; inset: 0; z-index: 16; pointer-events: none; }
 .play-panel {
   position: absolute;
   left: 0;
@@ -426,7 +426,12 @@ body.drag-look #crosshair { display: none; }
   transition: opacity 0.25s, transform 0.25s;
 }
 @keyframes playIn { from { opacity: 0; transform: translateY(24px); } }
-#play.leaving .play-panel { opacity: 0; transform: translateY(24px); pointer-events: none; }
+#play.leaving .play-panel, #car.leaving .play-panel { opacity: 0; transform: translateY(24px); pointer-events: none; }
+.car-views { display: flex; gap: 6px; justify-content: center; margin-bottom: 12px; }
+.car-views .btn { flex: 1; padding: 8px 6px; font-size: 0.9rem; }
+.car-spots { display: grid; gap: 8px; text-align: left; max-height: 40vh; overflow-y: auto; }
+.car-spot { display: grid; grid-template-columns: 9.5em 1fr; gap: 8px; align-items: center; font-size: 0.92rem; color: var(--muted); }
+.car-spot select { width: 100%; padding: 6px 8px; border-radius: 8px; border: 1px solid var(--line); background: rgba(10, 15, 38, 0.85); color: var(--text); font: inherit; }
 /* wide screens: beside the machine instead of over it */
 @media (min-width: 900px) and (min-aspect-ratio: 1/1) {
   .play-panel { left: auto; right: max(24px, 3vw); top: 0; bottom: 0; margin: auto 0; height: fit-content; width: 360px; }

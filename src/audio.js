@@ -24,8 +24,8 @@ const save = (v) => {
 };
 
 // how loud each layer is, by room (the music is on the sales floor's speakers)
-const ROOM_MUSIC = { main: 1, hall: 0.55, lounge: 0.3, streams: 0.4, extras: 0.45 };
-const ROOM_HUM = { main: 1, hall: 0.7, lounge: 0.45, streams: 0.8, extras: 0.9 };
+const ROOM_MUSIC = { main: 1, hall: 0.55, lounge: 0.3, streams: 0.4, extras: 0.45, outside: 0.12 };
+const ROOM_HUM = { main: 1, hall: 0.7, lounge: 0.45, streams: 0.8, extras: 0.9, outside: 0.05 };
 
 const midi = (n) => 440 * 2 ** ((n - 69) / 12);
 
@@ -279,7 +279,10 @@ export class StoreAudio {
   _step(surface, speed) {
     const t = this.ctx.currentTime;
     const g = 0.05 + speed * 0.05;
-    if (surface === 'tile') {
+    if (surface === 'asphalt') {
+      this._burst(t, 0.08, { freq: 900, q: 0.6, gain: g * 0.9, out: this.sfx });
+      this._burst(t, 0.05, { type: 'highpass', freq: 2500, gain: g * 0.5, out: this.sfx }); // (grit)
+    } else if (surface === 'tile') {
       this._burst(t, 0.07, { freq: 1300, q: 1.2, gain: g, out: this.sfx });
       this._burst(t, 0.02, { type: 'highpass', freq: 4000, gain: g * 0.4, out: this.sfx });
     } else this._burst(t, 0.09, { type: 'lowpass', freq: 380, q: 0.7, gain: g * 1.6, out: this.sfx });
@@ -374,6 +377,16 @@ const SOUNDS = {
     a._tone(t, 0.004, f, { type: 'sine', gain: g, attack: 0.001, release: 0.09, out: a.sfx });
     a._tone(t, 0.004, f * 2.71, { type: 'sine', gain: g * 0.4, attack: 0.001, release: 0.04, out: a.sfx });
     a._burst(t, 0.012, { type: 'highpass', freq: 5000, gain: g * 0.6, out: a.sfx });
+  },
+  /** a car door: the latch, then the door shutting */
+  door(a, t) {
+    a._burst(t, 0.04, { freq: 1800, q: 2.5, gain: 0.08, out: a.sfx });
+    a._kick(t + 0.3, a.sfx, 0.5);
+    a._burst(t + 0.3, 0.14, { type: 'lowpass', freq: 600, gain: 0.3, out: a.sfx });
+  },
+  /** a horn, going by: a car honks at you for being in the road */
+  honk(a, t) {
+    for (const f of [392, 494]) a._tone(t, 0.35, f, { type: 'sawtooth', gain: 0.03, release: 0.08, cutoff: 1400, out: a.sfx });
   },
   /** a prize: a little fanfare */
   prize(a, t) {

@@ -1,6 +1,7 @@
 // Builds the static store: room shell, shelving, signage, checkout, entrance and lights.
 // The rooms off the sales floor (hallway, lounge, Streams, Extras) come from rooms.js, and
-// the view out of the front window (parking lot, street, traffic) from outside.js.
+// everything out of the front door (the building's outside, the parking lot, the street,
+// traffic) from outside.js, with your car (car.js) parked there.
 import * as THREE from 'three';
 import { DIM, BRAND } from './config.js';
 import {
@@ -16,6 +17,7 @@ import { Batcher, tiledPlane, signPlane, batchWall, flatGeometry, buildGondolaSh
 import { buildAnnex } from './rooms.js';
 import { buildSeason } from './seasons.js';
 import { buildOutside } from './outside.js';
+import { buildCar, carCollider } from './car.js';
 
 // ------------------------------------------------------------- store
 
@@ -55,7 +57,7 @@ export function buildStore(scene, plan, catalog, { season = null, phase = 'night
     dark: new THREE.MeshStandardMaterial({ color: 0x1b1b22, roughness: 0.5, metalness: 0.2 }),
     gate: new THREE.MeshStandardMaterial({ color: 0xa9adb8, roughness: 0.35, metalness: 0.6 }),
     frame: new THREE.MeshStandardMaterial({ color: 0x2b2b33, roughness: 0.4, metalness: 0.7 }),
-    glass: new THREE.MeshStandardMaterial({ color: 0x8fb6e0, roughness: 0.05, metalness: 0.1, transparent: true, opacity: 0.14, depthWrite: false }),
+    glass: new THREE.MeshStandardMaterial({ color: 0x8fb6e0, roughness: 0.05, metalness: 0.1, transparent: true, opacity: 0.14, depthWrite: false, side: THREE.DoubleSide, forceSinglePass: true }), // (seen from the lot too; one pass: it's flat)
   };
   mat.peg.map.wrapS = mat.peg.map.wrapT = THREE.RepeatWrapping;
   mat.wall.map.wrapS = THREE.RepeatWrapping;
@@ -92,9 +94,19 @@ export function buildStore(scene, plan, catalog, { season = null, phase = 'night
   // ---- walls, with the openings to the hallway and the Extras room
   for (const w of plan.walls) if (w.room === 'main') batchWall(B, mat.wall, w);
 
-  buildFrontWall(root, B, mat, plan);
-  const outside = buildOutside(root, plan);
+  animated.push(buildFrontWall(root, B, mat, plan)); // (its doors open as you come up to them)
+  const outside = buildOutside(root, plan, catalog.store);
   animated.push(outside); // (the traffic)
+  extraColliders.push(...outside.colliders);
+  // your car, in its stall out front
+  const car = buildCar();
+  const yc = outside.yourCar;
+  car.position.set(yc.x, -0.15, yc.z);
+  car.rotation.y = yc.yaw;
+  car.name = 'your-car';
+  outside.group.add(car);
+  car.updateMatrixWorld(true);
+  extraColliders.push(carCollider(yc.x, yc.z, yc.yaw));
 
   // ---- shelving
   for (const g of gondolas) buildGondolaShell(B, mat, g);
@@ -154,6 +166,8 @@ export function buildStore(scene, plan, catalog, { season = null, phase = 'night
     prizes,
     annex,
     register, // { x, z, front, show(lines) }: the checkout's register and its screen
+    car, // your car (car.js), parked out front
+    outside: outside.group,
     dropBox, // { x, z }: the returns box by the door (its slot faces into the store)
     season,
     get phase() {
@@ -161,8 +175,8 @@ export function buildStore(scene, plan, catalog, { season = null, phase = 'night
     },
     /** The sky outside the window: 'dawn' | 'day' | 'dusk' | 'night'. */
     setPhase: (p) => outside.setPhase(p),
-    update(dt, t) {
-      for (const a of animated) a.update(dt, t);
+    update(dt, t, camera) {
+      for (const a of animated) a.update(dt, t, camera);
     },
     /** Repaint posters / standee for a tape whose thumbnail just loaded. */
     refreshArt(video) {
@@ -210,15 +224,39 @@ function buildFrontWall(root, B, mat, plan) {
   pane(dx1, W / 2);
   B.box(mat.frame, 0, sill, z + 0.04, W, 0.05, 0.1);
 
-  // door: frame, transom, two glass leaves with push bars
+  // door: frame and transom, and two glass leaves with push bars, hung on the frame's
+  // sides; they swing out as you come up to them (from either side) and close behind you
   const dh = door.height;
   glass(dx0, dx1, dh, head - 0.06);
   B.box(mat.frame, door.x, dh, z + 0.04, door.width, 0.07, 0.1);
-  for (const x of [dx0, door.x, dx1]) B.box(mat.frame, x, dh / 2, z + 0.04, 0.07, dh, 0.1);
-  for (const [a, b] of [[dx0, door.x], [door.x, dx1]]) {
-    glass(a + 0.035, b - 0.035, 0.0, dh - 0.035);
-    B.box(mat.chrome, (a + b) / 2, 1.05, z - 0.03, b - a - 0.25, 0.04, 0.04);
-  }
+  for (const x of [dx0, dx1]) B.box(mat.frame, x, dh / 2, z + 0.04, 0.07, dh, 0.1);
+  const leaves = [-1, 1].map((s) => {
+    const leaf = new THREE.Group();
+    const w = door.width / 2 - 0.035;
+    leaf.position.set(s < 0 ? dx0 + 0.035 : dx1 - 0.035, 0, z + 0.04);
+    const along = -s; // (from the hinge toward the middle)
+    const pane = new THREE.Mesh(new THREE.PlaneGeometry(w - 0.06, dh - 0.12), mat.glass);
+    pane.position.set((along * w) / 2, dh / 2, 0);
+    pane.renderOrder = 2;
+    leaf.add(pane);
+    const LB = new Batcher(); // (a leaf is three draw calls: glass, frame, bars)
+    for (const x of [0.025, w - 0.025]) LB.box(mat.frame, along * x, dh / 2, 0, 0.05, dh - 0.04, 0.06); // stiles
+    for (const y of [0.05, dh - 0.06]) LB.box(mat.frame, (along * w) / 2, y, 0, w, y < 1 ? 0.1 : 0.05, 0.06); // rails
+    for (const zz of [-0.07, 0.07]) LB.box(mat.chrome, (along * w) / 2, 1.05, zz, w - 0.25, 0.04, 0.04); // push bars, both sides
+    LB.build(leaf);
+    root.add(leaf);
+    return { leaf, s };
+  });
+  let open = 0;
+  const doors = {
+    update(dt, t, camera) {
+      const p = camera?.position;
+      const near = p && Math.abs(p.x - door.x) < door.width / 2 + 0.6 && Math.abs(p.z - z) < 1.8;
+      open += ((near ? 1 : 0) - open) * Math.min(1, dt * (near ? 6 : 2.5));
+      const k = open * open * (3 - 2 * open);
+      for (const { leaf, s } of leaves) leaf.rotation.y = s * -1.35 * k;
+    },
+  };
   // doormat
   const matTex = toTexture(doormatCanvas());
   const mt = new THREE.Mesh(tiledPlane(door.width - 0.1, 1.2), new THREE.MeshStandardMaterial({ map: matTex, roughness: 1 }));
@@ -226,6 +264,7 @@ function buildFrontWall(root, B, mat, plan) {
   mt.rotation.x = -Math.PI / 2;
   mt.position.set(door.x, 0.004, z - 0.7);
   root.add(mt);
+  return doors;
 }
 
 function doormatCanvas() {
