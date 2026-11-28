@@ -79,6 +79,9 @@ The store name, subtitle and tagline are under `store` in `store.config.json`. T
 | Turn the gacha crank | `Space`, or **Turn the crank** | **Turn the crank** |
 | Moose Droppings: aim, then drop | aim with the mouse or `←` `→`; `Space` or click to drop | drag the **Drop spot** slider; tap **Drop** |
 | Stand back up | `Q`, **Stand up**, or start walking | **Stand up** |
+| Get in your car (out front, or at the drive-in) | aim at it and click (or `E`) | tap it |
+| In your car: dashboard / seats / windows | `1` `2` `3`, or the tabs | the tabs |
+| Get out of the car | `Q` or **Get out** | **Get out** |
 | Close the card or the rental slip | `Q` | **Close** |
 | Admin mode (board editor, art templates: docs/custom.md) | `Ctrl+Shift+A`, or `?admin` in the address | `?admin` |
 | PS1 Mode on / off | `P`, or **PS1 mode** | **PS1** |
@@ -121,6 +124,13 @@ The prize corner is by the entrance: four capsule-toy (gacha) machines along the
 - **Board of the day:** the nail pattern (Classic, Diamonds, Chevrons, Spiral, Zigzag, Moose, Scatter), the slot order and the jackpot's position change every day (UTC), the same for everyone. A chalkboard on the table shows today's board number. Before a board is used, the game plays it by simulation and rejects it if any ball could get stuck, any slot couldn't be won, or the jackpot is too easy. A fixed, tested Classic board stands in if no variant passes. The unit tests check a full year of boards ahead of time.
 
 Every win also fires a `bb:prize` browser event, with the prize.
+
+### Outside: your car and the drive-in
+
+The front door opens (the glass doors swing out as you come up to them) onto the parking lot. You can walk the lot, cross the street (the traffic doesn't stop, but it honks) and go round the back of the strip mall.
+
+- **Your car** is parked by the door. Click it to get in. Three views, **Dashboard**, **Seats** and **Windows**, each with a picker per spot: figurines stand on the dash, pins go on the seat backs, stickers in the windows. You choose from the prizes you've won (one of a prize can only be in one spot at a time); what's where is remembered on that browser.
+- **The drive-in**, behind the strip mall (in between the mall and the gas station, then through the gate): a giant screen, a snack bar, rows of speaker posts, and a marquee by the gate with **tonight's feature**: one of the channel's videos, a different one every day (by your own calendar day), going through every video before any comes round again. Showtime is from dusk (5 pm by your clock) through the night; before that the marquee and the screen say **SHOWTIME AT DUSK**. At showtime, get in your car (front row, middle: it's dressed like the one out front) and the film starts with a countdown leader, then plays on the big screen. The remote works there too (`R`, `Space`, `T`, `←`). It keeps playing while you walk round the lot, quieter the further you go from your car, and stops when you go back into the store. There's one video player for the whole store, so putting a tape in the lounge's VCR stops the drive-in's film, and the other way round.
 
 ### The rooms off the sales floor
 

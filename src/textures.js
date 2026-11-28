@@ -218,6 +218,9 @@ const SKIES = {
   dusk: { stops: ['#141238', '#4c2462', '#c2456a', '#ffa25c'], stars: 50, city: '#120d26', lit: 0.3, clouds: 4 },
 };
 
+/** The sky's colour well above the horizon, for the scene's background. */
+export const skyColor = (phase = 'night') => (SKIES[phase] || SKIES.night).stops[0];
+
 export function skyCanvas(phase = 'night') {
   const sky = SKIES[phase] || SKIES.night;
   const c = makeCanvas(1024, 512);

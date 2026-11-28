@@ -1,7 +1,8 @@
 // What the visitor's own clock and calendar say about the store: the time of day (the
 // sky outside the window) and the season (the decorations). The store is open 24 hours,
 // so nothing closes; it just looks different. Pure, for the tests; `?time=` and
-// `?season=` override both in dev builds.
+// `?season=` override both in dev builds. Also what's on at the drive-in tonight.
+import { hash, rng, shuffle } from './util.js';
 
 /** 'dawn' (5–7), 'day' (7–17), 'dusk' (17–20) or 'night', by the local hour. */
 export function phaseFor(date = new Date()) {
@@ -32,3 +33,24 @@ export function seasonFor(date = new Date()) {
   }
   return null;
 }
+
+/** The local calendar day of `date`, as a day number (days since 1 Jan 1970). */
+export function localDay(date = new Date()) {
+  return Math.floor((date.getTime() - date.getTimezoneOffset() * 60000) / 86400000);
+}
+
+/**
+ * Tonight's feature at the drive-in: one of `videos` (those with a YouTube id), the same
+ * all day where you are, and a different one each day, running through the whole list
+ * in a shuffled order before any comes round again. (By your own calendar day, not UTC:
+ * otherwise the film would change partway through the evening in America.)
+ */
+export function featureFor(videos, date = new Date()) {
+  const list = videos.filter((v) => v.youtubeId).sort((a, b) => a.id.localeCompare(b.id));
+  if (!list.length) return null;
+  const order = shuffle(list, rng(hash('drive-in')));
+  return order[((localDay(date) % order.length) + order.length) % order.length];
+}
+
+/** Is it showtime at the drive-in? From dusk, through the night. */
+export const showtime = (phase) => phase === 'dusk' || phase === 'night';

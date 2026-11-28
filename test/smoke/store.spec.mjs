@@ -450,6 +450,52 @@ test('out of the front door to your car: get in, put a prize on the dash, get ou
   await expect(page.locator('#car')).toBeHidden();
 });
 
+test("the drive-in: by day it's showtime at dusk; at night, get in your car and tonight's feature plays", async ({ store: page }, testInfo) => {
+  test.skip(isPhone(testInfo), 'same on phone');
+  const reach = () =>
+    page.evaluate(() => {
+      const bb = window.__bb;
+      bb.setMode('walk');
+      const c = bb.store.driveIn.car.position;
+      bb.controls.teleport(c.x - 2.4, c.z - 1.2, -Math.PI / 2 - 0.45, -0.2); // beside it, looking at it
+      bb.advance(0.1);
+      return { kind: bb.target?.kind, aisle: document.querySelector('.ht-aisle').textContent, title: document.querySelector('.ht-title').textContent };
+    });
+  // by day: you can sit in it, but nothing's on
+  await page.evaluate(() => window.__bb.store.setPhase('day'));
+  const feature = await page.evaluate(() => window.__bb.store.driveIn.feature);
+  expect(feature?.youtubeId, 'a film for tonight').toBeTruthy();
+  expect(await reach()).toEqual({ kind: 'drivein', aisle: 'DRIVE-IN · SHOWTIME AT DUSK', title: feature.title });
+  await page.keyboard.press('KeyE');
+  await advance(page, 1.3);
+  await expect(page.locator('#car .pp-sub')).toContainText('Showtime at dusk');
+  expect(await page.evaluate(() => window.__bb.theater.video)).toBeNull();
+  await page.keyboard.press('q');
+  await advance(page, 1.3);
+  // at night: the film's leader counts down, then the screen opens for the player
+  await page.evaluate(() => window.__bb.store.setPhase('night'));
+  expect((await reach()).aisle).toBe('DRIVE-IN · NOW SHOWING');
+  await page.keyboard.press('KeyE');
+  await advance(page, 1.3);
+  const on = await page.evaluate(() => ({ mode: window.__bb.mode, venue: window.__bb.theater.venue.id, video: window.__bb.theater.video?.id, screen: window.__bb.theater.projection.mode }));
+  expect(on).toEqual({ mode: 'car', venue: 'drivein', video: feature.id, screen: 'intro' });
+  await advance(page, 11); // (the leader, then the wait for a player that's blocked here)
+  expect(await page.evaluate(() => window.__bb.theater.projection.mode)).toBe('video');
+  await expect(page.locator('#theater iframe')).toHaveAttribute('src', /youtube-nocookie\.com\/embed/);
+  await page.keyboard.press('q');
+  await advance(page, 1.3);
+  expect(await page.evaluate(() => window.__bb.theater.video?.id), 'it plays on while you walk round the lot').toBe(feature.id);
+  // back inside the store, it stops (and the lounge has the player back)
+  await page.evaluate(() => {
+    const bb = window.__bb;
+    bb.setMode('walk');
+    bb.controls.teleport(bb.plan.spawn.x, bb.plan.spawn.z, bb.plan.spawn.yaw, 0);
+    bb.advance(0.1);
+  });
+  expect(await page.evaluate(() => window.__bb.theater.video)).toBeNull();
+  expect(await page.evaluate(() => window.__bb.store.driveIn.screen.mode)).toBe('card');
+});
+
 test('the door chime rings when you come up to the front door', async ({ store: page }) => {
   const rang = await page.evaluate(() => {
     const bb = window.__bb;

@@ -13,6 +13,10 @@
 // of that. Loading, starting, the remote's rewind / pause / subtitles, the volume (fading
 // as you walk away) and "the tape has ended" all go through YouTube's embed messages (the
 // same ones its own iframe API sends).
+//
+// The drive-in (drivein.js) borrows the same player: a screen is a "venue" (addVenue()),
+// and putting a film on at one takes the player there, stopping whatever was on at the
+// other.
 import * as THREE from 'three';
 import { CSS3DRenderer, CSS3DObject } from 'three/examples/jsm/renderers/CSS3DRenderer.js';
 import { DIM } from './config.js';
@@ -33,8 +37,6 @@ export class Theater {
   constructor({ plan, parts, canvas }) {
     this.plan = plan;
     this.L = plan.lounge;
-    this.projection = parts.projection;
-    this.display = parts.vcr;
 
     this.css = new CSS3DRenderer();
     this.css.domElement.id = 'theater';
@@ -42,16 +44,23 @@ export class Theater {
     this.css.setSize(window.innerWidth, window.innerHeight);
     canvas.before(this.css.domElement); // underneath the canvas
     this.cssScene = new THREE.Scene();
-    const s = this.L.screen;
     this.holder = document.createElement('div');
     this.holder.className = 'theater-screen';
-    this.holder.style.width = `${PX}px`;
-    this.holder.style.height = `${Math.round((PX * s.h) / s.w)}px`;
-    const object = new CSS3DObject(this.holder);
-    object.position.set(s.x - 0.025, s.y, s.z);
-    object.rotation.y = Math.PI / 2;
-    object.scale.setScalar(s.w / PX);
-    this.cssScene.add(object);
+    this.object = new CSS3DObject(this.holder);
+    this.cssScene.add(this.object);
+    // the screens it can play on: the lounge's, and (added later) the drive-in's
+    this.venues = new Map();
+    const s = this.L.screen;
+    this.addVenue('lounge', {
+      screen: { x: s.x - 0.025, y: s.y, z: s.z, w: s.w, h: s.h, rotY: Math.PI / 2 },
+      projection: parts.projection,
+      display: parts.vcr,
+      room: 'lounge',
+      idle: 'logo',
+      // full volume in the lounge, fading with distance, and fainter through the walls
+      level: (p) => THREE.MathUtils.clamp(1 - (Math.hypot(p.x - s.x, p.z - s.z) - 3.5) / 12, 0, 1) * (roomAt(this.plan, p) === 'lounge' ? 1 : 0.5),
+    });
+    this._useVenue('lounge');
 
     this.couches = this.L.sofas.map((so) => new THREE.Box3(new THREE.Vector3(so.x - so.depth / 2, 0, so.z - so.len / 2), new THREE.Vector3(so.x + so.depth / 2, 0.95, so.z + so.len / 2)));
     this.seat = null;
@@ -116,8 +125,43 @@ export class Theater {
     this.listenIn = Infinity; // (once it has loaded)
   }
 
-  /** Put a tape in: the VCR's intro on the screen while the player loads it, paused, behind. */
-  insert(video) {
+  /**
+   * A screen to play on: `screen` { x, y, z, w, h, rotY } (where the player goes),
+   * `projection` (the screen mesh's modes: see ProjectorScreen), `display` (the VCR's,
+   * or a stand-in), `room` (it's only shown while that room's in view), `idle` (the
+   * projection's mode with nothing on), `level(p)` (how loud it is at p, 0–1).
+   */
+  addVenue(id, venue) {
+    this.venues.set(id, { id, display: { setState() {}, counter: 0 }, ...venue });
+  }
+
+  _useVenue(id) {
+    const v = this.venues.get(id);
+    if (!v || v === this.venue) return;
+    this.eject();
+    this.venue = v;
+    const s = v.screen;
+    this.holder.style.width = `${PX}px`;
+    this.holder.style.height = `${Math.round((PX * s.h) / s.w)}px`;
+    this.object.position.set(s.x, s.y, s.z);
+    this.object.rotation.set(0, s.rotY, 0);
+    this.object.scale.setScalar(s.w / PX);
+  }
+
+  get projection() {
+    return this.venue.projection;
+  }
+
+  get display() {
+    return this.venue.display;
+  }
+
+  /**
+   * Put a tape in: the VCR's intro on the screen while the player loads it, paused,
+   * behind. `venue` is where ('lounge', or the drive-in's 'drivein').
+   */
+  insert(video, venue = 'lounge') {
+    this._useVenue(venue);
     this.eject();
     this.prepare();
     this.video = video;
@@ -166,7 +210,7 @@ export class Theater {
     this.stage = null;
     this.fallback = false;
     this.paused = false;
-    this.projection.setMode('logo');
+    this.projection.setMode(this.venue.idle);
     this.display.setState('idle');
   }
 
@@ -314,11 +358,7 @@ export class Theater {
       if (this.controllable) this._applyCaptions();
       this.onPicture?.();
     }
-    // full volume in the lounge, fading with distance, and fainter through the walls
-    const s = this.L.screen;
-    const p = camera.position;
-    const d = Math.hypot(p.x - s.x, p.z - s.z);
-    const level = THREE.MathUtils.clamp(1 - (d - 3.5) / 12, 0, 1) * (roomAt(this.plan, p) === 'lounge' ? 1 : 0.5);
+    const level = this.venue.level(camera.position);
     this.level = this.stage === 'playing' && !this.paused ? level : 0; // (the store's music ducks under it)
     const volume = Math.round(level * 20) * 5;
     if (volume !== this.volume && this.heard) {
@@ -334,7 +374,7 @@ export class Theater {
    */
   render(camera, rooms) {
     if (!this.iframe) return;
-    const shown = Boolean(this.video) && this.projection.mode === 'video' && rooms.has('lounge');
+    const shown = Boolean(this.video) && this.projection.mode === 'video' && rooms.has(this.venue.room);
     if (shown !== this.shown) {
       this.shown = shown;
       this.css.domElement.style.visibility = shown ? '' : 'hidden';

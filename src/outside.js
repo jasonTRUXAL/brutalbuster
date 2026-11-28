@@ -1,6 +1,7 @@
 // Outside the front door: the sidewalk, a parking lot (two rows of striped stalls with
 // wheel stops, a drive aisle, a planted island with lot lights), a four-lane street with
-// traffic, and a strip mall and a gas station across it, under the painted sky. You can
+// traffic, a strip mall and a gas station across it, and the drive-in behind the mall
+// (drivein.js), under the painted sky. You can
 // walk out into it, so the building has an outside too (its facade, with the store's
 // sign), the things out here have footprints (`colliders`), and one stall by the door is
 // kept for your car (`yourCar`: car.js builds it).
@@ -17,6 +18,8 @@ import { makeCanvas, rng, hash } from './util.js';
 import { DIM, BRAND } from './config.js';
 import { FONT } from './fonts.js';
 import { CAR_SIZE } from './car.js';
+import { buildDriveIn } from './drivein.js';
+import { showtime } from './calendar.js';
 
 // Distances out from the front wall (metres, +z), and the ground's level below the
 // store's floor (the curb).
@@ -156,10 +159,12 @@ function carLightsGeometry() {
 
 /**
  * Builds it all in front of the store (z = D/2 is the front wall) into `root`. `store`
- * is the catalog's store (its name goes up on the sign).
- * Returns { phase, setPhase(phase), update(dt, t), colliders, yourCar: { x, z, yaw } }.
+ * is the catalog's store (its name goes up on the signs); `feature` is tonight's film at
+ * the drive-in (a video, or null).
+ * Returns { phase, setPhase(phase), update(dt, t), colliders, yourCar: { x, z, yaw },
+ * driveIn: { screen, car, carAt, feature } }.
  */
-export function buildOutside(root, plan, store = {}) {
+export function buildOutside(root, plan, store = {}, feature = null) {
   const { W, D, door } = plan;
   const z0 = D / 2;
   const group = new THREE.Group();
@@ -327,6 +332,13 @@ export function buildOutside(root, plan, store = {}) {
     parked.push({ x, z: Z(dd), yaw: x === 19 ? 0 : -Math.PI / 2, color: CAR_COLORS[Math.floor(r() * CAR_COLORS.length)] });
   }
 
+  // ---- behind the mall: the drive-in
+  const driveIn = buildDriveIn(
+    { B, paint, glow, marks, group, Z, g, parked, block, post, shaded, flat, colliders, carColors: CAR_COLORS },
+    { feature, storeName: store.name },
+  );
+  driveIn.feature = feature;
+
   B.build(group);
 
   // ---- the sky, far behind everything (the skyline's painted along its bottom)
@@ -394,6 +406,7 @@ export function buildOutside(root, plan, store = {}) {
     phase: null,
     colliders,
     yourCar,
+    driveIn,
     group,
     /** 'dawn' | 'day' | 'dusk' | 'night': the sky, how lit things are, lamps and headlights. */
     setPhase(phase) {
@@ -412,9 +425,12 @@ export function buildOutside(root, plan, store = {}) {
       lights.visible = P.lights > 0;
       pools.color.setScalar(P.pools);
       pools.visible = P.pools > 0;
+      driveIn.marquee.paint(feature, showtime(phase));
+      driveIn.screen.setLive(showtime(phase));
     },
     update(dt, t, camera) {
       place(t);
+      driveIn.screen.update(dt);
       // the traffic doesn't stop for you (it's on rails), but it does honk if you're in the road
       honked -= dt;
       const p = camera?.position;

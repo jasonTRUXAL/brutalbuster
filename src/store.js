@@ -6,7 +6,7 @@ import * as THREE from 'three';
 import { DIM, BRAND } from './config.js';
 import {
   carpetTexture, vctTexture, ceilingTexture, pegboardTexture, wallTexture,
-  aisleSignTexture, neonTexture, panelTexture, toTexture, neonSignTexture,
+  aisleSignTexture, neonTexture, panelTexture, toTexture, neonSignTexture, skyColor,
 } from './textures.js';
 import { coverCanvas, coverData } from './covers.js';
 import { FONT } from './fonts.js';
@@ -27,7 +27,7 @@ import { buildCar, carCollider } from './car.js';
  * `boards`: hand-made Moose Droppings boards (custom.json); `tryBoard`: one admin mode is
  * trying out today.
  */
-export function buildStore(scene, plan, catalog, { season = null, phase = 'night', boards = [], tryBoard = null, droppingsPool = null } = {}) {
+export function buildStore(scene, plan, catalog, { season = null, phase = 'night', boards = [], tryBoard = null, droppingsPool = null, feature = null } = {}) {
   const { W, D, faces, gondolas, counter } = plan;
   const root = new THREE.Group();
   root.name = 'store';
@@ -95,7 +95,7 @@ export function buildStore(scene, plan, catalog, { season = null, phase = 'night
   for (const w of plan.walls) if (w.room === 'main') batchWall(B, mat.wall, w);
 
   animated.push(buildFrontWall(root, B, mat, plan)); // (its doors open as you come up to them)
-  const outside = buildOutside(root, plan, catalog.store);
+  const outside = buildOutside(root, plan, catalog.store, feature);
   animated.push(outside); // (the traffic)
   extraColliders.push(...outside.colliders);
   // your car, in its stall out front
@@ -133,7 +133,11 @@ export function buildStore(scene, plan, catalog, { season = null, phase = 'night
   const dropBox = buildEntrance(root, B, mat, plan, catalog, extraColliders, trackArt, animated);
   const decorations = buildSeason({ root, plan, season, colliders: extraColliders, dropBox });
   if (decorations) animated.push(decorations);
-  outside.setPhase(phase);
+  const setPhase = (p) => {
+    outside.setPhase(p);
+    scene.background = new THREE.Color(skyColor(p)); // (above the roofs, looking back from the lot)
+  };
+  setPhase(phase);
   const prizes = buildPrizeCorner({ root, B, mat, plan, colliders: extraColliders, animated, boards, tryBoard, droppingsPool });
   buildPosters(root, plan, catalog, trackArt);
   // (the annex's furniture footprints are in plan.colliders already: see planAnnex)
@@ -167,6 +171,7 @@ export function buildStore(scene, plan, catalog, { season = null, phase = 'night
     annex,
     register, // { x, z, front, show(lines) }: the checkout's register and its screen
     car, // your car (car.js), parked out front
+    driveIn: outside.driveIn, // { screen, car, carAt, feature }: the drive-in (drivein.js)
     outside: outside.group,
     dropBox, // { x, z }: the returns box by the door (its slot faces into the store)
     season,
@@ -174,7 +179,7 @@ export function buildStore(scene, plan, catalog, { season = null, phase = 'night
       return outside.phase;
     },
     /** The sky outside the window: 'dawn' | 'day' | 'dusk' | 'night'. */
-    setPhase: (p) => outside.setPhase(p),
+    setPhase,
     update(dt, t, camera) {
       for (const a of animated) a.update(dt, t, camera);
     },

@@ -48,6 +48,7 @@ export const VIEWS = {
   dash: { eye: [-0.16, 1.26, 0.05], look: [DASH.x, DASH.y + 0.02, 0.5] },
   seats: { eye: [0.52, 1.34, 0], look: [-0.75, 0.98, -0.4] }, // (the back seat's pins show between the front seats)
   windows: { eye: [-3.1, 1.5, -2.2], look: [-0.6, 1.05, 0.7] },
+  drive: { eye: DRIVER.eye, look: DRIVER.look }, // (at the drive-in: looking at the screen)
 };
 export const VIEW_OF = { figurine: 'dash', pin: 'seats', sticker: 'windows' };
 
@@ -235,21 +236,24 @@ export class CarSeat {
     return d <= far ? d : null;
   }
 
-  /** A view's camera pose in the world: { pos, quat }. */
-  pose(name) {
+  /** A view's camera pose in the world: { pos, quat } (`lookAt`, a world point, overrides where it looks). */
+  pose(name, lookAt = null) {
     const v = VIEWS[name];
     this.car.updateMatrixWorld();
     const pos = new THREE.Vector3(...v.eye).applyMatrix4(this.car.matrixWorld);
-    const look = new THREE.Vector3(...v.look).applyMatrix4(this.car.matrixWorld);
+    const look = lookAt || new THREE.Vector3(...v.look).applyMatrix4(this.car.matrixWorld);
+    // on a tall screen the panel covers the bottom half: look lower, so it's all above it
+    if (this.tall && !lookAt) look.y -= 0.5 * pos.distanceTo(look);
     return { pos, quat: new THREE.Quaternion().setFromRotationMatrix(_m.lookAt(pos, look, UP)) };
   }
 
-  enter(car, camera, view = 'dash') {
+  enter(car, camera, view = 'dash', lookAt = null) {
     if (this.busy) return;
     this.car = car;
+    this.tall = camera.aspect < 1;
     this.standing = { pos: camera.position.clone(), quat: camera.quaternion.clone() };
     this.view = view;
-    this.tween = { from: this.standing, to: this.pose(view), t: 0 };
+    this.tween = { from: this.standing, to: this.pose(view, lookAt), t: 0 };
   }
 
   setView(view, camera) {

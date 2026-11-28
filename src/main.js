@@ -18,7 +18,7 @@ import { DIM } from './config.js';
 import { mapLimit } from './util.js';
 import { UI } from './ui.js';
 import { Membership, REWARDS } from './membership.js';
-import { phaseFor, seasonFor, PHASES, SEASON_IDS } from './calendar.js';
+import { phaseFor, seasonFor, PHASES, SEASON_IDS, featureFor, showtime } from './calendar.js';
 import { StoreAudio } from './audio.js';
 import { DebugOverlay } from './debug.js';
 import { loadCustom } from './custom.js';
@@ -132,7 +132,8 @@ async function main() {
   let admin = adminEnabled(params); // (?admin, or Ctrl+Shift+A: admin.js)
   const boards = Array.isArray(custom.boards) ? custom.boards : [];
   const pools = prizePools(custom.prizes); // what each prize-corner machine gives (rewards.js)
-  const store = buildStore(scene, plan, catalog, { season, phase: timeParam || phaseFor(new Date()), boards, tryBoard: admin ? tryBoard() : null, droppingsPool: pools.droppings });
+  const feature = featureFor(catalog.videos); // tonight's film at the drive-in
+  const store = buildStore(scene, plan, catalog, { season, phase: timeParam || phaseFor(new Date()), boards, tryBoard: admin ? tryBoard() : null, droppingsPool: pools.droppings, feature });
   mark('store built');
   applyCustomArt(store.prizes, custom.art); // (painted in as each image arrives)
   const controls = new PlayerControls(camera, canvas, { colliders: store.colliders, bounds: plan.bounds, spawn: plan.spawn });
@@ -140,6 +141,16 @@ async function main() {
   const inspector = new Inspector(catalog);
   // the lounge's VCR, projector screen and couches
   const theater = new Theater({ plan, parts: store.annex.lounge, canvas });
+  const dc = store.driveIn.car.position;
+  const ds = store.driveIn.screen;
+  theater.addVenue('drivein', {
+    screen: { ...ds.s, rotY: Math.PI },
+    projection: ds,
+    room: 'outside',
+    idle: 'card',
+    // the sound's in your car (the speaker on the post): full there, fading across the lot
+    level: (p) => THREE.MathUtils.clamp(1 - (Math.hypot(p.x - dc.x, p.z - dc.z) - 3) / 22, 0, 1),
+  });
   if (!isTouch) theater.prepare(); // its YouTube player, now, before the mouse is captured (see prepare())
   // The prize corner's machines: a play costs tokens (rewards.js PRICES), and every play
   // wins a prize from that machine's pool (your own from custom.json, or the built-in
@@ -199,6 +210,7 @@ async function main() {
   const carSeat = new CarSeat();
   const decor = new CarDecor(storage);
   dressCar(store.car, decor, known);
+  dressCar(store.driveIn.car, decor, known); // (the one at the drive-in: the same things on show)
   // the store's sound, made in code (audio.js): it starts with the click on Enter
   const audio = new StoreAudio();
   ui.setSound(audio.enabled);
@@ -246,6 +258,10 @@ async function main() {
     }
     if (t.kind === 'seat') return { aisle: 'Lounge', title: 'Couch', hint: `${press} to sit down` };
     if (t.kind === 'car') return { aisle: 'Parking lot', title: 'Your car', hint: `${press} to get in` };
+    if (t.kind === 'drivein') {
+      const on = showtime(store.phase);
+      return { aisle: on ? 'Drive-in · now showing' : 'Drive-in · showtime at dusk', title: feature?.title || 'Your car', hint: on ? `${press} to get in and watch` : `${press} to get in` };
+    }
     if (t.kind === 'return') return { aisle: 'Returns', title: 'Drop box', hint: `${press} to return “${carried.video.title}”` };
     if (t.kind === 'checkout') return { aisle: 'Checkout', title: 'Rent this tape', hint: `${press} to check out “${carried.video.title}”` };
     if (t.kind === 'counter') return { aisle: 'Checkout', title: '“Got your membership card?”', hint: `${press} to show it` };
@@ -291,18 +307,31 @@ async function main() {
   // and choose what's on show in each spot
   const CAR_VIEWS = [{ id: 'dash', label: 'Dashboard' }, { id: 'seats', label: 'Seats' }, { id: 'windows', label: 'Windows' }];
   const carSpots = SPOTS.map((s) => ({ ...s, view: VIEW_OF[s.type] }));
-  const showCarPanel = () => ui.showCar({ views: CAR_VIEWS, view: carSeat.view, spots: carSpots, owned: collection.list().filter((p) => known.has(p.id)), decor: decor.spots });
-  function enterCar() {
+  const atDriveIn = () => carSeat.car === store.driveIn.car;
+  const showCarPanel = () =>
+    atDriveIn()
+      ? ui.showDriveIn({ feature, live: showtime(store.phase) })
+      : ui.showCar({ views: CAR_VIEWS, view: carSeat.view, spots: carSpots, owned: collection.list().filter((p) => known.has(p.id)), decor: decor.spots });
+  /** Get in your car: the one out front (to decorate it), or the drive-in's (to watch). */
+  function enterCar(car = store.car) {
     if (carSeat.busy || arcade.busy || theater.busy) return;
     setMode('car');
     controls.unlock();
-    carSeat.enter(store.car, camera, 'dash');
+    const screen = store.driveIn.screen.s;
+    carSeat.enter(car, camera, car === store.car ? 'dash' : 'drive', car === store.car ? null : new THREE.Vector3(screen.x, screen.y - 0.6, screen.z));
     sound('door');
     ui.car.classList.remove('leaving');
     showCarPanel();
+    // the film, if it's showtime (and it isn't on already)
+    if (car === store.driveIn.car && feature && showtime(store.phase) && !(theater.venue.id === 'drivein' && theater.video)) {
+      if (inVcr) tapes.show(inVcr.slot); // (the lounge's tape goes back on its shelf: one player)
+      inVcr = null;
+      theater.insert(feature, 'drivein');
+      holdTheMouse();
+    }
   }
   function carView(view) {
-    if (mode !== 'car' || !carSeat.car) return;
+    if (mode !== 'car' || !carSeat.car || atDriveIn()) return;
     carSeat.setView(view, camera);
     showCarPanel();
   }
@@ -652,7 +681,8 @@ async function main() {
     else if (t?.kind === 'counter') openCard();
     else if (t?.kind === 'game') enterPlay(t.game);
     else if (t?.kind === 'seat') sitDown(t.seat);
-    else if (t?.kind === 'car') enterCar();
+    else if (t?.kind === 'car') enterCar(store.car);
+    else if (t?.kind === 'drivein') enterCar(store.driveIn.car);
     else if (t?.kind === 'tape') pickUp(t.slot);
     else if (t?.kind === 'boxset') openBox(t.box);
   }
@@ -773,7 +803,7 @@ async function main() {
    */
   function remoteKey(e) {
     if (!remoteShown || e.repeat) return false;
-    const act = e.code === 'KeyR' || (mode === 'sit' && e.code === 'ArrowLeft') ? 'rewind' : e.code === 'Space' ? 'pause' : e.code === 'KeyT' ? 'subtitles' : null;
+    const act = e.code === 'KeyR' || ((mode === 'sit' || mode === 'car') && e.code === 'ArrowLeft') ? 'rewind' : e.code === 'Space' ? 'pause' : e.code === 'KeyT' ? 'subtitles' : null;
     if (!act) return false;
     e.preventDefault();
     remote(act);
@@ -794,8 +824,9 @@ async function main() {
   // the remote shows on the couch, or standing at the VCR empty-handed, once a tape's playing
   let remoteShown = false;
   function updateRemote() {
-    remoteShown = theater.controllable && (mode === 'sit' || (mode === 'walk' && !carried && theater.nearVcr(camera.position)));
-    ui.showRemote(remoteShown && { paused: theater.paused, subtitles: theater.captions, title: inVcr?.video.title });
+    const lounge = theater.venue.id === 'lounge';
+    remoteShown = theater.controllable && (lounge ? mode === 'sit' || (mode === 'walk' && !carried && theater.nearVcr(camera.position)) : mode === 'car' && atDriveIn() && carSeat.seated);
+    ui.showRemote(remoteShown && { paused: theater.paused, subtitles: theater.captions, title: lounge ? inVcr?.video.title : feature?.title });
   }
 
   window.addEventListener('keyup', (e) => {
@@ -881,8 +912,12 @@ async function main() {
     const seat = theater.pickSeat(raycaster.ray, far);
     if (seat && (!best || seat.distance < best.distance)) best = { kind: 'seat', key: `seat:${seat.index}`, seat: seat.seat, distance: seat.distance };
     // (your car: only once you're outside, and it's a big thing to click on, so a bit further)
-    const car = culling.visible.has('outside') && camera.position.z > plan.D / 2 ? CarSeat.pick(store.car, raycaster.ray, far + 1.2) : null;
-    if (car !== null && (!best || car < best.distance)) best = { kind: 'car', key: 'car', distance: car };
+    if (camera.position.z > plan.D / 2) {
+      const car = CarSeat.pick(store.car, raycaster.ray, far + 1.2);
+      if (car !== null && (!best || car < best.distance)) best = { kind: 'car', key: 'car', distance: car };
+      const di = CarSeat.pick(store.driveIn.car, raycaster.ray, far + 1.2);
+      if (di !== null && (!best || di < best.distance)) best = { kind: 'drivein', key: `drivein:${showtime(store.phase)}`, distance: di }; // (the key changes at dusk: the hint says so)
+    }
     return best;
   }
 
@@ -1050,7 +1085,10 @@ async function main() {
       surface: room === 'outside' ? 'asphalt' : room === 'main' && here.z > plan.D / 2 - 3.4 ? 'tile' : 'carpet',
     });
     // lounge watching earns tokens (only while the picture's up and not paused)
-    if (theater.stage === 'playing' && !theater.paused) member.watch(dt);
+    if (theater.stage === 'playing' && !theater.paused && (theater.venue.id === 'lounge' || theater.level > 0)) member.watch(dt);
+    // back inside, the drive-in's film stops (it'd only be using the player for nothing)
+    if (theater.venue.id === 'drivein' && theater.video && room !== 'outside') theater.eject();
+    showPrizes(store.driveIn.car, camera.position.distanceToSquared(store.driveIn.car.position) < 18 * 18);
     // a visit that runs past midnight counts for the new day too
     if (mode !== 'splash' && (dayCheck += dt) > 30) {
       dayCheck = 0;

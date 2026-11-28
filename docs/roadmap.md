@@ -58,6 +58,18 @@ The user's list, after the site had picked up "an over-abundance of information"
 - **OPEN 24 HOURS** is neon now (tubes with a hot core and glow; the 24 HOURS tube sputters), not LED dots.
 - **Outside** (`src/outside.js`): a proper lot (stalls, wheel stops, island, lot lights, parked cars), a four-lane street with traffic both ways, and a strip mall and a gas station across it.
 
+## Moose Droppings, prizes, your car and the drive-in (built 2026-11-28, branch `feature/moose-droppings`)
+
+The user's list, in five stages:
+
+1. **Lucky Hit is Moose Droppings** now (brutalmoose's name for it), more cinematic: the ball glows and leaves a trail, drifts down in about 7 seconds (slow motion for the last stretch), the camera follows it, and every nail it hits goes tink.
+2. **Your own art and boards** (`public/custom/`, [custom.md](custom.md)): the capsule machines' labels and the Moose Droppings backboard (generic fillers until then), and an **admin mode** (`?admin` or `Ctrl+Shift+A`) with a board editor, art templates and a prize previewer.
+3. **Prizes:** every play costs tokens (10 a capsule, 15 a drop) and wins something. Machine 1 stickers, 2 pins, 3 and 4 figurines, Moose Droppings figurines. A PNG becomes a die-cut sticker or a thick gold-edged pin; a GLB is a figurine. Built-in fillers (the mascots, a rare golden moose) until there are real ones.
+4. **Outside, and your car:** the front door opens onto the lot; the building has an outside; your car by the door shows your prizes (dash, seats, windows), chosen from inside it.
+5. **The drive-in**, behind the strip mall: screen, snack bar, speaker posts, a marquee with tonight's feature (a different video each day). It plays from dusk ("SHOWTIME AT DUSK" before that) while you sit in your car there, in the store's one YouTube player.
+
+**Ideas not built:** the drive-in's snack bar selling something for tokens; driving the car; more than one car, or choosing its colour; a whole double bill.
+
 ## HUD at the bottom, and a faster load (built 2026-11-26, branch `feature/hud-bottom-and-perf`)
 
 - **Only the store's name stays up top.** The HUD's buttons (Find a tape, tokens, Sound, PS1, and Crouch on touch) joined the hint bar at the bottom, and show and hide with it.
@@ -113,6 +125,7 @@ Box covers, posters, the standee, the counter TV and the held tape are redrawn s
 
 ## Decisions
 
+- **2026-11-28:** Prize machines: 1 stickers, 2 pins, 3 and 4 figurines; Moose Droppings figurines in every slot. Every play costs tokens. Custom content is published by putting files in `public/custom/` on GitHub, with admin mode to check them. The drive-in's showtime is from dusk.
 - **2026-10-06:** The main store shelves the **entire** main channel, not a subset. "My response." stays on the shelves. Playlist notes and the alternative we considered are in [channel-notes.md](channel-notes.md).
 - **2026-11-04:** PS1 Mode applies to everything except the video thumbnails, as asked. The whole box front counts as "thumbnail" so titles stay readable. The choice is per browser (remembered), and off by default.
 - **2026-11-21:** New rooms. A hallway opposite the counter leads to a wing that's a lounge (front third: couches, projector) and Streams (back two-thirds). A door in the back right-hand corner leads to Extras. Built in passes: rooms and props first, then content, then the working projector.

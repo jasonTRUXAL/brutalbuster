@@ -255,6 +255,10 @@ export class UI {
    * spots as you've got of it.
    */
   showCar({ views, view, spots, owned, decor }) {
+    this.car.classList.remove('drivein');
+    $('.pp-kind', this.car).textContent = 'Parking lot';
+    $('.pp-title', this.car).textContent = 'Your car';
+    $('.pp-sub', this.car).textContent = 'Put your prizes on show: figurines on the dash, pins on the seats, stickers in the windows.';
     $('.car-views', this.car).innerHTML = views
       .map((v) => `<button class="btn ${v.id === view ? '' : 'ghost'}" type="button" role="tab" aria-selected="${v.id === view}" data-view="${v.id}">${escapeHtml(v.label)}</button>`)
       .join('');
@@ -281,6 +285,16 @@ export class UI {
         return `<label class="car-spot"><span>${escapeHtml(s.label)}</span><select data-spot="${escapeHtml(s.id)}"><option value="">(empty)</option>${options}</select></label>`;
       })
       .join('');
+  }
+
+  /** In your car at the drive-in: what's on (`feature`), and whether it's showtime (`live`). */
+  showDriveIn({ feature, live }) {
+    this.car.classList.add('drivein');
+    $('.pp-kind', this.car).textContent = 'The drive-in';
+    $('.pp-title', this.car).textContent = feature?.title || 'Nothing tonight';
+    $('.pp-sub', this.car).textContent = live ? 'Tonight’s feature. Sit back: the remote works here too.' : 'Showtime at dusk. Come back tonight!';
+    $('.car-views', this.car).innerHTML = '';
+    $('.car-spots', this.car).innerHTML = '';
   }
 
   /** What the crosshair is on ({ aisle, title, hint }), or null: the hint bar says. */
