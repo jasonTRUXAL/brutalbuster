@@ -20,7 +20,8 @@ const FEATURED = [
 const ENDCAP_LABELS = ['Staff Pick', 'Now Showing', 'Must See', 'Customer Fave', 'Clerk Pick', 'Spotlight'];
 const FEATURE_COLORS = ['#ffc61a', '#ff2e88', '#2ee6ff', '#3ddc84', '#ff7a00', '#b388ff'];
 
-const titleSort = (a, b) => a.title.replace(/^(the|a|an)\s+/i, '').localeCompare(b.title.replace(/^(the|a|an)\s+/i, ''), undefined, { numeric: true });
+const COLLATOR = new Intl.Collator(undefined, { numeric: true }); // (the same order as localeCompare, without a new collator per comparison)
+const titleSort = (a, b) => COLLATOR.compare(a.title.replace(/^(the|a|an)\s+/i, ''), b.title.replace(/^(the|a|an)\s+/i, ''));
 
 function computeDims(K, M) {
   const W = 2 * (DIM.WALL_UNIT + DIM.SIDE_AISLE) + K * DIM.G_DEPTH + (K - 1) * DIM.AISLE;

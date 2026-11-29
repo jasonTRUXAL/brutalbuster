@@ -387,18 +387,20 @@ function buildDroppingsStall(B, mat, mats, parent, board, x, z, rotY, paysOut = 
 
 function swirl(ctx, w, h, c1, c2, cx, cy, arms = 10, twist = 0.012) {
   const img = ctx.createImageData(w, h);
-  const a = new THREE.Color(c1);
-  const b = new THREE.Color(c2);
+  // the two colours as whole pixels, written 4 bytes at a time
+  const px = (hex) => {
+    const c = new THREE.Color(hex);
+    const p = new Uint8ClampedArray([c.r * 255, c.g * 255, c.b * 255, 255]);
+    return new Uint32Array(p.buffer)[0];
+  };
+  const a = px(c1);
+  const b = px(c2);
+  const out = new Uint32Array(img.data.buffer);
   for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
     const dx = x - cx;
     const dy = y - cy;
-    const t = (Math.atan2(dy, dx) / (Math.PI * 2)) * arms + Math.hypot(dx, dy) * twist;
-    const c = t - Math.floor(t) < 0.5 ? a : b;
-    const i = (y * w + x) * 4;
-    img.data[i] = c.r * 255;
-    img.data[i + 1] = c.g * 255;
-    img.data[i + 2] = c.b * 255;
-    img.data[i + 3] = 255;
+    const t = (Math.atan2(dy, dx) / (Math.PI * 2)) * arms + Math.sqrt(dx * dx + dy * dy) * twist;
+    out[y * w + x] = t - Math.floor(t) < 0.5 ? a : b;
   }
   ctx.putImageData(img, 0, 0);
 }

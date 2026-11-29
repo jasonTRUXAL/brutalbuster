@@ -28,16 +28,17 @@ export function carpetTexture() {
   const S = 1024;
   const c = makeCanvas(S, S);
   const ctx = c.getContext('2d');
-  ctx.fillStyle = '#141838';
-  ctx.fillRect(0, 0, S, S);
   const r = rng(42);
-  // fibre noise
-  const img = ctx.getImageData(0, 0, S, S);
-  for (let i = 0; i < img.data.length; i += 4) {
+  // fibre noise over the base colour (#141838), made here rather than read back off the
+  // canvas (a read back from the graphics card waits for it)
+  const img = ctx.createImageData(S, S);
+  const d = img.data;
+  for (let i = 0; i < d.length; i += 4) {
     const n = (r() - 0.5) * 22;
-    img.data[i] += n;
-    img.data[i + 1] += n;
-    img.data[i + 2] += n * 1.3;
+    d[i] = 0x14 + n;
+    d[i + 1] = 0x18 + n;
+    d[i + 2] = 0x38 + n * 1.3;
+    d[i + 3] = 255;
   }
   ctx.putImageData(img, 0, 0);
   const colors = ['#1fd1c1', '#ff3d8b', '#ffc61a', '#8a5cff', '#3d7bff'];

@@ -319,7 +319,8 @@ export class UI {
 
   // ------------------------------------------------------------ directory
 
-  buildDirectory(catalog, atlas, onPick) {
+  /** `ensure(video)`, if given, paints a cover that isn't painted yet (the other rooms' come later). */
+  buildDirectory(catalog, atlas, onPick, ensure = null) {
     this.dirState = { aisle: 'all', q: '' };
     const nav = $('.dir-aisles');
     const mk = (id, label, color) => {
@@ -371,12 +372,13 @@ export class UI {
       if (item) onPick(item.dataset.id);
     });
     const LIMIT = 240;
+    const byTitle = new Intl.Collator(undefined, { numeric: true }); // (localeCompare with options makes one per call)
     const render = () => {
       const { aisle, q } = this.dirState;
       const list = everything.filter(
         (v) => (aisle === 'all' || v.aisle === aisle || aisle === `area:${v.area}`) && (!q || v.title.toLowerCase().includes(q) || v.description.toLowerCase().includes(q)),
       );
-      list.sort((a, b) => a.title.localeCompare(b.title, undefined, { numeric: true }));
+      list.sort((a, b) => byTitle.compare(a.title, b.title));
       grid.innerHTML = '';
       const frag = document.createDocumentFragment();
       for (const v of list.slice(0, LIMIT)) {
@@ -385,6 +387,7 @@ export class UI {
         btn.className = 'dir-item';
         btn.dataset.id = v.id;
         const c = makeCanvas(160, 280);
+        ensure?.(v);
         atlas.blit(v.id, c.getContext('2d'), 160, 280);
         btn.appendChild(c);
         const t = document.createElement('div');

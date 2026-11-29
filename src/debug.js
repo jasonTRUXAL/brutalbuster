@@ -51,14 +51,25 @@ export class DebugOverlay {
     this.lastText = 0;
     this.lastCount = -Infinity;
     this.memory = null;
-    const gl = renderer.getContext();
-    this.gl = gl;
-    this.timer = gl.getExtension('EXT_disjoint_timer_query_webgl2');
+    this.gl = renderer.getContext();
+    this.timer = null;
+    this.gpuName = null;
     this.queries = [];
-    const dbg = gl.getExtension('WEBGL_debug_renderer_info');
-    this.gpuName = dbg ? gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER);
     // count every draw call in a frame, not just the last render() of it
     renderer.info.autoReset = false;
+  }
+
+  /**
+   * The GPU timer and the graphics card's name, asked for the first time the overlay is
+   * shown. (Asking the graphics driver a question waits for everything queued for it, the
+   * box covers being painted included: about a quarter of a second, if done while loading.)
+   */
+  _initGL() {
+    if (this.gpuName !== null) return;
+    const gl = this.gl;
+    this.timer = gl.getExtension('EXT_disjoint_timer_query_webgl2');
+    const dbg = gl.getExtension('WEBGL_debug_renderer_info');
+    this.gpuName = dbg ? gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER);
   }
 
   get visible() {
@@ -68,6 +79,7 @@ export class DebugOverlay {
   toggle(on = this.el.hidden) {
     this.el.hidden = !on;
     if (!on) return;
+    this._initGL();
     this.lastCount = -Infinity; // (count the memory now)
     this._render(performance.now());
   }

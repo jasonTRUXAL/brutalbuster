@@ -7,6 +7,7 @@ import { FONT } from './fonts.js';
 
 const W = 320;
 const H = 240;
+const FAR = 18; // metres
 
 export class CrtScreen {
   constructor(catalog) {
@@ -21,6 +22,12 @@ export class CrtScreen {
     this.frameTimer = 0;
     this.noise = rng(77);
     this.frame = makeCanvas(W, H);
+    // the scanlines, drawn once (they were 80 fillRects a frame)
+    this.scanlines = makeCanvas(W, H);
+    const sc = this.scanlines.getContext('2d');
+    sc.fillStyle = 'rgba(0,0,0,.22)';
+    for (let y = 0; y < H; y += 3) sc.fillRect(0, y, W, 1);
+    this.position = null; // (where the screen is: set by the store, so it can rest when you're far off)
     this._prepare();
   }
 
@@ -43,7 +50,7 @@ export class CrtScreen {
     this.title = v.title;
   }
 
-  update(dt) {
+  update(dt, t, camera) {
     this.clipTime += dt;
     this.frameTimer += dt;
     if (this.clipTime > 7) {
@@ -53,6 +60,8 @@ export class CrtScreen {
     }
     if (this.frameTimer < 1 / 15) return;
     this.frameTimer = 0;
+    // a few pixels across from the far end of the lot (or another room): it isn't repainted
+    if (this.position && camera && camera.position.distanceToSquared(this.position) > FAR * FAR) return;
     const ctx = this.ctx;
     const r = this.noise;
     const switching = this.clipTime < 0.35;
@@ -69,9 +78,7 @@ export class CrtScreen {
       ctx.fillStyle = `rgba(${v},${v},${v},${switching ? 0.9 : 0.25})`;
       ctx.fillRect(r() * W, r() * H, 2, 1);
     }
-    // scanlines
-    ctx.fillStyle = 'rgba(0,0,0,.22)';
-    for (let y = 0; y < H; y += 3) ctx.fillRect(0, y, W, 1);
+    ctx.drawImage(this.scanlines, 0, 0);
     // OSD
     ctx.font = `22px ${FONT.vt}`;
     ctx.fillStyle = '#d7ffd9';

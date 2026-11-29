@@ -144,10 +144,9 @@ export class TapeShelves {
    * store holds (three.js's own instanced raycast tries every one: milliseconds a frame).
    */
   hit(ray, far) {
-    const reach2 = (far + DIM.CASE_H) ** 2;
     let best = null;
-    for (let i = 0; i < this.centers.length; i++) {
-      if (this.boxed[i] || this.centers[i].distanceToSquared(ray.origin) > reach2 || this.hiddenSet?.has(i)) continue;
+    for (const i of this._near(ray.origin, far)) {
+      if (this.hiddenSet?.has(i)) continue;
       // The hovered tape is slid forward: it counts where it's drawn and where it was.
       // Testing only the slid position made the very edge of a tape flicker on and off
       // (hit, slide out, miss, slide back, hit...).
@@ -158,6 +157,20 @@ export class TapeShelves {
       if (distance <= far && (!best || distance < best.distance)) best = { index: i, distance, point: p };
     }
     return best;
+  }
+
+  /**
+   * The (unboxed) tapes within `far` of `origin`. The aim test casts a fan of rays from
+   * the same place each frame, so the list is kept for as long as the origin stays put.
+   */
+  _near(origin, far) {
+    const n = this._nearList;
+    if (n && n.far === far && n.origin.equals(origin)) return n.list;
+    const reach2 = (far + DIM.CASE_H) ** 2;
+    const list = [];
+    for (let i = 0; i < this.centers.length; i++) if (!this.boxed[i] && this.centers[i].distanceToSquared(origin) <= reach2) list.push(i);
+    this._nearList = { origin: origin.clone(), far, list };
+    return list;
   }
 }
 

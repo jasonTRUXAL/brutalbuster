@@ -66,6 +66,11 @@ export class Inspector {
 
     this.subjects = new THREE.Group(); // the tape in your hands, and the one you're carrying
     this.scene.add(this.subjects);
+    // Never drawn: a sleeve, so the sleeves' shader can be compiled ahead of the first
+    // pick-up (main.js, once the store's on screen) instead of during it.
+    const keeper = new THREE.Mesh(new THREE.PlaneGeometry(0.01, 0.01), new THREE.MeshStandardMaterial({ map: toTexture(makeCanvas(4, 4)), roughness: 0.28, metalness: 0.0 }));
+    keeper.visible = false;
+    this.scene.add(keeper);
     this.mesh = null;
     this.slot = -1;
     // the tape you've grabbed: { mesh, slot, video, state: 'in' | 'held' | 'out', t, from, dim }

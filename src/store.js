@@ -360,6 +360,7 @@ function buildCounter(root, B, mat, plan, catalog, animated) {
   B.box(mat.dark, tvX + 0.2, 2.5, tvZ, 0.5, 0.48, 0.62);
   B.box(mat.chrome, tvX + 0.2, (2.74 + DIM.CEILING) / 2, tvZ, 0.04, DIM.CEILING - 2.74, 0.04);
   const tv = signPlane(crt.texture, 0.5, 0.375, tvX - 0.052, 2.5, tvZ, -Math.PI / 2);
+  crt.position = new THREE.Vector3(tvX - 0.052, 2.5, tvZ);
   tv.material.userData.thumbnail = true; // it plays thumbnails: sharp in PS1 Mode
   root.add(tv);
 

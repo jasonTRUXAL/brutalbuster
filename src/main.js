@@ -82,6 +82,9 @@ async function main() {
   renderer.toneMappingExposure = 1.05;
   renderer.autoClear = false;
   renderer.setClearColor(0x05040c, 1);
+  // Checking each shader for errors the first time it's used asks the graphics driver for
+  // its logs, a wait apiece (a few hundred ms over the first frame): dev builds only.
+  renderer.debug.checkShaderErrors = import.meta.env.DEV;
   setMaxAnisotropy(Math.min(8, renderer.capabilities.getMaxAnisotropy()));
   mark('graphics started (WebGL)');
 
@@ -98,6 +101,13 @@ async function main() {
   (await Promise.all(areaFiles)).forEach((raw, i) => raw && addArea(catalog, AREAS[i], raw));
   mark('catalogs');
   const areaVideos = Object.values(catalog.areas).flatMap((a) => a.videos);
+  // The sales floor's thumbnails (and a linked tape's) start downloading now, while the
+  // store's built. They're decoded off the main thread (covers.js), and painted onto the
+  // covers once the store's up (thumbFor, below).
+  // (all at once, as a page of <img>s would: one at a time per worker, the queue stalled
+  // while building the store keeps the main thread busy)
+  const linkedVideo = catalog.videoById.get(params.get('tape'));
+  for (const v of [...(linkedVideo ? [linkedVideo] : []), ...catalog.videos]) if (v.thumb) loadThumb(v);
   ui.brand(catalog.store);
   ui.splashStatus('BUILDING THE STORE');
 
@@ -111,13 +121,18 @@ async function main() {
   const plan = planStore(catalog);
   mark('store planned');
   const atlas = new CoverAtlas();
-  const paintCover = (v) => atlas.draw(v.id, coverData(v, catalog.aisleById.get(v.aisle), catalog.store));
-  catalog.videos.forEach(paintCover);
-  // The other rooms' covers are out of sight from the door: they get their places in the
-  // atlas now, and are painted a few at a time once the store's on screen (paintAreas).
-  areaVideos.forEach((v) => atlas.cell(v.id));
-  atlas.flush();
-  mark(`box covers painted (${catalog.videos.length}; the other rooms' ${areaVideos.length} later)`);
+  const covered = new Set(); // (tapes whose cover is painted)
+  const withThumb = new Set(); // (and of those, the ones painted with their thumbnail on)
+  const paintCover = (v) => {
+    const d = coverData(v, catalog.aisleById.get(v.aisle), catalog.store);
+    atlas.draw(v.id, d);
+    covered.add(v.id);
+    if (d.thumb) withThumb.add(v.id);
+  };
+  // Every tape gets its place in the atlas now. The sales floor's covers are painted once
+  // the shaders are compiling (below); the other rooms' are out of sight from the door, and
+  // are painted as their thumbnails come in (thumbFor, paintAreas).
+  for (const v of [...catalog.videos, ...areaVideos]) atlas.cell(v.id);
 
   const tapes = new TapeShelves(plan.slots, atlas);
   scene.add(tapes.group);
@@ -169,13 +184,9 @@ async function main() {
       return { prize, count: collection.add(prize) };
     },
   });
-  // Compile the shaders without freezing the page (the graphics driver can take a second
-  // or more over them); the splash carries on meanwhile.
-  await renderer.compileAsync(scene, camera);
-  mark('shaders compiled');
-
   // PS1 Mode: the store drawn like a 1995 console game (thumbnails stay sharp).
-  // Remembered between visits; ?ps1 / ?ps1=0 overrides.
+  // Remembered between visits; ?ps1 / ?ps1=0 overrides. (Turned on before the shaders are
+  // compiled, below, so its versions of them are compiled then, not in the first frame.)
   const ps1 = new PS1Mode(renderer, scene);
   const ps1Param = new URLSearchParams(location.search).get('ps1');
   const ps1Saved = (() => {
@@ -196,6 +207,20 @@ async function main() {
     }
   }
   setPS1(ps1Param !== null ? ps1Param !== '0' : ps1Saved, false);
+
+  // Compile the shaders without freezing the page (the graphics driver can take a second
+  // or more over them); the splash carries on meanwhile. So do the sales floor's
+  // thumbnails: its covers are painted once they're in (or the shaders are done, if that's
+  // first), so most are painted once, thumbnail and all, not twice. (A shader depends on
+  // which textures a material has, not what's on them.)
+  const compiled = Promise.all([renderer.compileAsync(scene, camera), ps1.enabled && ps1.compileAsync(scene, camera)]);
+  renderer.getContext().flush(); // (sends them to the driver now, not at the end of this task)
+  await Promise.race([compiled, Promise.all(catalog.videos.map(loadThumb))]);
+  catalog.videos.forEach(paintCover);
+  atlas.flush();
+  mark(`box covers painted (${catalog.videos.length}; the other rooms' ${areaVideos.length} later)`);
+  await compiled;
+  mark('shaders compiled');
 
   // The membership card: tokens for daily visits (with a streak) and lounge watching.
   // Kept in this browser (membership.js).
@@ -689,7 +714,7 @@ async function main() {
     ui.setSound(audio.enabled);
   };
   ui.on('sound', toggleSound);
-  ui.buildDirectory(catalog, atlas, (id) => goToVideo(id));
+  ui.buildDirectory(catalog, atlas, (id) => goToVideo(id), (v) => ensureCover(v));
 
   controls.onLockChange = (locked, failed) => {
     document.body.classList.toggle('drag-look', controls.dragLook);
@@ -997,10 +1022,25 @@ async function main() {
   ui.splashReady();
   mark('ready to enter');
   const painted = new Set(); // (tapes whose thumbnail is on their cover now)
+  // Most of the sales floor's thumbnails are in by now (they started downloading with the
+  // catalogs), so painting them on could be one long stall: a breather every 8 ms lets
+  // frames (and the Enter button) through.
+  let sliceStart = performance.now();
+  const breathe = async () => {
+    if (performance.now() - sliceStart < 8) return;
+    await (globalThis.scheduler?.yield?.() ?? new Promise((r) => setTimeout(r, 0)));
+    sliceStart = performance.now();
+  };
   const thumbFor = async (v) => {
-    if (painted.has(v.id) || !(await loadThumb(v)) || painted.has(v.id)) return;
+    if (painted.has(v.id)) return;
+    if (!(await loadThumb(v))) {
+      if (!covered.has(v.id)) paintCover(v); // (no thumbnail after all: its painted art, then)
+      return;
+    }
+    await breathe();
+    if (painted.has(v.id)) return;
     painted.add(v.id);
-    paintCover(v);
+    if (!withThumb.has(v.id)) paintCover(v);
     store.refreshArt(v);
     boxSets.refresh(v);
     inspector.refreshArt(v); // (the tape in your hands, if it's this one)
@@ -1047,16 +1087,31 @@ async function main() {
     })
     .then(() => mark(`other rooms' thumbnails (${areaThumbs.length})`));
 
-  // The other rooms' covers (see above), painted about 5 ms' worth at a time between
-  // frames, starting once the store's on screen. (A cover whose thumbnail arrives first
-  // is painted then, by thumbFor.)
-  const unpainted = [...areaVideos];
+  // The other rooms' covers (see above). A cover with a thumbnail to come is painted once,
+  // when it lands (thumbFor): painting each twice, art first, kept the graphics card busy
+  // enough to stall frames. The rest are painted here, about 5 ms' worth at a time between
+  // frames, starting once the store's on screen; and once you head that way (areaHurry),
+  // so is any still waiting for its thumbnail.
+  let unpainted = [...areaVideos];
+  let waiting = [];
   function paintAreas() {
+    if (areaHurry && waiting.length) {
+      unpainted = [...waiting, ...unpainted];
+      waiting = [];
+    }
     const end = performance.now() + 5;
-    while (unpainted.length && performance.now() < end) paintCover(unpainted.shift());
+    while (unpainted.length && performance.now() < end) {
+      const v = unpainted.shift();
+      if (covered.has(v.id)) continue;
+      if (v.thumb && !areaHurry) waiting.push(v);
+      else paintCover(v);
+    }
+    waiting = waiting.filter((v) => !covered.has(v.id));
     if (unpainted.length) setTimeout(paintAreas, 20);
+    else if (waiting.length) setTimeout(paintAreas, 250);
     else mark(`other rooms' covers painted (${areaVideos.length})`);
   }
+  const ensureCover = (v) => covered.has(v.id) || paintCover(v); // (the directory's list, opened early)
 
   // ------------------------------------------------------------ the debug overlay (` or ?debug)
   const debug = new DebugOverlay({
@@ -1232,11 +1287,13 @@ async function main() {
         firstFrame = false;
         mark(`first frame drawn (it took ${Math.round(t1 - t0)} ms: textures go to the graphics card)`);
         setTimeout(paintAreas, 0);
+        renderer.compileAsync(inspector.scene, inspector.camera); // (the held tape's shaders, before the first pick-up)
       }
     });
   } else {
     draw();
     setTimeout(paintAreas, 0);
+    renderer.compileAsync(inspector.scene, inspector.camera);
   }
 
   if (import.meta.env.DEV) {

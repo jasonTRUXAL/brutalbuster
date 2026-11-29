@@ -306,6 +306,20 @@ export class PS1Mode {
     }
   }
 
+  /**
+   * Compile the shaders the low-res pass uses (drawing into a render target, three.js
+   * builds other versions of them: no tone mapping, linear colour) and the blow-up's, as
+   * renderer.compileAsync().
+   */
+  compileAsync(scene, camera) {
+    const r = this.renderer;
+    const prev = r.getRenderTarget();
+    r.setRenderTarget(this.target);
+    const done = r.compileAsync(scene, camera); // (the programs are made now; the promise only waits)
+    r.setRenderTarget(prev);
+    return Promise.all([done, r.compileAsync(this.blitScene, this.blitCamera)]);
+  }
+
   /** Draw the store: low-res world, blown up, then the thumbnails sharp on top. */
   render(scene, camera) {
     this._fit();

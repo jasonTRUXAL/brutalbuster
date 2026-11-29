@@ -9,7 +9,6 @@
 // Every model is about 1 unit tall, facing +z, standing on (or centred at) the origin;
 // whoever shows one scales it.
 import * as THREE from 'three';
-import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { makeCanvas } from './util.js';
 import { toTexture } from './textures.js';
@@ -211,10 +210,12 @@ function flatten(model) {
   return out;
 }
 
-const gltf = new GLTFLoader();
+// (the loader is fetched the first time a figurine needs it: most visits have none of their own)
+let gltf = null;
 
 async function loadFigurine(url) {
-  const { scene } = await gltf.loadAsync(url);
+  gltf ??= import('three/examples/jsm/loaders/GLTFLoader.js').then(({ GLTFLoader }) => new GLTFLoader());
+  const { scene } = await (await gltf).loadAsync(url);
   return standUp(scene);
 }
 

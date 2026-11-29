@@ -36,15 +36,24 @@ function loadInto(url, id, promises, loaded) {
           resolve(val);
         };
         const timer = setTimeout(() => done(null), 15000);
-        img.onload = () => {
-          clearTimeout(timer);
+        const finish = async () => {
           // YouTube serves a 120x90 grey placeholder for missing thumbnails.
           if (img.naturalWidth <= 120) return done(null);
+          // The black bars are looked for in a copy decoded off the main thread: the first
+          // drawImage() of an <img> decodes it on the main thread, about half a millisecond
+          // a thumbnail (~1,000 of them, most while the store's being built).
+          const bitmap = await createImageBitmap(img).catch(() => null);
           try {
-            done({ img, crop: detectCrop(img) });
+            done({ img, crop: detectCrop(bitmap || img, img.naturalWidth, img.naturalHeight) });
           } catch {
             done({ img, crop: { sx: 0, sy: 0, sw: img.naturalWidth, sh: img.naturalHeight } });
+          } finally {
+            bitmap?.close();
           }
+        };
+        img.onload = () => {
+          clearTimeout(timer);
+          img.decode().then(finish, finish); // (decoded off the main thread too, for the covers)
         };
         img.onerror = () => {
           clearTimeout(timer);
@@ -59,12 +68,14 @@ function loadInto(url, id, promises, loaded) {
 
 export const getThumb = (video) => thumbs.get(video.id) || null;
 
-/** Find the picture inside letterbox / pillarbox bars. */
-function detectCrop(img) {
+let cropCtx = null; // (one small canvas for all of them: a new one apiece cost more than the looking)
+
+/** Find the picture inside letterbox / pillarbox bars (`img` is naturalW × naturalH). */
+function detectCrop(img, naturalW, naturalH) {
   const W = 96;
   const H = 72;
-  const c = makeCanvas(W, H);
-  const ctx = c.getContext('2d', { willReadFrequently: true });
+  const ctx = (cropCtx ??= makeCanvas(W, H).getContext('2d', { willReadFrequently: true }));
+  ctx.clearRect(0, 0, W, H);
   ctx.drawImage(img, 0, 0, W, H);
   const d = ctx.getImageData(0, 0, W, H).data;
   const lum = (x, y) => {
@@ -99,8 +110,8 @@ function detectCrop(img) {
   while (left < W * 0.3 && colDark(left, top, bot + 1)) left++;
   let right = W - 1;
   while (right > W * 0.7 && colDark(right, top, bot + 1)) right--;
-  const kx = img.naturalWidth / W;
-  const ky = img.naturalHeight / H;
+  const kx = naturalW / W;
+  const ky = naturalH / H;
   const inset = 1;
   return {
     sx: (left + inset) * kx,
