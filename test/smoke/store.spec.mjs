@@ -63,7 +63,7 @@ const test = base.extend({
       // (Q asks for the mouse back, and a headless browser saying no twice switches on
       // drag-to-look, which aims with the mouse rather than the crosshair)
       bb.controls.dragLook = false;
-      if (bb.ps1.enabled) bb.setPS1(false, false);
+      if (bb.graphics !== 'hd') bb.setGraphics('hd', false);
       bb.advance(1); // let any put-back / stand-up animation finish
       if (bb.mode !== 'splash') bb.setMode('walk');
     });
@@ -244,7 +244,7 @@ test('the 3D store actually renders', async ({ store: page }) => {
   expect(colours, 'distinct colours sampled across the frame').toBeGreaterThan(8);
 });
 
-test('PS1 mode: a blocky world, a held tape, and back to normal', async ({ store: page }, testInfo) => {
+test('graphics HD, SD, PS1: SD draws at the screen’s own pixels; PS1 is blocky, holds a tape, and steps back round to HD', async ({ store: page }, testInfo) => {
   /** Share of neighbouring pixels that match along a strip of carpet: high once the picture is 240 lines. */
   const blockiness = () =>
     page.evaluate(() => {
@@ -262,8 +262,9 @@ test('PS1 mode: a blocky world, a held tape, and back to normal', async ({ store
   const toggle = async () => {
     if (!isPhone(testInfo)) return page.keyboard.press('p');
     await advance(page, 2.2);
-    return page.locator('#btn-ps1').tap();
+    return page.locator('#btn-graphics').tap();
   };
+  const state = () => page.evaluate(() => ({ level: window.__bb.graphics, ps1: window.__bb.ps1.enabled, saved: localStorage.getItem('bb.graphics'), ratio: window.__bb.renderer.getPixelRatio(), screen: devicePixelRatio }));
   await page.evaluate(() => {
     const bb = window.__bb;
     bb.setMode('walk');
@@ -271,9 +272,20 @@ test('PS1 mode: a blocky world, a held tape, and back to normal', async ({ store
   });
   const normal = await blockiness();
 
+  // HD (the default) -> SD: the screen's own pixels, no more
+  const hd = await state();
   await toggle();
-  await expect(page.locator('#btn-ps1')).toHaveAttribute('aria-pressed', 'true');
-  expect(await page.evaluate(() => [window.__bb.ps1.enabled, localStorage.getItem('bb.ps1')])).toEqual([true, '1']);
+  await expect(page.locator('#btn-graphics')).toHaveAttribute('data-level', 'sd');
+  const sd = await state();
+  expect([sd.level, sd.ps1, sd.saved]).toEqual(['sd', false, 'sd']);
+  expect(sd.ratio).toBe(Math.min(sd.screen, 1));
+  expect(hd.ratio).toBeGreaterThanOrEqual(sd.ratio);
+
+  // SD -> PS1
+  await toggle();
+  await expect(page.locator('#btn-graphics')).toHaveAttribute('data-level', 'ps1');
+  await expect(page.locator('#btn-graphics .gfx-level')).toHaveText('PS1');
+  expect(await state()).toMatchObject({ level: 'ps1', ps1: true, saved: 'ps1', ratio: hd.ratio });
   const ps1 = await blockiness();
   expect(ps1.glError, 'WebGL error in PS1 mode').toBe(0);
   expect(ps1.same, `matching neighbours: normal ${normal.same.toFixed(2)}, PS1 ${ps1.same.toFixed(2)}`).toBeGreaterThan(Math.max(0.5, normal.same + 0.3));
@@ -287,9 +299,10 @@ test('PS1 mode: a blocky world, a held tape, and back to normal', async ({ store
   await advance(page, 0.6);
   await page.evaluate(() => window.__bb.setMode('walk'));
 
+  // PS1 -> back round to HD
   await toggle();
-  await expect(page.locator('#btn-ps1')).toHaveAttribute('aria-pressed', 'false');
-  expect(await page.evaluate(() => [window.__bb.ps1.enabled, localStorage.getItem('bb.ps1')])).toEqual([false, '0']);
+  await expect(page.locator('#btn-graphics')).toHaveAttribute('data-level', 'hd');
+  expect(await state()).toMatchObject({ level: 'hd', ps1: false, saved: 'hd', ratio: hd.ratio });
   const back = await blockiness();
   expect(back.same).toBeLessThan(ps1.same - 0.2);
 });
@@ -376,7 +389,7 @@ test('the hint bar: at the bottom, once you have been still for two seconds', as
   const box = await page.locator('#hints .hint-target').boundingBox();
   expect(box.y, 'the hint bar is at the bottom of the screen').toBeGreaterThan(page.viewportSize().height * 0.75);
   // the store's buttons are in it too, under the hint; nothing's left up top but the name
-  for (const id of ['#btn-find', '#btn-card', '#btn-sound', '#btn-ps1']) {
+  for (const id of ['#btn-find', '#btn-card', '#btn-sound', '#btn-graphics']) {
     expect((await page.locator(id).boundingBox()).y, `${id} at the bottom`).toBeGreaterThan(box.y);
   }
   await expect(page.locator('.hud-top button:visible')).toHaveCount(0); // (admin mode's is hidden)

@@ -4,6 +4,12 @@ import { shelfName, synopsis } from './catalog.js';
 import { mountGamePanel } from './arcade-ui.js';
 
 const $ = (sel, root = document) => root.querySelector(sel);
+// (the graphics button's tooltip, for each setting)
+const GRAPHICS_TITLES = {
+  hd: 'Graphics: the sharpest',
+  sd: 'Graphics: lighter, for slower devices',
+  ps1: 'Graphics: like a 1995 console game',
+};
 
 export class UI {
   constructor() {
@@ -46,9 +52,9 @@ export class UI {
       e.currentTarget.blur();
       this.handlers.sound?.();
     });
-    $('#btn-ps1').addEventListener('click', (e) => {
+    $('#btn-graphics').addEventListener('click', (e) => {
       e.currentTarget.blur(); // so Space / Enter don't press it again later
-      this.handlers.ps1?.();
+      this.handlers.graphics?.();
     });
     this.play.addEventListener('click', (e) => {
       if (e.target.closest('[data-act="stand"]')) this.handlers.stand?.();
@@ -218,9 +224,12 @@ export class UI {
     $('#btn-sound').setAttribute('aria-pressed', String(on));
   }
 
-  /** Show whether PS1 Mode is on (the HUD toggle). */
-  setPS1(on) {
-    $('#btn-ps1').setAttribute('aria-pressed', String(on));
+  /** Show the graphics setting, 'hd' | 'sd' | 'ps1' (the HUD button steps through them). */
+  setGraphics(level) {
+    const b = $('#btn-graphics');
+    b.dataset.level = level;
+    $('.gfx-level', b).textContent = level.toUpperCase();
+    b.title = GRAPHICS_TITLES[level];
   }
 
   /** The control panel for the machine being played. */

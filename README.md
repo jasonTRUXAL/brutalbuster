@@ -85,12 +85,12 @@ The store name, subtitle and tagline are under `store` in `store.config.json`. T
 | Get out of the car | `Q` or **Get out** | **Get out** |
 | Close the card or the rental slip | `Q` | **Close** |
 | Admin mode (board editor, art templates: docs/custom.md) | `Ctrl+Shift+A`, or `?admin` in the address | `?admin` |
-| PS1 Mode on / off | `P`, or **PS1 mode** | **PS1** |
+| Graphics: HD, SD or PS1 | `P`, or the **HD** / **SD** / **PS1** button | the same button |
 | Sound on / off | `N`, or **Sound** | **Sound** |
 
 `Q` backs out of things rather than `Esc`: on `Esc` the browser lets go of the mouse and won't let the store take it straight back, so you'd have to click to look around again. `Esc` still works (it just leaves the mouse free), and it closes the store directory, whose search box has the keyboard.
 
-**Hints stay out of the way.** Apart from the store's name in the corner, everything is in one bar at the bottom of the screen: what you're aiming at, the keys, and the buttons (**Find a tape**, your tokens, **Sound**, **PS1 mode**, and **Crouch** on a touchscreen). It shows only once you've stood still for two seconds (`HINT_DELAY` in `src/main.js`); moving or looking round puts it away. On a phone or tablet the two halves of the screen are labelled (**Walk** on the left, **Look around** on the right) until you've used both; after that, standing still brings up a one-line reminder instead.
+**Hints stay out of the way.** Apart from the store's name in the corner, everything is in one bar at the bottom of the screen: what you're aiming at, the keys, and the buttons (**Find a tape**, your tokens, **Sound**, the graphics setting (**HD**), and **Crouch** on a touchscreen). It shows only once you've stood still for two seconds (`HINT_DELAY` in `src/main.js`); moving or looking round puts it away. On a phone or tablet the two halves of the screen are labelled (**Walk** on the left, **Look around** on the right) until you've used both; after that, standing still brings up a one-line reminder instead.
 
 **The debug overlay.** `` ` `` (the key left of 1), or `?debug` in the address, shows how the store is running on that machine: frames per second and frame times, how long the store's own code takes a frame (CPU) and the GPU (where the browser can time it), draw calls and triangles, memory (the JS heap, and roughly what's on the graphics card), the screen and graphics card, what's been downloaded, and how long each step of loading took. It's in the live site too (`src/debug.js`).
 
@@ -111,9 +111,17 @@ The card is kept in that browser (`localStorage`), so clearing browsing data res
 
 **Tape links.** While a tape's in your hands (held, or carried round after **Grab**) the address bar is a link to it: `…/t/<id>/` on the live site, so just copy the address to share it. Opening it puts the visitor in front of that tape with it in their hands. The build writes the `t/` pages, one per tape (`scripts/tape-pages.mjs`), so chat apps and social sites show the tape's title and thumbnail when the link is pasted; each forwards to `?tape=<id>`, which works too (and is what the dev server shows, since it has no `t/` pages).
 
-### PS1 Mode
+### Graphics: HD, SD and PS1 Mode
 
-**PS1 mode** (in the bar at the bottom, or `P`) draws the store like a 1995 PlayStation game: a 240-line picture with chunky pixels, wobbly polygons, warping and point-sampled textures, the console's 15-bit dithered colour, and distance fog. The video thumbnails are left alone: box covers, posters, the standee, the counter TV and the tape in your hands are drawn again at full resolution on top, so you can still tell every tape apart. The choice is remembered on that browser. `?ps1` and `?ps1=0` in the address turn it on or off for one visit.
+The graphics button in the bar at the bottom (or `P`) steps through three settings, and the choice is remembered on that browser:
+
+- **HD** (the default): the sharpest, drawn at up to 1.75× the screen's pixels (1.5× on a phone or tablet).
+- **SD**: drawn at the screen's own pixels, lighter work for slower laptops and phones.
+- **PS1**: PS1 Mode, below.
+
+`?graphics=hd`, `?graphics=sd` or `?graphics=ps1` in the address sets it for one visit (`?ps1` and `?ps1=0` still work too).
+
+**PS1 Mode** draws the store like a 1995 PlayStation game: a 240-line picture with chunky pixels, wobbly polygons, warping and point-sampled textures, the console's 15-bit dithered colour, and distance fog. The video thumbnails are left alone: box covers, posters, the standee, the counter TV and the tape in your hands are drawn again at full resolution on top, so you can still tell every tape apart.
 
 ### The prize corner
 

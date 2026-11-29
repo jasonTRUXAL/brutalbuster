@@ -75,7 +75,8 @@ async function main() {
     ui.fatal('No 3D support', 'Your browser or device could not start WebGL, which the store needs.');
     return;
   }
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio, isTouch ? 1.5 : 1.75));
+  const HD_RATIO = Math.min(window.devicePixelRatio, isTouch ? 1.5 : 1.75); // (graphics: below)
+  renderer.setPixelRatio(HD_RATIO);
   renderer.setSize(window.innerWidth, window.innerHeight);
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -184,29 +185,42 @@ async function main() {
       return { prize, count: collection.add(prize) };
     },
   });
-  // PS1 Mode: the store drawn like a 1995 console game (thumbnails stay sharp).
-  // Remembered between visits; ?ps1 / ?ps1=0 overrides. (Turned on before the shaders are
-  // compiled, below, so its versions of them are compiled then, not in the first frame.)
+  // Graphics: HD draws at up to 1.75× the screen's pixels (1.5× on a touchscreen), SD at
+  // the screen's own (lighter, for slower laptops and phones), and PS1 is PS1 Mode: the
+  // store drawn like a 1995 console game (thumbnails stay sharp). The button (or P) steps
+  // through them; the choice is remembered. ?graphics=hd|sd|ps1 (or ?ps1, ?ps1=0) sets it
+  // for one visit. (Set before the shaders are compiled, below, so PS1 Mode's versions of
+  // them are compiled then, not in the first frame.)
+  const GRAPHICS = ['hd', 'sd', 'ps1'];
   const ps1 = new PS1Mode(renderer, scene);
-  const ps1Param = new URLSearchParams(location.search).get('ps1');
-  const ps1Saved = (() => {
-    try {
-      return localStorage.getItem('bb.ps1') === '1';
-    } catch {
-      return false;
-    }
-  })();
-  function setPS1(on, remember = true) {
-    ps1.setEnabled(on);
-    ui.setPS1(on);
+  let graphics = 'hd';
+  function setGraphics(level, remember = true) {
+    graphics = level;
+    renderer.setPixelRatio(level === 'sd' ? Math.min(window.devicePixelRatio, 1) : HD_RATIO);
+    ps1.setEnabled(level === 'ps1');
+    ui.setGraphics(level);
     if (!remember) return;
     try {
-      localStorage.setItem('bb.ps1', on ? '1' : '0');
+      localStorage.setItem('bb.graphics', level);
     } catch {
       // private browsing: just don't remember it
     }
   }
-  setPS1(ps1Param !== null ? ps1Param !== '0' : ps1Saved, false);
+  const setPS1 = (on, remember = true) => setGraphics(on ? 'ps1' : 'hd', remember); // (the dev hooks)
+  const nextGraphics = () => setGraphics(GRAPHICS[(GRAPHICS.indexOf(graphics) + 1) % GRAPHICS.length]);
+  const graphicsAtStart = (() => {
+    const asked = params.get('graphics');
+    if (GRAPHICS.includes(asked)) return asked;
+    if (params.has('ps1')) return params.get('ps1') !== '0' ? 'ps1' : 'hd';
+    try {
+      const saved = localStorage.getItem('bb.graphics');
+      if (GRAPHICS.includes(saved)) return saved;
+      return localStorage.getItem('bb.ps1') === '1' ? 'ps1' : 'hd'; // (from before the HD and SD settings)
+    } catch {
+      return 'hd';
+    }
+  })();
+  setGraphics(graphicsAtStart, false);
 
   // Compile the shaders without freezing the page (the graphics driver can take a second
   // or more over them); the splash carries on meanwhile. So do the sales floor's
@@ -707,7 +721,7 @@ async function main() {
   ui.on('grab', () => grab(true));
   ui.on('stand', () => exitPlay(true));
   ui.on('standUp', () => standUp(true));
-  ui.on('ps1', () => setPS1(!ps1.enabled));
+  ui.on('graphics', nextGraphics);
   const toggleSound = () => {
     audio.setEnabled(!audio.enabled);
     ui.setSound(audio.enabled);
@@ -838,7 +852,7 @@ async function main() {
       return;
     }
     if (e.code === 'KeyP' && mode !== 'splash' && !e.repeat) {
-      setPS1(!ps1.enabled);
+      nextGraphics();
       return;
     }
     if (e.code === 'KeyN' && mode !== 'splash' && !e.repeat) {
@@ -1126,7 +1140,7 @@ async function main() {
     scenes: [scene, inspector.scene],
     boot,
     info: () => ({
-      Where: `${roomAt(plan, camera.position)} (${camera.position.x.toFixed(1)}, ${camera.position.z.toFixed(1)})   ${mode}${ps1.enabled ? '   PS1 Mode' : ''}`,
+      Where: `${roomAt(plan, camera.position)} (${camera.position.x.toFixed(1)}, ${camera.position.z.toFixed(1)})   ${mode}   graphics ${graphics.toUpperCase()}`,
       Tapes: `${plan.slots.length} on the shelves   thumbnails ${loaded + areaLoaded} of ${withThumbs.length + areaThumbs.length}`,
     }),
   });
@@ -1341,9 +1355,10 @@ async function main() {
   if (import.meta.env.DEV) {
     // test hooks: inspect state and step the simulation deterministically
     window.__bb = {
-      plan, catalog, controls, camera, scene, renderer, tapes, boxSets, atlas, openBox, swapTape, member, openCard, returnTape, checkOut, audio, inspector, store, arcade, ps1, culling, theater, setPS1, goToVideo, pickUp, putBack, grab, insertTape, sitDown, standUp, setMode, raySlot, aim, enterPlay, exitPlay,
+      plan, catalog, controls, camera, scene, renderer, tapes, boxSets, atlas, openBox, swapTape, member, openCard, returnTape, checkOut, audio, inspector, store, arcade, ps1, culling, theater, setPS1, setGraphics, goToVideo, pickUp, putBack, grab, insertTape, sitDown, standUp, setMode, raySlot, aim, enterPlay, exitPlay,
       carSeat, decor, collection, dresser, enterCar, carView, leaveCar, radio,
       get mode() { return mode; },
+      get graphics() { return graphics; },
       get hovered() { return hovered; },
       get target() { return target; },
       get carried() { return carried; },
