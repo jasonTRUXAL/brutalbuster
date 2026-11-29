@@ -218,7 +218,7 @@ It's a static site: `npm run build` produces a `dist/` folder you can host anywh
 1. Push this folder to a GitHub repository (branch `main`).
 2. **Settings → Pages → Source: GitHub Actions.**
 3. **Settings → Secrets and variables → Actions → New repository secret:** `YOUTUBE_API_KEY`.
-4. The workflow builds and deploys on every push and **re-syncs the channel daily**, so new uploads show up on the shelves without anyone touching the code. You can also trigger it by hand from the Actions tab.
+4. The workflow builds and deploys on every push and **re-syncs the channels daily**. Every hour it also checks the channels' public feeds (no API quota) and restocks straight away if there's a new upload (`scripts/check-new.mjs`), so a new video is on the shelves within the hour without anyone touching the code. GitHub can run a scheduled job up to half an hour late, and pauses scheduled jobs in a repository with no commits for 60 days. You can also trigger it by hand from the Actions tab.
 
 **Netlify or Cloudflare Pages:** use build command `npm run build` and output directory `dist`. To restock, run `npm run sync` locally and push, or add the sync to the build command (`npm run sync && npm run build`) with `YOUTUBE_API_KEY` set as an environment variable.
 
