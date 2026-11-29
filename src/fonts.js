@@ -40,4 +40,5 @@ export async function loadFonts() {
     `48px ${FONT.creepster}`, // (so it's ready before you ever see it)
   ];
   await Promise.all(specs.map((s) => document.fonts.load(s, 'AZaz09').catch(() => null)));
+  document.getElementById('font-warm')?.remove(); // (index.html: it got them going)
 }

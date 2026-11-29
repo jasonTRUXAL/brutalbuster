@@ -3,6 +3,7 @@
 // defined in catalog-schema.js / docs/catalog-format.md.
 import { AISLE_PALETTE } from './config.js';
 import { slug, validateCatalog } from './catalog-schema.js';
+import { fetchEarly } from './util.js';
 
 export { slug };
 
@@ -19,7 +20,7 @@ export async function loadCatalog(url = 'catalog.json') {
 
 /** The raw catalog file at `url` (checked against the schema in dev builds). */
 export async function fetchCatalog(url) {
-  const res = await fetch(url, { cache: 'no-cache' });
+  const res = await fetchEarly(url, { cache: 'no-cache' });
   if (!res.ok) throw new Error(`Could not load ${url} (${res.status})`);
   const raw = await res.json();
   if (import.meta.env?.DEV) {

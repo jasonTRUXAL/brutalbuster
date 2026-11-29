@@ -7,9 +7,25 @@
     <title>Brutalbuster Video</title>
     <meta name="description" content="Walk the aisles of a retro video store and pick a tape to watch — rare VHS transfers, shelved like it's 1994." />
     <link rel="icon" href="favicon.svg" type="image/svg+xml" />
+    <script>
+      // The catalogs start downloading now, alongside the script, instead of once it's run
+      // (on a phone's connection, about half a second sooner). fetchEarly() in util.js
+      // picks them up. (Not the ones a dev-only ?catalog= or ?streams= swaps out.)
+      window.__bbFetch = {};
+      for (const [file, param] of [['catalog.json', 'catalog'], ['streams.json', 'streams'], ['custom/custom.json']]) {
+        if (param && new URLSearchParams(location.search).has(param)) continue;
+        const url = new URL(file, location.href).href;
+        const p = fetch(url, { cache: 'no-cache' });
+        p.catch(() => {}); // (an error is dealt with where it's used)
+        window.__bbFetch[url] = p;
+      }
+    </script>
   </head>
   <body>
     <canvas id="scene" class="blurred" aria-label="3D video store"></canvas>
+    <!-- The canvas art's fonts, in use from the start, so they download as soon as the
+         stylesheet's in rather than once the script asks for them (fonts.js) -->
+    <div id="font-warm" aria-hidden="true"><span style="font-family: 'Bebas Neue'">AZaz09</span><span style="font-family: Anton">AZaz09</span><span style="font-family: Bungee">AZaz09</span><span style="font-family: Righteous">AZaz09</span><span style="font-family: Monoton">AZaz09</span><span style="font-family: 'Permanent Marker'">AZaz09</span><span style="font-family: VT323">AZaz09</span><span style="font-family: 'Press Start 2P'">AZaz09</span><span style="font-family: 'Archivo Narrow'">AZaz09</span><span style="font-family: 'Archivo Narrow'; font-weight: 700">AZaz09</span><span style="font-family: Creepster">AZaz09</span></div>
     <!-- At the edge of the world: it darkens, and this comes up (main.js, edgeDread()) -->
     <div id="edge" aria-hidden="true" hidden><div class="edge-words"><span>MUST KEEP</span><span>WATCHING</span></div></div>
 

@@ -4,6 +4,7 @@
 // The site is static: "uploading" is adding the files to that folder on GitHub (Add file →
 // Upload files), and the next deploy puts them in the store. Admin mode (?admin) helps
 // make them.
+import { fetchEarly } from './util.js';
 
 // (resolved once, now: holding a tape changes the address to t/<id>/, which would throw
 // out relative paths)
@@ -12,7 +13,7 @@ const BASE = new URL(`${import.meta.env.BASE_URL}custom/`, location.href);
 /** The manifest, or {} if there isn't one (or it doesn't parse). */
 export async function loadCustom() {
   try {
-    const r = await fetch(new URL('custom.json', BASE), { cache: 'no-cache' });
+    const r = await fetchEarly(new URL('custom.json', BASE), { cache: 'no-cache' });
     if (!r.ok) return {};
     return await r.json();
   } catch (err) {

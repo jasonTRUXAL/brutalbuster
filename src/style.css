@@ -215,6 +215,16 @@ kbd {
 
 /* The edge of the world (main.js, edgeDread()): the view darkens toward it, and the words
    come up, the more you look out. --dread (0..1) and --words (0..1) are set from code. */
+/* index.html: the canvas art's fonts, in use (out of sight) until they've loaded */
+#font-warm {
+  position: fixed;
+  left: -200vw;
+  top: 0;
+  white-space: nowrap;
+  opacity: 0;
+  pointer-events: none;
+}
+
 #edge {
   position: fixed;
   inset: 0;

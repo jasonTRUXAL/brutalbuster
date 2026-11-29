@@ -73,6 +73,18 @@ export async function mapLimit(items, limit, fn) {
   await Promise.all(workers);
 }
 
+/**
+ * fetch(), or the same request index.html started early (window.__bbFetch), if there
+ * is one: it's used once.
+ */
+export function fetchEarly(url, init) {
+  const key = typeof location === 'undefined' ? null : new URL(url, location.href).href;
+  const early = key && globalThis.__bbFetch?.[key];
+  if (!early) return fetch(url, init);
+  delete globalThis.__bbFetch[key];
+  return early;
+}
+
 export function makeCanvas(w, h) {
   const c = document.createElement('canvas');
   c.width = w;
