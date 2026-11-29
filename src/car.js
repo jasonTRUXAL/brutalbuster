@@ -1,59 +1,100 @@
-// Your car, parked out front: a boxy early-90s hatchback you can get into, and a display
-// case for your prizes: figurines on the dash, pins on the seat backs, stickers on the
-// windows (the spots are SPOTS; what's where is kept in this browser, CarDecor). The same
-// car can be built more than once (the drive-in has one too); they share the decor.
+// Your car, parked out front: a boxy early-90s sedan, life size, that you can get into, and
+// a display case for your prizes: figurines on the dash and the back shelf, pins on the
+// seats, stickers in the windows and on the bumper (the spots are SPOTS; what's where is
+// kept in this browser, CarDecor). The same car can be built more than once (the drive-in
+// has one too); they share the decor. Once you're in, you can drag to look around (CarSeat).
 // Car space: nose toward +x, up +y, the driver's side toward -z, wheels on y = 0.
 import * as THREE from 'three';
 import { prizeModel } from './prize-models.js';
 import { Batcher } from './fixtures.js';
+import { clamp } from './util.js';
 
-const L = 4.2;
-const W = 1.76;
-const SILL = 0.82; // the body's top edge (the windows start here)
+const L = 4.6;
+const W = 1.8;
+const BUMPER = 0.12; // how far the bumpers stand out from the body's ends
+const IN = W / 2 - 0.06; // the inside of the side panels
+const BELT = 0.96; // the body's top edge along the cabin (the side windows start here)
 const ROOF = 1.42;
-const BUMPER = 0.14; // how far the bumpers stand out from the body's ends
-const CABIN = { x0: -1.25, x1: 0.75 }; // front of the rear window to the foot of the windscreen
-const DASH = { x: 0.52, y: 0.86 }; // the middle of the dashboard's top (figurines stand on it)
-const WHEEL_X = 0.24; // the steering wheel
-const BACK_GLASS = { x: CABIN.x0 + ((ROOF - SILL) * Math.tan(0.5)) / 2, y: (ROOF + SILL) / 2 }; // the back window's middle
+const ROOF_IN = 1.36; // the roof's underside (the headliner)
+const COWL = 0.9; // the foot of the windscreen
+const TAIL = -1.9; // the foot of the back window
+const RAKE = 0.44 / 0.85; // the windscreen's (and the back window's) rise per metre
+/** Where the windscreen (A) and back window (C) lines are at height y. */
+const aX = (y) => COWL - (y - BELT) / RAKE;
+const cX = (y) => TAIL + (y - BELT) / RAKE;
+const AXLES = [-1.32, 1.38];
+const ARCH = 0.39; // wheel-arch radius, round the hub at TYRE
+const TYRE = 0.32;
+const SILL = 0.24; // the body's bottom edge
+const FLOOR = 0.32; // the carpet's top
+const DASH_TOP = 0.94;
+const SHELF_Y = 0.97; // the parcel shelf under the back window
+// seats: the front face's foot (x, y), how far it leans back (radians), its height, thickness and width
+const FRONT_SEAT = { x: -0.6, y: 0.52, lean: 0.22, h: 0.6, t: 0.14, w: 0.5 };
+const BACK_SEAT = { x: -1.32, y: 0.5, lean: 0.12, h: 0.47, t: 0.14, w: 1.2 };
+const HEADREST = { gap: 0.03, h: 0.2, t: 0.1, w: 0.26 };
+const SEAT_Z = 0.4; // the front seats' (and the steering wheel's) distance from the middle
+
+/** A point on a seat back's front face, `k` of the way up it, `out` metres in front of it: [x, y]. */
+function onSeat(s, k, out = 0, from = 0) {
+  const ux = -Math.sin(s.lean);
+  const uy = Math.cos(s.lean);
+  const up = from + k * s.h;
+  return [s.x + ux * up + uy * out, s.y + uy * up - ux * out];
+}
+const headrestAt = (k, out) => onSeat(FRONT_SEAT, 0, out, FRONT_SEAT.h + HEADREST.gap + k * HEADREST.h);
+
+// the back window, halfway up (stickers go just inside it, facing out)
+const BACK_GLASS = { x: (TAIL + cX(ROOF_IN)) / 2, y: (BELT + ROOF_IN) / 2, slope: Math.atan(RAKE) };
+const backSticker = (z) => {
+  const n = [-Math.sin(BACK_GLASS.slope), Math.cos(BACK_GLASS.slope)]; // (its outward normal)
+  return [BACK_GLASS.x - n[0] * 0.02, BACK_GLASS.y - n[1] * 0.02, z];
+};
+const SIDE_GLASS = IN - 0.015; // the side windows' plane (in the middle of the frame round them)
 
 /**
- * Where prizes go: id, the kind of prize, position and facing (yaw about +y, then `tilt`
- * about the prize's own x, in car space), and the size it's shown at (metres). Figurines
- * stand on the passenger's half of the dash (clear of the steering wheel), facing back;
- * pins are on the seat backs, facing forward; stickers are inside the glass, facing out.
+ * Where prizes go: id, the kind of prize, which decorating view shows it, position and
+ * facing (yaw about +y, then `tilt` about the prize's own x, in car space), and the size
+ * it's shown at (metres). Figurines stand on the dash (clear of the steering wheel) and
+ * the back shelf, facing back; pins are on the seats, facing forward; stickers are inside
+ * the glass, or on the back bumper, facing out.
  */
 export const SPOTS = [
-  ...[-0.1, 0.16, 0.42, 0.68].map((z, i) => ({ id: `dash-${i + 1}`, label: `Dashboard ${i + 1}`, type: 'figurine', at: [DASH.x - 0.07, DASH.y + 0.005, z], yaw: -Math.PI / 2, size: 0.15 })),
-  { id: 'seat-driver', label: "Driver's seat", type: 'pin', at: [-0.19, 1.1, -0.4], yaw: Math.PI / 2, size: 0.12 },
-  { id: 'seat-passenger', label: 'Passenger seat', type: 'pin', at: [-0.19, 1.1, 0.4], yaw: Math.PI / 2, size: 0.12 },
-  { id: 'seat-back-left', label: 'Back seat, left', type: 'pin', at: [-0.87, 1.1, -0.09], yaw: Math.PI / 2, size: 0.1 },
-  { id: 'seat-back-right', label: 'Back seat, right', type: 'pin', at: [-0.87, 1.1, 0.09], yaw: Math.PI / 2, size: 0.1 },
-  { id: 'window-back-left', label: 'Back window, left', type: 'sticker', at: [BACK_GLASS.x + 0.014, BACK_GLASS.y - 0.007, -0.4], yaw: -Math.PI / 2, tilt: -0.5, size: 0.32 },
-  { id: 'window-back-right', label: 'Back window, right', type: 'sticker', at: [BACK_GLASS.x + 0.014, BACK_GLASS.y - 0.007, 0.4], yaw: -Math.PI / 2, tilt: -0.5, size: 0.32 },
-  { id: 'window-left-front', label: "Driver's window", type: 'sticker', at: [-0.1, 1.12, -W / 2 + 0.065], yaw: Math.PI, size: 0.28 },
-  { id: 'window-left-back', label: 'Left back window', type: 'sticker', at: [-0.7, 1.12, -W / 2 + 0.065], yaw: Math.PI, size: 0.28 },
-  { id: 'window-right-front', label: 'Passenger window', type: 'sticker', at: [-0.1, 1.12, W / 2 - 0.065], yaw: 0, size: 0.28 },
-  { id: 'window-right-back', label: 'Right back window', type: 'sticker', at: [-0.7, 1.12, W / 2 - 0.065], yaw: 0, size: 0.28 },
+  ...[-0.08, 0.1, 0.28, 0.46, 0.64].map((z, i) => ({ id: `dash-${i + 1}`, label: `Dashboard ${i + 1}`, type: 'figurine', view: 'dash', at: [0.56, DASH_TOP, z], yaw: -Math.PI / 2, size: 0.14 })),
+  ...[['left', -0.45], ['middle', 0], ['right', 0.45]].map(([side, z]) => ({ id: `shelf-${side}`, label: `Back shelf, ${side}`, type: 'figurine', view: 'shelf', at: [-1.58, SHELF_Y, z], yaw: -Math.PI / 2, size: 0.12 })),
+  ...[['driver', -1, "Driver's"], ['passenger', 1, 'Passenger']].flatMap(([id, s, name]) => [
+    { id: `seat-${id}`, label: `${name} seat`, type: 'pin', view: 'seats', at: [...onSeat(FRONT_SEAT, 0.55, 0.006), s * SEAT_Z], yaw: Math.PI / 2, tilt: -FRONT_SEAT.lean, size: 0.16 },
+    { id: `headrest-${id}`, label: `${name} headrest`, type: 'pin', view: 'seats', at: [...headrestAt(0.5, -0.01 + 0.005), s * SEAT_Z], yaw: Math.PI / 2, tilt: -FRONT_SEAT.lean, size: 0.11 },
+  ]),
+  ...[['left', -0.42], ['middle', 0], ['right', 0.42]].map(([side, z]) => ({ id: `seat-back-${side}`, label: `Back seat, ${side}`, type: 'pin', view: 'back', at: [...onSeat(BACK_SEAT, 0.5, 0.006), z], yaw: Math.PI / 2, tilt: -BACK_SEAT.lean, size: 0.14 })),
+  ...[['left', -0.5], ['middle', 0], ['right', 0.5]].map(([side, z]) => ({ id: `window-back-${side}`, label: `Back window, ${side}`, type: 'sticker', view: 'windows', at: backSticker(z), yaw: -Math.PI / 2, tilt: BACK_GLASS.slope - Math.PI / 2, size: 0.28 })),
+  { id: 'window-left-front', label: "Driver's window", type: 'sticker', view: 'windows', at: [0, 1.16, -SIDE_GLASS + 0.02], yaw: Math.PI, size: 0.3 },
+  { id: 'window-left-back', label: 'Left back window', type: 'sticker', view: 'windows', at: [-0.8, 1.15, -SIDE_GLASS + 0.02], yaw: Math.PI, size: 0.3 },
+  { id: 'window-right-front', label: 'Passenger window', type: 'sticker', view: 'windows', at: [0, 1.16, SIDE_GLASS - 0.02], yaw: 0, size: 0.3 },
+  { id: 'window-right-back', label: 'Right back window', type: 'sticker', view: 'windows', at: [-0.8, 1.15, SIDE_GLASS - 0.02], yaw: 0, size: 0.3 },
+  { id: 'bumper-left', label: 'Bumper, left', type: 'sticker', view: 'windows', at: [-L / 2 - BUMPER - 0.02, 0.35, -0.45], yaw: -Math.PI / 2, size: 0.2 },
+  { id: 'bumper-right', label: 'Bumper, right', type: 'sticker', view: 'windows', at: [-L / 2 - BUMPER - 0.02, 0.35, 0.45], yaw: -Math.PI / 2, size: 0.2 },
 ];
 
-/** Where your eyes are in the driver's seat, and where you're looking (car space). */
-export const DRIVER = { eye: [-0.08, 1.24, -0.4], look: [4, 1.0, -0.4] };
-
 /**
- * The views when you're decorating: from the driver's seat (the dash), from the dash
- * looking back (the seats), and from outside, behind the car's left corner (the windows).
+ * The views when you're in it: decorating, from the driver's seat (the dash), from the dash
+ * looking back (the front seats), from behind the front seats (the back seat), and from
+ * outside behind it (the back shelf, through the back window; the windows and bumper,
+ * from its left corner). At the drive-in you sit back low in the driver's seat ('drive'),
+ * so the roof's front edge is above the top of the screen (from there it's about 47° up;
+ * the screen's top is about 39°).
  */
 export const VIEWS = {
   // (each framed a little to the left: on a wide screen the panel is on the right)
-  dash: { eye: [-0.16, 1.26, 0.05], look: [DASH.x, DASH.y + 0.02, 0.5] },
-  seats: { eye: [0.52, 1.34, 0], look: [-0.75, 0.98, -0.4] }, // (the back seat's pins show between the front seats)
-  windows: { eye: [-3.1, 1.5, -2.2], look: [-0.6, 1.05, 0.7] },
-  drive: { eye: DRIVER.eye, look: DRIVER.look }, // (at the drive-in: looking at the screen)
+  dash: { eye: [-0.3, 1.24, -0.02], look: [0.56, 1.02, 0.4] },
+  seats: { eye: [0.38, 1.2, 0], look: [-0.65, 0.92, -0.28] },
+  back: { eye: [-0.72, 1.31, 0], look: [-1.38, 0.8, -0.1] },
+  shelf: { eye: [-3.3, 1.5, -0.2], look: [-1.6, 1.02, 0.25] },
+  windows: { eye: [-3.3, 1.65, -2.1], look: [-0.9, 1.0, 0.3] },
+  drive: { eye: [-0.25, 0.96, -0.3], look: [6, 3, -0.3] },
 };
-export const VIEW_OF = { figurine: 'dash', pin: 'seats', sticker: 'windows' };
 
-/** The car's half length and half width (metres). */
+/** The car's length and width (metres), bumpers aside. */
 export const CAR_SIZE = { L, W };
 
 /** A footprint for the player to bump into, at world position x, z with yaw `yaw`. */
@@ -62,6 +103,17 @@ export function carCollider(x, z, yaw) {
   const hx = along ? L / 2 + BUMPER + 0.05 : W / 2 + 0.05;
   const hz = along ? W / 2 + 0.05 : L / 2 + BUMPER + 0.05;
   return { minX: x - hx, maxX: x + hx, minZ: z - hz, maxZ: z + hz };
+}
+
+/** A wheel arch's edge along the body's bottom, from back to front over the top. */
+function arch(xc, n = 14) {
+  const a = Math.asin((TYRE - SILL) / ARCH);
+  const pts = [];
+  for (let i = 0; i <= n; i++) {
+    const t = Math.PI + a - (i * (Math.PI + 2 * a)) / n;
+    pts.push([xc + ARCH * Math.cos(t), TYRE + ARCH * Math.sin(t)]);
+  }
+  return pts;
 }
 
 /**
@@ -76,70 +128,141 @@ export function buildCar(color = 0x1f6f78) {
   const lit = new THREE.MeshBasicMaterial({ vertexColors: true, toneMapped: false });
   const glass = new THREE.MeshStandardMaterial({ color: 0x9fc4e0, roughness: 0.05, metalness: 0.1, transparent: true, opacity: 0.2, depthWrite: false, side: THREE.DoubleSide, forceSinglePass: true });
   const paint = Batcher.paint(body, color);
-  const trim = Batcher.paint(body, 0x1a1a1e);
+  const trim = Batcher.paint(body, 0x1a1a1e); // bumpers, wheel wells, the dash
+  const dark = Batcher.paint(body, 0x0e0e12);
   const seat = Batcher.paint(body, 0x4a3a48);
+  const carpet = Batcher.paint(body, 0x2c2a32);
+  const cloth = Batcher.paint(body, 0xb4ada2); // the headliner and the sun visors
+  const door = Batcher.paint(body, 0x5a4c58);
+  const chrome = Batcher.paint(body, 0xb8bcc4);
   const tyre = Batcher.paint(body, 0x111114);
-  const plate = Batcher.paint(body, 0xf4ecd8);
+  // (everything merged must match: non-indexed, with normals and uvs)
+  const add = (mat, g) => B.add(mat, g.index ? g.toNonIndexed() : g);
   const m = new THREE.Matrix4();
-  const e = new THREE.Euler();
-  /** A box at x, y, z, turned by rz about the car's width (pillars, the seat backs). */
-  const box = (mat, sx, sy, sz, x, y, z, rz = 0) => B.boxAt(mat, m.makeRotationFromEuler(e.set(0, 0, rz)).setPosition(x, y, z), 0, 0, 0, sx, sy, sz);
-  const midCabin = (CABIN.x0 + CABIN.x1) / 2;
-  // body: the lower shell, bonnet, boot and door tops (open on top over the cabin, so you see in)
-  box(paint, L, 0.42, W, 0, 0.5, 0);
-  box(paint, L / 2 - CABIN.x1, 0.12, W, (L / 2 + CABIN.x1) / 2, SILL - 0.06, 0);
-  box(paint, CABIN.x0 + L / 2, 0.12, W, (CABIN.x0 - L / 2) / 2, SILL - 0.06, 0);
-  for (const s of [-1, 1]) box(paint, CABIN.x1 - CABIN.x0, 0.12, 0.06, midCabin, SILL - 0.06, s * (W / 2 - 0.03));
-  // bumpers, standing well out from the body's ends and sides, and a rubbing strip along
-  // each side (a face a cm from one of the body's would flicker in PS1 Mode)
-  box(trim, 0.18, 0.22, W + 0.1, L / 2 + BUMPER - 0.09, 0.36, 0);
-  box(trim, 0.18, 0.22, W + 0.1, -L / 2 - BUMPER + 0.09, 0.36, 0);
-  box(trim, 1.9, 0.06, W + 0.06, 0, 0.46, 0); // (between the wheels, which stand out further)
-  // the cabin: pillars and roof
-  const ph = ROOF - SILL;
-  for (const s of [-1, 1]) {
-    const z = s * (W / 2 - 0.06);
-    box(paint, 0.07, ph / Math.cos(0.75), 0.07, CABIN.x1 - ph * Math.tan(0.75) / 2, (ROOF + SILL) / 2, z, 0.75); // A pillar (the windscreen's slope)
-    box(paint, 0.16, ph / Math.cos(0.5), 0.07, CABIN.x0 + ph * Math.tan(0.5) / 2, (ROOF + SILL) / 2, z, -0.5); // C pillar
-    box(paint, 0.06, ph, 0.06, -0.42, (ROOF + SILL) / 2, z); // B pillar
-  }
-  const roof0 = CABIN.x0 + ph * Math.tan(0.5);
-  const roof1 = CABIN.x1 - ph * Math.tan(0.75);
-  box(paint, roof1 - roof0 + 0.08, 0.06, W - 0.08, (roof0 + roof1) / 2, ROOF, 0);
-  // glass: windscreen, back window, side windows
-  const pane = (w, h, x, y, z, ry, rx = 0) => {
-    const g = new THREE.PlaneGeometry(w, h);
-    g.applyMatrix4(m.makeRotationFromEuler(e.set(rx, ry, 0, 'YXZ')).setPosition(x, y, z));
-    B.add(glass, g);
+  /** A box by its extents. */
+  const box = (mat, x0, x1, y0, y1, z0, z1) => add(mat, new THREE.BoxGeometry(x1 - x0, y1 - y0, z1 - z0).translate((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2));
+  /** A box of size sx, sy, sz centred on x, y, z, turned by rz about the car's width. */
+  const tbox = (mat, sx, sy, sz, x, y, z, rz) => add(mat, new THREE.BoxGeometry(sx, sy, sz).applyMatrix4(m.makeRotationZ(rz).setPosition(x, y, z)));
+  /** A side profile (x, y points) extruded across the car from z0 to z1, with holes. */
+  const slab = (mat, pts, z0, z1, holes = []) => {
+    const shape = new THREE.Shape(pts.map(([x, y]) => new THREE.Vector2(x, y)));
+    for (const h of holes) shape.holes.push(new THREE.Path(h.map(([x, y]) => new THREE.Vector2(x, y))));
+    add(mat, new THREE.ExtrudeGeometry(shape, { depth: z1 - z0, bevelEnabled: false, curveSegments: 1 }).translate(0, 0, z0));
   };
-  pane(W - 0.14, ph / Math.cos(0.75), CABIN.x1 - ph * Math.tan(0.75) / 2, (ROOF + SILL) / 2, 0, Math.PI / 2, -0.75);
-  pane(W - 0.14, ph / Math.cos(0.5), CABIN.x0 + ph * Math.tan(0.5) / 2, (ROOF + SILL) / 2, 0, -Math.PI / 2, -0.5);
-  for (const s of [-1, 1]) pane(roof1 - roof0, ph - 0.03, (roof0 + roof1) / 2, (ROOF + SILL) / 2, s * (W / 2 - 0.05), 0);
-  // inside: floor, dashboard and steering wheel, seats
-  box(trim, CABIN.x1 - CABIN.x0, 0.04, W - 0.12, midCabin, 0.72, 0);
-  box(trim, 0.44, DASH.y - 0.73, W - 0.12, DASH.x, (DASH.y + 0.71) / 2, 0);
-  box(Batcher.paint(body, 0x34343e), 0.44, 0.012, W - 0.13, DASH.x, DASH.y, 0); // its top
-  // the steering wheel, roughly: a square rim on a column
-  for (const [y, h, dz, w] of [[1.1, 0.04, 0, 0.32], [0.82, 0.04, 0, 0.32], [0.96, 0.32, -0.15, 0.04], [0.96, 0.32, 0.15, 0.04]]) box(trim, 0.04, h, w, WHEEL_X, y, -0.4 + dz);
-  box(trim, DASH.x - 0.22 - WHEEL_X, 0.05, 0.05, (DASH.x - 0.22 + WHEEL_X) / 2, 0.92, -0.4);
-  const chair = (x, z, wide, back = 0.52) => {
-    box(seat, 0.5, 0.12, wide, x, 0.8, z);
-    box(seat, 0.12, back, wide, x - 0.27, 0.86 + back / 2, z, 0.1);
-  };
-  chair(0.0, -0.4, 0.52, 0.46);
-  chair(0.0, 0.4, 0.52, 0.46);
-  chair(-0.68, 0, W - 0.2, 0.4); // the back bench (low: the back window slopes over it)
-  // wheels (eight-sided), lights, a number plate
-  for (const x of [-1.32, 1.3]) for (const s of [-1, 1]) {
-    const g = new THREE.CylinderGeometry(0.31, 0.31, 0.22, 10).rotateX(Math.PI / 2);
-    g.translate(x, 0.31, s * (W / 2 - 0.04)); // (standing 7 cm out from the body's side)
-    B.add(tyre, g);
-  }
+
+  // ---- the body. The sides are the car's silhouette with the wheel arches cut out; between
+  // them, the bonnet and boot are decks over the wheel wells, and the cabin is open down
+  // to the floor pan. (Faces in the same plane flicker in PS1 Mode: where two pieces meet,
+  // one stands a few cm proud, or their faces point opposite ways.)
+  const side = [
+    [-2.3, 0.36], [-2.26, SILL], ...arch(AXLES[0]), ...arch(AXLES[1]), [2.26, SILL], [L / 2, 0.36], [L / 2, 0.74], [2.26, 0.79],
+    [0.95, 0.935], [COWL, BELT], [TAIL, BELT], [-2.22, 0.95], [-L / 2, 0.88],
+  ];
+  for (const s of [-1, 1]) slab(paint, side, s > 0 ? IN : -W / 2, s > 0 ? W / 2 : -IN);
+  slab(paint, [[COWL - 0.02, 0.72], [L / 2, 0.72], [L / 2, 0.74], [2.26, 0.785], [0.95, 0.925], [COWL - 0.02, 0.925]], -IN, IN); // bonnet
+  slab(paint, [[-L / 2, 0.72], [-1.5, 0.72], [-1.5, 0.95], [TAIL, 0.95], [-2.22, 0.94], [-L / 2, 0.87]], -IN, IN); // boot (and under the parcel shelf)
+  box(paint, 1.78, L / 2, 0.27, 0.72, -IN, IN); // the nose, ahead of the front wells
+  box(paint, -L / 2, -1.72, 0.27, 0.72, -IN, IN); // the tail
+  box(dark, AXLES[1] - 0.4, AXLES[1] + 0.4, SILL, 0.72, -IN, IN); // front wheel wells (the engine bay)
+  for (const s of [-1, 1]) box(dark, AXLES[0] - 0.4, AXLES[0] + 0.4, SILL, 0.72, s > 0 ? 0.62 : -IN, s > 0 ? IN : -0.62); // the back wheel tubs
+  box(dark, -1.72, AXLES[1] - 0.4, SILL, 0.29, -IN, IN); // floor pan
+  box(dark, COWL - 0.08, COWL - 0.02, 0.29, 0.925, -IN, IN); // bulkhead
+  box(trim, COWL - 0.04, COWL + 0.06, 0.92, BELT, -IN + 0.04, IN - 0.04); // the scuttle, under the windscreen's foot
+  // bumpers (standing out from the body's ends and sides) and a rubbing strip along each side
+  box(trim, L / 2 - 0.04, L / 2 + BUMPER, 0.24, 0.46, -W / 2 - 0.02, W / 2 + 0.02);
+  box(trim, -L / 2 - BUMPER, -L / 2 + 0.04, 0.24, 0.46, -W / 2 - 0.02, W / 2 + 0.02);
   for (const s of [-1, 1]) {
-    box(Batcher.paint(lit, 0xfff2d2), 0.04, 0.14, 0.34, L / 2 + 0.01, 0.62, s * 0.58);
-    box(Batcher.paint(lit, 0xc8221e), 0.04, 0.12, 0.3, -L / 2 - 0.01, 0.64, s * 0.6);
+    box(trim, AXLES[0] + ARCH + 0.02, AXLES[1] - ARCH - 0.02, 0.54, 0.6, s > 0 ? W / 2 - 0.02 : -W / 2 - 0.025, s > 0 ? W / 2 + 0.025 : -W / 2 + 0.02);
+    for (const x of [-0.3, -1.16]) box(trim, x - 0.06, x + 0.06, 0.84, 0.865, s > 0 ? W / 2 - 0.02 : -W / 2 - 0.02, s > 0 ? W / 2 + 0.02 : -W / 2 + 0.02); // door handles
+    // the door mirror, on an arm off the windscreen's foot
+    box(paint, 0.72, 0.8, 0.99, 1.09, s * (W / 2 + 0.03) - 0.07, s * (W / 2 + 0.03) + 0.07);
+    box(trim, 0.74, 0.79, 1.0, 1.04, s > 0 ? W / 2 - 0.08 : -W / 2 - 0.0, s > 0 ? W / 2 : -W / 2 + 0.08);
   }
-  box(plate, 0.04, 0.12, 0.42, -L / 2 - BUMPER - 0.02, 0.4, 0); // (on the bumper)
+  // the front: grille between the headlights, indicators at the corners; the back: tail lights and the plate
+  box(trim, L / 2 - 0.02, L / 2 + 0.03, 0.5, 0.68, -0.36, 0.36);
+  const light = (c) => Batcher.paint(lit, c);
+  for (const s of [-1, 1]) {
+    const zz = (a, b) => (s > 0 ? [a, b] : [-b, -a]);
+    box(light(0xfff2d2), L / 2 - 0.02, L / 2 + 0.03, 0.5, 0.68, ...zz(0.4, 0.78));
+    box(light(0xffa030), L / 2 - 0.02, L / 2 + 0.03, 0.5, 0.58, ...zz(0.79, 0.88));
+    box(light(0xc8221e), -L / 2 - 0.03, -L / 2 + 0.02, 0.66, 0.82, ...zz(0.42, 0.86));
+  }
+  box(Batcher.paint(body, 0xf4ecd8), -L / 2 - 0.03, -L / 2 + 0.02, 0.5, 0.62, -0.22, 0.22);
+  // wheels: tyres with a hubcap
+  for (const x of AXLES) for (const s of [-1, 1]) {
+    add(tyre, new THREE.CylinderGeometry(TYRE, TYRE, 0.2, 24).rotateX(Math.PI / 2).translate(x, TYRE, s * (W / 2 - 0.12)));
+    add(chrome, new THREE.CylinderGeometry(0.2, 0.2, 0.05, 16).rotateX(Math.PI / 2).translate(x, TYRE, s * (W / 2 - 0.015)));
+    add(trim, new THREE.CylinderGeometry(0.06, 0.06, 0.04, 10).rotateX(Math.PI / 2).translate(x, TYRE, s * (W / 2 + 0.02)));
+  }
+
+  // ---- the cabin: a frame round the side windows on each side (the pillars), the roof, glass
+  const frameTop = ROOF_IN + 0.02; // (tucked under the roof's edge)
+  const frontWin = [[0.78, 0.99], [aX(1.355) - 0.06, 1.355], [-0.4, 1.355], [-0.4, 0.99]];
+  const backWin = [[-0.5, 0.99], [-0.5, 1.355], [-0.92, 1.355], [-1.45, 0.99]];
+  for (const s of [-1, 1]) {
+    slab(paint, [[COWL, BELT], [aX(frameTop), frameTop], [cX(frameTop), frameTop], [TAIL, BELT]], s > 0 ? IN - 0.04 : -IN, s > 0 ? IN : -IN + 0.04, [frontWin, backWin]);
+  }
+  box(paint, cX(ROOF_IN), aX(ROOF_IN), ROOF_IN, ROOF, -W / 2 + 0.03, W / 2 - 0.03);
+  const pane = (w, h, x, y, z, ry, rx = 0) => add(glass, new THREE.PlaneGeometry(w, h).applyMatrix4(m.makeRotationFromEuler(new THREE.Euler(rx, ry, 0, 'YXZ')).setPosition(x, y, z)));
+  const glassLen = (ROOF_IN - BELT) / Math.sin(Math.atan(RAKE));
+  const tilt = Math.PI / 2 - Math.atan(RAKE);
+  pane(2 * (IN - 0.04), glassLen, (COWL + aX(ROOF_IN)) / 2, (BELT + ROOF_IN) / 2, 0, Math.PI / 2, -tilt);
+  pane(2 * (IN - 0.04), glassLen, (TAIL + cX(ROOF_IN)) / 2, (BELT + ROOF_IN) / 2, 0, -Math.PI / 2, -tilt);
+  for (const s of [-1, 1]) {
+    for (const win of [frontWin, backWin]) {
+      const g = new THREE.ShapeGeometry(new THREE.Shape(win.map(([x, y]) => new THREE.Vector2(x, y))));
+      add(glass, g.translate(0, 0, s * SIDE_GLASS));
+    }
+  }
+
+  // ---- inside: carpet, door cards, the dash, the steering wheel, seats, the parcel shelf, the headliner
+  const SIN = IN - 0.05; // (the door cards' inner faces)
+  box(carpet, -1.5, COWL - 0.08, 0.29, FLOOR, -SIN, SIN);
+  for (const s of [-1, 1]) {
+    const zz = (a, b) => (s > 0 ? [a, b] : [-b, -a]);
+    box(door, -1.5, COWL - 0.08, FLOOR - 0.03, BELT - 0.01, ...zz(SIN, IN));
+    box(seat, -0.5, 0.3, 0.62, 0.68, ...zz(SIN - 0.07, SIN)); // armrest
+  }
+  box(trim, 0.42, COWL - 0.06, 0.5, DASH_TOP - 0.02, -SIN + 0.005, SIN - 0.005);
+  box(Batcher.paint(body, 0x34343e), 0.4, COWL - 0.06, DASH_TOP - 0.02, DASH_TOP, -SIN + 0.01, SIN - 0.01); // its top
+  box(trim, 0.44, 0.62, DASH_TOP, 1.0, -SEAT_Z - 0.19, -SEAT_Z + 0.19); // the instruments' hood
+  box(light(0x2f7f8c), 0.42, 0.44, DASH_TOP + 0.005, 0.99, -SEAT_Z - 0.16, -SEAT_Z + 0.16); // the dials, lit
+  box(trim, 0.3, 0.42, 0.45, 0.8, -0.12, 0.12); // the middle of the dash, down to the console
+  box(light(0x58e08a), 0.28, 0.3, 0.7, 0.75, -0.08, 0.08); // the radio's display
+  box(trim, -0.62, 0.3, FLOOR, 0.52, -0.1, 0.1); // console
+  box(trim, 0.04, 0.06, 0.52, 0.66, -0.01, 0.01); // the gear stick
+  box(trim, 0.025, 0.075, 0.66, 0.71, -0.025, 0.025);
+  // the steering wheel: a rim on three spokes, tipped back toward you, on a column into the dash
+  const tip = 0.44;
+  const hub = new THREE.Vector3(0.22, 0.82, -SEAT_Z);
+  const wheel = m.clone().makeRotationZ(-tip).multiply(new THREE.Matrix4().makeRotationY(-Math.PI / 2)).setPosition(hub);
+  add(trim, new THREE.TorusGeometry(0.19, 0.018, 8, 28).applyMatrix4(wheel));
+  add(trim, new THREE.CylinderGeometry(0.055, 0.055, 0.05, 12).rotateX(Math.PI / 2).applyMatrix4(wheel));
+  for (const [sx, sy, x, y] of [[0.17, 0.03, -0.095, 0], [0.17, 0.03, 0.095, 0], [0.03, 0.17, 0, -0.095]]) add(trim, new THREE.BoxGeometry(sx, sy, 0.015).translate(x, y, 0).applyMatrix4(wheel));
+  tbox(trim, 0.3, 0.05, 0.05, hub.x + 0.15 * Math.cos(tip), hub.y - 0.15 * Math.sin(tip), -SEAT_Z, -tip);
+  /** A seat back (s: FRONT_SEAT or BACK_SEAT) at z, `w` wide. */
+  const back = (s, z, w) => {
+    const [x, y] = onSeat(s, 0.5, -s.t / 2);
+    tbox(seat, s.t, s.h, w, x, y, z, s.lean);
+  };
+  for (const s of [-1, 1]) {
+    const z = s * SEAT_Z;
+    box(seat, FRONT_SEAT.x - 0.02, FRONT_SEAT.x + 0.5, FLOOR, FRONT_SEAT.y, z - FRONT_SEAT.w / 2, z + FRONT_SEAT.w / 2);
+    back(FRONT_SEAT, z, FRONT_SEAT.w);
+    const [hx, hy] = headrestAt(0.5, -0.01 - HEADREST.t / 2);
+    tbox(seat, HEADREST.t, HEADREST.h, HEADREST.w, hx, hy, z, FRONT_SEAT.lean);
+    for (const dz of [-0.07, 0.07]) {
+      const [px, py] = onSeat(FRONT_SEAT, 0, -0.06, FRONT_SEAT.h + HEADREST.gap / 2);
+      tbox(chrome, 0.012, HEADREST.gap + 0.04, 0.012, px, py, z + dz, FRONT_SEAT.lean);
+    }
+  }
+  box(seat, BACK_SEAT.x - 0.02, BACK_SEAT.x + 0.46, FLOOR, BACK_SEAT.y, -BACK_SEAT.w / 2, BACK_SEAT.w / 2);
+  back(BACK_SEAT, 0, BACK_SEAT.w);
+  box(carpet, TAIL, -1.5, 0.95, SHELF_Y, -SIN, SIN); // the parcel shelf
+  box(cloth, cX(ROOF_IN), aX(ROOF_IN), ROOF_IN - 0.015, ROOF_IN, -SIN, SIN); // headliner
+  for (const s of [-1, 1]) box(Batcher.paint(body, 0xa8a196), -0.18, 0.1, ROOF_IN - 0.035, ROOF_IN - 0.015, s * SEAT_Z - 0.17, s * SEAT_Z + 0.17); // sun visors
+  box(trim, 0.05, 0.065, 1.3, ROOF_IN - 0.015, -0.008, 0.008); // the mirror's stem
+  box(trim, 0.03, 0.07, 1.24, 1.3, -0.12, 0.12); // and the mirror
   B.build(car);
   for (const c of car.children) if (c.material === glass) c.renderOrder = 3;
   car.userData.lights = lit;
@@ -214,21 +337,26 @@ export function dressCar(car, decor, known) {
 // ------------------------------------------------------------------ getting in
 
 const MOVE_TIME = 1.1; // seconds, getting in or out, or between views
+const LOOK = { yaw: 2.4, pitch: 1.2, speed: 0.0035 }; // how far round you can turn your head (radians), and per pixel dragged
 const easeInOut = (k) => k * k * (3 - 2 * k);
 const _m = new THREE.Matrix4();
 const _box = new THREE.Box3();
 const _hit = new THREE.Vector3();
+const _e = new THREE.Euler(0, 0, 0, 'YXZ');
 const UP = new THREE.Vector3(0, 1, 0);
 
 /**
  * You, in a car: the camera eases from where you were standing to one of the car's VIEWS
- * (the driver's seat first), between them, and back out again.
+ * (the driver's seat first), between them, and back out again. Once you're there you can
+ * look around (`turn()`, from dragging), within a head's turn of the view.
  */
 export class CarSeat {
   constructor() {
     this.car = null;
     this.tween = null;
     this.view = null;
+    this.base = null; // the view's own direction ({ yaw, pitch })
+    this.look = { yaw: 0, pitch: 0 }; // and how far you've turned from it
   }
 
   /** Is the ray on `car` (within `far` metres)? Its distance, or null. */
@@ -256,18 +384,32 @@ export class CarSeat {
     this.tall = camera.aspect < 1;
     this.standing = { pos: camera.position.clone(), quat: camera.quaternion.clone() };
     this.view = view;
-    this.tween = { from: this.standing, to: this.pose(view, lookAt), t: 0 };
+    this._goTo(camera, this.pose(view, lookAt));
   }
 
   setView(view, camera) {
     if (!this.car || view === this.view || !VIEWS[view]) return;
     this.view = view;
-    this.tween = { from: { pos: camera.position.clone(), quat: camera.quaternion.clone() }, to: this.pose(view), t: 0 };
+    this._goTo(camera, this.pose(view));
+  }
+
+  _goTo(camera, to) {
+    this.base = null;
+    this.tween = { from: { pos: camera.position.clone(), quat: camera.quaternion.clone() }, to, t: 0 };
   }
 
   exit(camera, onDone) {
     if (!this.car) return;
+    this.base = null;
     this.tween = { from: { pos: camera.position.clone(), quat: camera.quaternion.clone() }, to: this.standing, t: 0, onDone, leaving: true };
+  }
+
+  /** Turn your head by a drag of dx, dy pixels. */
+  turn(dx, dy) {
+    if (!this.base) return;
+    const l = this.look;
+    l.yaw = clamp(l.yaw - dx * LOOK.speed, -LOOK.yaw, LOOK.yaw);
+    l.pitch = clamp(this.base.pitch + l.pitch - dy * LOOK.speed, -LOOK.pitch, LOOK.pitch) - this.base.pitch;
   }
 
   /** True while the car has the camera (in it, or getting in or out). */
@@ -281,7 +423,10 @@ export class CarSeat {
 
   update(dt, camera) {
     const tw = this.tween;
-    if (!tw) return;
+    if (!tw) {
+      if (this.base) camera.quaternion.setFromEuler(_e.set(this.base.pitch + this.look.pitch, this.base.yaw + this.look.yaw, 0, 'YXZ'));
+      return;
+    }
     tw.t += dt;
     const k = easeInOut(Math.min(1, tw.t / MOVE_TIME));
     camera.position.lerpVectors(tw.from.pos, tw.to.pos, k);
@@ -292,6 +437,10 @@ export class CarSeat {
       this.car = null;
       this.view = null;
       tw.onDone?.();
+    } else {
+      _e.setFromQuaternion(tw.to.quat, 'YXZ');
+      this.base = { yaw: _e.y, pitch: _e.x };
+      this.look = { yaw: 0, pitch: 0 };
     }
   }
 }

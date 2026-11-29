@@ -433,7 +433,7 @@ test('out of the front door to your car: get in, put a prize on the dash, get ou
   await page.keyboard.press('KeyE');
   await advance(page, 1.3);
   expect(await page.evaluate(() => window.__bb.mode)).toBe('car');
-  await expect(page.locator('#car .car-spot')).toHaveCount(4); // (the dashboard's four spots)
+  await expect(page.locator('#car .car-spot')).toHaveCount(5); // (the dashboard's five spots)
   await page.locator('#car select[data-spot="dash-2"]').selectOption('filler-figurine-burger');
   await expect.poll(() => page.evaluate(() => window.__bb.store.car.userData.spots['dash-2'].children.length)).toBe(1);
   expect(await page.evaluate(() => JSON.parse(localStorage.getItem('bb.car'))), 'kept in this browser').toEqual({ 'dash-2': 'filler-figurine-burger' });
@@ -479,6 +479,18 @@ test("the drive-in: by day it's showtime at dusk; at night, get in your car and 
   await advance(page, 1.3);
   const on = await page.evaluate(() => ({ mode: window.__bb.mode, venue: window.__bb.theater.venue.id, video: window.__bb.theater.video?.id, screen: window.__bb.theater.projection.mode }));
   expect(on).toEqual({ mode: 'car', venue: 'drivein', video: feature.id, screen: 'intro' });
+  // drag to look around in it, and back again
+  const q0 = await page.evaluate(() => window.__bb.camera.quaternion.toArray());
+  const angleFrom = () => page.evaluate((q) => window.__bb.camera.quaternion.angleTo(new window.__bb.camera.quaternion.constructor(...q)), q0);
+  await page.mouse.move(300, 200);
+  await page.mouse.down();
+  await page.mouse.move(150, 230, { steps: 4 });
+  await advance(page, 0.05);
+  expect(await angleFrom(), 'turned to look out of the side').toBeGreaterThan(0.4);
+  await page.mouse.move(300, 200, { steps: 4 });
+  await page.mouse.up();
+  await advance(page, 0.05);
+  expect(await angleFrom(), 'and back').toBeLessThan(1e-3);
   await advance(page, 11); // (the leader, then the wait for a player that's blocked here)
   expect(await page.evaluate(() => window.__bb.theater.projection.mode)).toBe('video');
   await expect(page.locator('#theater iframe')).toHaveAttribute('src', /youtube-nocookie\.com\/embed/);

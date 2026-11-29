@@ -26,7 +26,7 @@ import { adminEnabled, setAdminEnabled, tryBoard, AdminPanel } from './admin.js'
 import { PRICES, FILLER_PRIZES, customPrizes, prizePools, pickPrize, Collection } from './rewards.js';
 import { prizePicture } from './prize-models.js';
 import { applyCustomArt } from './prizes.js';
-import { CarSeat, CarDecor, SPOTS, VIEW_OF, dressCar, showPrizes } from './car.js';
+import { CarSeat, CarDecor, SPOTS, dressCar, showPrizes } from './car.js';
 
 const ui = new UI();
 const isTouch = matchMedia('(pointer: coarse)').matches || 'ontouchstart' in window;
@@ -303,10 +303,16 @@ async function main() {
     arcade.exit(camera, () => setMode(isTouch || controls.dragLook || regrab ? 'walk' : 'paused'));
   }
 
-  // ---- your car: get in (the driver's seat), look at the dash, the seats or the windows,
-  // and choose what's on show in each spot
-  const CAR_VIEWS = [{ id: 'dash', label: 'Dashboard' }, { id: 'seats', label: 'Seats' }, { id: 'windows', label: 'Windows' }];
-  const carSpots = SPOTS.map((s) => ({ ...s, view: VIEW_OF[s.type] }));
+  // ---- your car: get in (the driver's seat), look at the dash, the seats, the back shelf or
+  // the windows, and choose what's on show in each spot
+  const CAR_VIEWS = [
+    { id: 'dash', label: 'Dashboard' },
+    { id: 'seats', label: 'Front seats' },
+    { id: 'back', label: 'Back seat' },
+    { id: 'shelf', label: 'Back shelf' },
+    { id: 'windows', label: 'Windows' },
+  ];
+  const carSpots = SPOTS;
   const atDriveIn = () => carSeat.car === store.driveIn.car;
   const showCarPanel = () =>
     atDriveIn()
@@ -318,7 +324,7 @@ async function main() {
     setMode('car');
     controls.unlock();
     const screen = store.driveIn.screen.s;
-    carSeat.enter(car, camera, car === store.car ? 'dash' : 'drive', car === store.car ? null : new THREE.Vector3(screen.x, screen.y - 0.6, screen.z));
+    carSeat.enter(car, camera, car === store.car ? 'dash' : 'drive', car === store.car ? null : new THREE.Vector3(screen.x, screen.y, screen.z)); // (the middle of the screen)
     sound('door');
     ui.car.classList.remove('leaving');
     showCarPanel();
@@ -712,6 +718,24 @@ async function main() {
     pressingVcr = false;
   });
   window.addEventListener('blur', () => arcade.active?.primary(false));
+  // in your car the mouse is free (for the panel): drag (or a finger) to look around
+  let carDrag = null;
+  canvas.addEventListener('pointerdown', (e) => {
+    if (mode !== 'car' || !carSeat.seated || (e.pointerType === 'mouse' && e.button !== 0)) return;
+    carDrag = { id: e.pointerId, x: e.clientX, y: e.clientY };
+    canvas.setPointerCapture?.(e.pointerId);
+  });
+  canvas.addEventListener('pointermove', (e) => {
+    if (!carDrag || e.pointerId !== carDrag.id) return;
+    if (mode === 'car') carSeat.turn(e.clientX - carDrag.x, e.clientY - carDrag.y);
+    carDrag.x = e.clientX;
+    carDrag.y = e.clientY;
+  });
+  const endCarDrag = (e) => {
+    if (carDrag?.id === e.pointerId) carDrag = null;
+  };
+  canvas.addEventListener('pointerup', endCarDrag);
+  canvas.addEventListener('pointercancel', endCarDrag);
   canvas.addEventListener('click', () => {
     if (mode === 'walk' && controls.dragLook && controls.dragDist < 6) activateHovered();
     else if (mode === 'paused') ui.handlers.resume?.();
@@ -772,7 +796,7 @@ async function main() {
       return;
     }
     if (mode === 'car') {
-      const k = { Digit1: 'dash', Digit2: 'seats', Digit3: 'windows' }[e.code];
+      const k = CAR_VIEWS[{ Digit1: 0, Digit2: 1, Digit3: 2, Digit4: 3, Digit5: 4 }[e.code]]?.id;
       if (k) carView(k);
       return;
     }

@@ -258,7 +258,7 @@ export class UI {
     this.car.classList.remove('drivein');
     $('.pp-kind', this.car).textContent = 'Parking lot';
     $('.pp-title', this.car).textContent = 'Your car';
-    $('.pp-sub', this.car).textContent = 'Put your prizes on show: figurines on the dash, pins on the seats, stickers in the windows.';
+    $('.pp-sub', this.car).textContent = 'Put your prizes on show: figurines on the dash and the back shelf, pins on the seats, stickers in the windows and on the bumper. Drag to look around.';
     $('.car-views', this.car).innerHTML = views
       .map((v) => `<button class="btn ${v.id === view ? '' : 'ghost'}" type="button" role="tab" aria-selected="${v.id === view}" data-view="${v.id}">${escapeHtml(v.label)}</button>`)
       .join('');
@@ -292,7 +292,7 @@ export class UI {
     this.car.classList.add('drivein');
     $('.pp-kind', this.car).textContent = 'The drive-in';
     $('.pp-title', this.car).textContent = feature?.title || 'Nothing tonight';
-    $('.pp-sub', this.car).textContent = live ? 'Tonight’s feature. Sit back: the remote works here too.' : 'Showtime at dusk. Come back tonight!';
+    $('.pp-sub', this.car).textContent = live ? 'Tonight’s feature. Sit back: drag to look around, and the remote works here too.' : 'Showtime at dusk. Come back tonight!';
     $('.car-views', this.car).innerHTML = '';
     $('.car-spots', this.car).innerHTML = '';
   }
