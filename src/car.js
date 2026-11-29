@@ -258,7 +258,7 @@ export function buildCar(color = 0x1f6f78) {
   box(trim, 0.44, 0.62, DASH_TOP, 1.0, -SEAT_Z - 0.19, -SEAT_Z + 0.19); // the instruments' hood
   box(light(0x2f7f8c), 0.42, 0.44, DASH_TOP + 0.005, 0.99, -SEAT_Z - 0.16, -SEAT_Z + 0.16); // the dials, lit
   box(trim, 0.3, 0.42, 0.45, 0.8, -0.12, 0.12); // the middle of the dash, down to the console
-  box(light(0x58e08a), 0.29, 0.3, 0.7, 0.75, -0.08, 0.08); // the radio's display (its LCD's in front, nearby: see below)
+  box(light(0x2f8f52), 0.29, 0.3, 0.7, 0.75, -0.08, 0.08); // the radio's display, round the back (its LCD's in front, nearby: see below)
   // and its two buttons (RADIO_BUTTONS): mute (two bars) and next track (a triangle and a bar)
   const glyph = light(0xffc46a);
   for (const b of RADIO_BUTTONS) box(dark, ...b.box);
