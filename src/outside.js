@@ -49,9 +49,11 @@ const ACROSS = STREET_END + LOT.streetWalk;
 const DRIVEWAY = { x0: 6, x1: 13 }; // the way out of the lot, through the island (and, across the street, into the drive-in and the gas station)
 // The strip mall: two wings either side of the store, their shop fronts in line with
 // its front, out to x = ±MALL.x (where the sidewalk's ring turns off along the lot)
-const MALL = { x: 35.5, depth: 14, h: 4.4, unit: 6.8 };
-// The sidewalk's ring round the lot: its sides' middles at x = ±RING.x, round corners
-const RING = { x: 37.5, r: 6, w: 2.4 };
+const MALL = { x: 31.5, depth: 14, h: 4.4, unit: 6.8 };
+// The sidewalk's ring round the ends of the lot: its lot-side edge runs at x = ±RING.x,
+// and turns its corners on a radius of RING.r, so that it meets the shops' walk and the
+// street's exactly (the corners start at x = ±MALL.x, where the shops end)
+const RING = { x: 36.3, r: 4.8 };
 // The crosswalk over the street, beside the driveway: cars stop for you on it
 const CROSSWALK = { x0: 1.5, x1: 4.5 };
 const STOP_BACK = 1.6; // how far before it the stop lines are
@@ -242,31 +244,71 @@ export function buildOutside(root, plan, store = {}, feature = null, { catalog =
     walk(DRIVEWAY.x1, 90, d0, d1);
   }
   B.add(paint, shaded(0xb9b39a, 2 * MALL.x, 0.02, 0.18, 0, 0.002, Z(LOT.walk - 0.09))); // the curb's painted edge
-  // the sidewalk round the ends of the lot, from the shops' walk to the street's: a ring
-  // round the parking (its middles are those two walks), in short straight pieces, level
-  // with both (where they overlap, it's the same paint at the same height)
-  const ringPath = (side) => {
-    const { x: rx, r: R, w } = RING;
-    const dA = LOT.walk / 2; // the shops' walk's middle
-    const dB = (WALK2 + STREET) / 2; // the street's
-    const pts = [];
-    const arc = (cx, cd, a0, a1) => {
-      for (let k = 0; k <= 8; k++) {
-        const a = a0 + ((a1 - a0) * k) / 8;
-        pts.push([side * (cx + R * Math.cos(a)), cd + R * Math.sin(a)]);
-      }
-    };
-    arc(rx - R, dA + R, -Math.PI / 2, 0); // (round the corner by the shops)
-    arc(rx - R, dB - R, 0, Math.PI / 2); // (and the one by the street)
-    for (let k = 1; k < pts.length; k++) {
-      const [xa, da] = pts[k - 1];
-      const [xb, db] = pts[k];
-      const len = Math.hypot(xb - xa, db - da) + 0.3; // (a little overlap: no cracks at the joins)
-      B.add(paint, shaded(CONCRETE, w, WALK_Y - g, len, (xa + xb) / 2, (g + WALK_Y) / 2, Z((da + db) / 2), Math.atan2(xb - xa, db - da)));
+  // the sidewalk round the ends of the lot, from the shops' walk to the street's: one
+  // smooth band each side, as wide as each walk where it meets it, level with them
+  // ringEdges(): its two edges as [x, d] points, the lot side's (inner) and the woods'
+  // (outer), each corner turned about the same centre, so the band's even all round
+  const ringEdges = () => {
+    const { x: xi, r: R } = RING;
+    const cx = xi - R;
+    const front = { d: LOT.walk + R, wide: LOT.walk }; // (the corner by the shops)
+    const street = { d: WALK2 - R, wide: STREET - WALK2 }; // (and the one by the street)
+    const inner = [];
+    const outer = [];
+    const N = 16;
+    for (let k = 0; k <= N; k++) {
+      const a = -Math.PI / 2 + ((Math.PI / 2) * k) / N;
+      inner.push([cx + R * Math.cos(a), front.d + R * Math.sin(a)]);
+      outer.push([cx + (R + front.wide) * Math.cos(a), front.d + (R + front.wide) * Math.sin(a)]);
     }
+    for (let k = 0; k <= N; k++) {
+      const a = ((Math.PI / 2) * k) / N;
+      inner.push([cx + R * Math.cos(a), street.d + R * Math.sin(a)]);
+      outer.push([cx + (R + street.wide) * Math.cos(a), street.d + (R + street.wide) * Math.sin(a)]);
+    }
+    return { inner, outer };
   };
-  ringPath(-1);
-  ringPath(1);
+  const ring = ringEdges();
+  /** A raised band between two edges ([x, d] points, mirrored by `side`): its top, and its sides down to the ground. */
+  const band = (inner, outer, side, top) => {
+    const pos = [];
+    const nrm = [];
+    const idx = [];
+    const quad = (a, b, c, d, n) => {
+      const i = pos.length / 3;
+      for (const v of [a, b, c, d]) pos.push(...v);
+      for (let k = 0; k < 4; k++) nrm.push(...n);
+      // (wound to face n)
+      const e1 = [b[0] - a[0], b[1] - a[1], b[2] - a[2]];
+      const e2 = [c[0] - a[0], c[1] - a[1], c[2] - a[2]];
+      const cr = [e1[1] * e2[2] - e1[2] * e2[1], e1[2] * e2[0] - e1[0] * e2[2], e1[0] * e2[1] - e1[1] * e2[0]];
+      if (cr[0] * n[0] + cr[1] * n[1] + cr[2] * n[2] >= 0) idx.push(i, i + 1, i + 2, i, i + 2, i + 3);
+      else idx.push(i, i + 2, i + 1, i, i + 3, i + 2);
+    };
+    const P = ([x, d], y) => [side * x, y, Z(d)];
+    for (let k = 1; k < inner.length; k++) {
+      const [i0, i1, o0, o1] = [inner[k - 1], inner[k], outer[k - 1], outer[k]];
+      quad(P(i0, top), P(o0, top), P(o1, top), P(i1, top), [0, 1, 0]);
+      for (const [e0, e1, sgn] of [[o0, o1, 1], [i0, i1, -1]]) {
+        // (its edge's face, turned out from the band)
+        const dx = side * (e1[0] - e0[0]);
+        const dz = e1[1] - e0[1];
+        const l = Math.hypot(dx, dz) || 1;
+        let n = [dz / l, 0, -dx / l];
+        const [from, to] = sgn > 0 ? [inner[k], outer[k]] : [outer[k], inner[k]]; // (pointing out of the band, this side)
+        const across = [side * (to[0] - from[0]), to[1] - from[1]];
+        if (n[0] * across[0] + n[2] * across[1] < 0) n = [-n[0], 0, -n[2]];
+        quad(P(e0, top), P(e1, top), P(e1, g), P(e0, g), n);
+      }
+    }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    geo.setAttribute('normal', new THREE.Float32BufferAttribute(nrm, 3));
+    geo.setAttribute('uv', new THREE.Float32BufferAttribute(new Float32Array((pos.length / 3) * 2), 2));
+    geo.setIndex(idx);
+    return geo;
+  };
+  for (const side of [-1, 1]) B.add(paint, bake(band(ring.inner, ring.outer, side, WALK_Y), CONCRETE));
   const colliders = [];
   const block = (x0, x1, za, zb) => colliders.push({ minX: x0, maxX: x1, minZ: Math.min(za, zb), maxZ: Math.max(za, zb) });
   const post = (x, z, r = 0.15) => block(x - r, x + r, z - r, z + r);
@@ -274,20 +316,23 @@ export function buildOutside(root, plan, store = {}, feature = null, { catalog =
   // ---- the woods beyond the ring, either side of the lot (and beside the shops): grass
   // and trees, and you can't go in. ringEdge(d) is the ring's outside edge at d (|x|).
   const ringEdge = (d) => {
-    const { x: rx, r: R, w } = RING;
-    const Ro = R + w / 2;
-    const dA = LOT.walk / 2 + R;
-    const dB = (WALK2 + STREET) / 2 - R;
-    if (d < dA) return Math.max(MALL.x, rx - R + Math.sqrt(Math.max(0, Ro * Ro - (dA - d) ** 2)));
-    if (d > dB) return rx - R + Math.sqrt(Math.max(0, Ro * Ro - (d - dB) ** 2));
-    return rx + w / 2;
+    if (d <= 0) return MALL.x;
+    // (along the outer edge's points, which climb in d)
+    const o = ring.outer;
+    for (let k = 1; k < o.length; k++) {
+      if (o[k][1] >= d) {
+        const t = (d - o[k - 1][1]) / (o[k][1] - o[k - 1][1] || 1);
+        return o[k - 1][0] + (o[k][0] - o[k - 1][0]) * t;
+      }
+    }
+    return o[o.length - 1][0];
   };
   const GRASS = 0x2f4a2a;
   const WOODS = { d0: -MALL.depth, d1: WALK2, far: 88 };
   for (const side of [-1, 1]) {
     const shape = new THREE.Shape();
-    const pts = [[MALL.x, WOODS.d0]];
-    for (let d = 0; d <= WOODS.d1 + 1e-6; d += 0.5) pts.push([ringEdge(d), d]);
+    // (round the ring's outside edge, up to where it meets the street's walk)
+    const pts = [[MALL.x, WOODS.d0], ...ring.outer.filter(([, d]) => d < WOODS.d1), [ringEdge(WOODS.d1), WOODS.d1]];
     pts.push([WOODS.far, WOODS.d1], [WOODS.far, WOODS.d0]);
     // (the shape's y is -z, so it lies flat facing up once turned)
     pts.forEach(([x, d], i) => (i ? shape.lineTo(side * x, -Z(d)) : shape.moveTo(side * x, -Z(d))));
@@ -308,7 +353,9 @@ export function buildOutside(root, plan, store = {}, feature = null, { catalog =
       for (let x = 0; x < 50; x += 4.6) {
         const tx = ringEdge(Math.max(0, d)) + 2 + x + (rw() - 0.5) * 3;
         const td = d + (rw() - 0.5) * 3;
-        if (rw() < 0.28 || td > WOODS.d1 - 1.2 || tx < ringEdge(Math.max(0, Math.min(WOODS.d1, td))) + 1.6) continue;
+        // (its crown clear of the sidewalk: the ring's furthest out within its reach)
+        const clear = Math.max(...[-2.5, 0, 2.5].map((k) => ringEdge(Math.min(WOODS.d1, td + k)))) + 2.4;
+        if (rw() < 0.28 || td > WOODS.d1 - 1.2 || tx < clear) continue;
         tree(side * tx, Z(td), rw);
       }
     }
@@ -322,7 +369,8 @@ export function buildOutside(root, plan, store = {}, feature = null, { catalog =
   const parked = [];
   const r = rng(hash('parking-lot'));
   const stallXs = [];
-  for (let x = -LOT.span; x <= LOT.span + 1e-6; x += LOT.stallW) stallXs.push(x);
+  // (the first row stops where the sidewalk ring turns off the shops' walk)
+  for (let x = -LOT.span; x <= LOT.span + 1e-6; x += LOT.stallW) if (Math.abs(x) <= MALL.x) stallXs.push(x);
   // your car: the first row, the first stall to the right of the door that's out of the
   // way of the view out (nose to the wheel stop, like the others)
   const centres = stallXs.slice(0, -1).map((x) => x + LOT.stallW / 2);
@@ -350,7 +398,7 @@ export function buildOutside(root, plan, store = {}, feature = null, { catalog =
   }
   // ---- the island: a curb with grass and shrubs, and the lot's lights on it
   // (between the ring's two sides: beyond them it's the woods)
-  const islandEnd = RING.x - RING.r + 0.2;
+  const islandEnd = MALL.x + 0.2; // (where the ring's corner starts)
   for (const [x0, x1] of [[-islandEnd, DRIVEWAY.x0], [DRIVEWAY.x1, islandEnd]]) {
     B.add(paint, shaded(0xa09d95, x1 - x0, -g + 0.02, LOT.island, (x0 + x1) / 2, (g + 0.02) / 2, Z(ISLAND + LOT.island / 2)));
     B.add(marks, flat(GRASS, x1 - x0 - 0.3, LOT.island - 0.3, (x0 + x1) / 2, 0.025, Z(ISLAND + LOT.island / 2)));
