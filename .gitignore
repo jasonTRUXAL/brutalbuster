@@ -10,3 +10,6 @@ public/_*.json
 .claude/settings.local.json
 test-results/
 playwright-report/
+
+# written by the deploy for the hourly check (scripts/check-new.mjs)
+public/feed-seen.json

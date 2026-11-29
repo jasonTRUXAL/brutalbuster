@@ -20,7 +20,8 @@ import { readFileSync, writeFileSync, existsSync } from 'node:fs';
 import { resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { validateCatalog } from '../src/catalog-schema.js';
-import { isoDuration, parseChannel, extractChannelId, parseRssFeed } from './lib/youtube-parse.mjs';
+import { isoDuration, parseChannel } from './lib/youtube-parse.mjs';
+import { scrapeChannelId, channelFeed } from './lib/youtube-feed.mjs';
 import { buildCatalog, catalogTargets } from './lib/build-catalog.mjs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
@@ -59,13 +60,6 @@ async function getJson(url) {
     throw new Error(`YouTube API error (${reason}): ${body?.error?.message || res.statusText}`);
   }
   return body;
-}
-
-async function scrapeChannelId(url) {
-  const res = await fetch(url, { headers: { 'Accept-Language': 'en-US,en;q=0.9', Cookie: 'CONSENT=YES+1' } });
-  const id = extractChannelId(await res.text());
-  if (!id) throw new Error(`Couldn't find a channel ID at ${url}`);
-  return id;
 }
 
 // ------------------------------------------------------------------ API path
@@ -141,10 +135,7 @@ async function fromApi(key, channel, { playlists: readPlaylists = true } = {}) {
 // ------------------------------------------------------------------ RSS path
 
 async function fromRss(channel) {
-  const id = channel.id || (await scrapeChannelId(channel.url || `https://www.youtube.com/${channel.handle || `user/${channel.username}`}`));
-  const res = await fetch(`https://www.youtube.com/feeds/videos.xml?channel_id=${id}`);
-  if (!res.ok) throw new Error(`RSS feed request failed (${res.status})`);
-  const { title, videos } = parseRssFeed(await res.text());
+  const { id, title, videos } = await channelFeed(channel);
   return { channel: { title, url: `https://www.youtube.com/channel/${id}` }, videos, memberships: new Map() };
 }
 

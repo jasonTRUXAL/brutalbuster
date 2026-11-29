@@ -1,5 +1,7 @@
 # Restocks the shelves from YouTube and publishes the store to GitHub Pages —
-# on every push, once a day, or on demand from the Actions tab.
+# on every push, once a day, or on demand from the Actions tab. Every hour it also
+# checks the channels' public feeds (no API quota) and restocks only if there's a new
+# upload, so a new video is on the shelves within the hour.
 name: Restock & deploy
 
 on:
@@ -7,7 +9,8 @@ on:
     branches: [main]
     paths-ignore: ['docs/**', '**/*.md']
   schedule:
-    - cron: '17 9 * * *'
+    - cron: '17 9 * * *' # the daily restock: everything
+    - cron: '47 * * * *' # hourly: only if there's something new (the check job)
   workflow_dispatch:
 
 permissions:
@@ -18,10 +21,28 @@ permissions:
 
 concurrency:
   group: pages
-  cancel-in-progress: true
+  # (an hourly check waits for a deploy that's under way rather than cancelling it)
+  cancel-in-progress: ${{ github.event_name != 'schedule' }}
 
 jobs:
+  # The hourly run: has a channel uploaded something the live store doesn't have?
+  check:
+    if: github.event_name == 'schedule' && github.event.schedule == '47 * * * *'
+    runs-on: ubuntu-latest
+    outputs:
+      new: ${{ steps.feeds.outputs.new }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - id: feeds
+        run: node scripts/check-new.mjs --site "https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}/"
+
   build:
+    needs: check
+    # (every push, the daily restock and a run by hand; the hourly one only if there's something new)
+    if: ${{ !cancelled() && (needs.check.result == 'skipped' || needs.check.outputs.new == 'true') }}
     runs-on: ubuntu-latest
     env:
       YOUTUBE_API_KEY: ${{ secrets.YOUTUBE_API_KEY }}
@@ -34,6 +55,11 @@ jobs:
       - run: npm ci
         env:
           PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: '1'
+      # what the channels' feeds list now (before the restock, so nothing uploaded during it
+      # is missed), published with the site for the hourly check
+      - name: Note the channels' newest uploads
+        continue-on-error: true
+        run: node scripts/check-new.mjs --write public/feed-seen.json
       - name: Restock from YouTube
         if: ${{ env.YOUTUBE_API_KEY != '' }}
         # if YouTube is unreachable or over quota (or the result fails validation, in
@@ -49,6 +75,8 @@ jobs:
 
   deploy:
     needs: build
+    # (said outright: a skipped check job would otherwise skip this too, two jobs down)
+    if: ${{ !cancelled() && needs.build.result == 'success' }}
     runs-on: ubuntu-latest
     environment:
       name: github-pages
