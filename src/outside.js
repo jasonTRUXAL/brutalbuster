@@ -495,7 +495,7 @@ export function buildOutside(root, plan, store = {}, feature = null, { catalog =
   // ---- the sky, far behind everything (the skyline's painted along its bottom): four
   // walls of it round the whole place, one mesh, so there's sky whichever way you look
   const skyMat = new THREE.MeshBasicMaterial({ map: nightSkyTexture(), fog: false });
-  const SKY = { x: 130, front: Z(groundD + 2), back: z0 - 70, h: 170 };
+  const SKY = { x: 130, front: Z(groundD + 2), back: z0 - 70, h: 80 };
   const skyLen = SKY.front - SKY.back;
   const skyMid = (SKY.front + SKY.back) / 2;
   const walls = [
@@ -504,6 +504,11 @@ export function buildOutside(root, plan, store = {}, feature = null, { catalog =
     [skyLen, Math.PI / 2, -SKY.x, skyMid], // the sides
     [skyLen, -Math.PI / 2, SKY.x, skyMid],
   ].map(([w, rot, x, z]) => tiledPlane(w, SKY.h, 8).rotateY(rot).translate(x, SKY.h / 2 - 2, z));
+  // and a lid over them, all in the colour at the top of the sky (its texture's top row)
+  const lid = new THREE.PlaneGeometry(2 * SKY.x, skyLen, 8, 8).rotateX(Math.PI / 2).translate(0, SKY.h - 2.5, skyMid);
+  const uv = lid.attributes.uv;
+  for (let i = 0; i < uv.count; i++) uv.setXY(i, 0.5, 0.995);
+  walls.push(lid);
   const sky = new THREE.Mesh(mergeGeometries(walls), skyMat);
   sky.frustumCulled = false; // (it's all round you)
   group.add(sky);
