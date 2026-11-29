@@ -743,9 +743,9 @@ function buildFacade(B, paint, plan, root, { store = {}, catalog = null, trackAr
     const geo = shaded(color, xb - xa, yb - ya, zb - za, (xa + xb) / 2, (ya + yb) / 2, (za + zb) / 2);
     if (open) {
       // (a BoxGeometry's faces are +x, -x, +y, -y, +z, -z: six indices each)
-      const k = ['+x', '-x', '+y', '-y', '+z', '-z'].indexOf(open);
-      const idx = Array.from(geo.index.array);
-      idx.splice(k * 6, 6);
+      const faces = ['+x', '-x', '+y', '-y', '+z', '-z'];
+      const drop = new Set([open].flat().map((f) => faces.indexOf(f)));
+      const idx = Array.from(geo.index.array).filter((_, i) => !drop.has(Math.floor(i / 6)));
       geo.setIndex(idx);
       geo.clearGroups();
     }
@@ -760,7 +760,10 @@ function buildFacade(B, paint, plan, root, { store = {}, catalog = null, trackAr
   box(0x2a2a30, x0 - T - 0.05, x1 + T + 0.05, PARAPET, PARAPET + 0.12, z - 0.1, z + T + 0.07); // its coping
   // the side walls (standing a little proud at the front, like corner piers) and the back
   box(WALL, x0 - T - E, x0 - E, g, PARAPET, z0 - T - E, z + T + E, '+x');
-  box(WALL, x1 + E, x1 + T + E, g, PARAPET, z0 - T - E, z + T + E, '-x');
+  // (the right one in two: its front stands proud of the shop windows, so its inside face
+  // shows from the walk there, beside the glass; the left one's is behind the lounge wing)
+  box(WALL, x1 + E, x1 + T + E, g, PARAPET, z0 - T - E, z, ['-x', '+z']);
+  box(WALL, x1 + E, x1 + T + E, g, PARAPET, z, z + T + E, '-z');
   box(WALL, x0 - T, x1 + T, g, PARAPET, z0 - T, z0 - E, '+z');
   // the stripes, at the height they run inside (on the front only)
   const STRIPES = [[hex(BRAND.magenta), 2.55, 2.62], [hex(BRAND.yellow), 2.47, 2.51], [hex(BRAND.cyan), 2.42, 2.44]];
