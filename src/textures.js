@@ -60,7 +60,7 @@ export class CanvasTarget {
     });
     this.texture = this.target.texture;
     targets.add(this);
-    this.update();
+    // (nothing's copied until update(): the copy waits for the canvas's painting to be done)
   }
 
   /** Copy the canvas to the graphics card, now. */

@@ -216,8 +216,7 @@ async function main() {
   const compiled = Promise.all([renderer.compileAsync(scene, camera), ps1.enabled && ps1.compileAsync(scene, camera)]);
   renderer.getContext().flush(); // (sends them to the driver now, not at the end of this task)
   await Promise.race([compiled, Promise.all(catalog.videos.map(loadThumb))]);
-  catalog.videos.forEach(paintCover);
-  atlas.flush();
+  catalog.videos.forEach(paintCover); // (sent to the graphics card in the first frame: flushTimer)
   mark(`box covers painted (${catalog.videos.length}; the other rooms' ${areaVideos.length} later)`);
   await compiled;
   mark('shaders compiled');
@@ -1175,7 +1174,7 @@ async function main() {
   // ------------------------------------------------------------ loop
   const timer = new THREE.Timer();
   timer.connect(document); // ignores time spent in a background tab
-  let flushTimer = 0;
+  let flushTimer = 1; // (the first frame sends the covers painted while loading)
   let dayCheck = 0;
   const spawn = plan.spawn;
   // The edge of the world: out on the lot, the view darkens as you come up to the edge of
