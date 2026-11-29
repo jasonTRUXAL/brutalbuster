@@ -477,6 +477,12 @@ body.drag-look #crosshair { display: none; }
 .car-views .btn { flex: 1; padding: 8px 6px; font-size: 0.9rem; }
 .car-spots { display: grid; gap: 8px; text-align: left; max-height: 40vh; overflow-y: auto; }
 .car-spot { display: grid; grid-template-columns: 9.5em 1fr; gap: 8px; align-items: center; font-size: 0.92rem; color: var(--muted); }
+.car-radio { display: flex; align-items: center; gap: 8px; margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--line); text-align: left; }
+.car-radio[hidden] { display: none; }
+.car-radio .cr-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 0.92rem; color: var(--text); }
+.car-radio .cr-label { color: var(--muted); }
+.car-radio.off .cr-title { color: var(--muted); }
+.car-radio .btn { padding: 6px 12px; font-size: 0.9rem; }
 .car-spot select { width: 100%; padding: 6px 8px; border-radius: 8px; border: 1px solid var(--line); background: rgba(10, 15, 38, 0.85); color: var(--text); font: inherit; }
 /* wide screens: beside the machine instead of over it */
 @media (min-width: 900px) and (min-aspect-ratio: 1/1) {

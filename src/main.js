@@ -21,12 +21,13 @@ import { Membership, REWARDS } from './membership.js';
 import { phaseFor, seasonFor, PHASES, SEASON_IDS, featureFor, showtime } from './calendar.js';
 import { StoreAudio } from './audio.js';
 import { DebugOverlay } from './debug.js';
-import { loadCustom } from './custom.js';
+import { loadCustom, customUrl } from './custom.js';
 import { adminEnabled, setAdminEnabled, tryBoard, AdminPanel } from './admin.js';
 import { PRICES, FILLER_PRIZES, customPrizes, prizePools, pickPrize, Collection } from './rewards.js';
 import { prizePicture } from './prize-models.js';
 import { applyCustomArt } from './prizes.js';
-import { CarSeat, CarDecor, SPOTS, dressCar, showPrizes } from './car.js';
+import { CarSeat, CarDecor, SPOTS, dressCar, showPrizes, radioButtonAt } from './car.js';
+import { CarRadio, radioTracks } from './radio.js';
 
 const ui = new UI();
 const isTouch = matchMedia('(pointer: coarse)').matches || 'ontouchstart' in window;
@@ -216,6 +217,10 @@ async function main() {
   ui.setSound(audio.enabled);
   const sound = (name) => audio.play(name);
   window.addEventListener('bb:sound', (e) => audio.play(e.detail?.name, e.detail));
+  // the car radio (radio.js): your MP3s, from custom.json's `radio` list
+  const radio = new CarRadio(radioTracks(custom.radio, customUrl), audio);
+  radio.onChange = (s) => ui.setRadio(s);
+  radio._changed();
   window.addEventListener('bb:prize', () => sound('prize'));
   member.onEarn = (event) => {
     ui.toast(event);
@@ -240,6 +245,7 @@ async function main() {
     controls.enabled = m === 'walk';
     inspector.showCarry = m !== 'play' && m !== 'car'; // (it would sit in front of the machine, or the dash)
     if (m !== 'walk') setTarget(null);
+    if (m !== 'car') canvas.style.cursor = ''; // (the radio's buttons)
     // a new mode's hints wait for you to be still in it (but come straight up on the way in)
     if (was !== 'splash') lastActive = time;
     syncAddress();
@@ -328,6 +334,7 @@ async function main() {
     sound('door');
     ui.car.classList.remove('leaving');
     showCarPanel();
+    radio.enter(car, car === store.car); // (on in your own car; at the drive-in, off: the film's on)
     // the film, if it's showtime (and it isn't on already)
     if (car === store.driveIn.car && feature && showtime(store.phase) && !(theater.venue.id === 'drivein' && theater.video)) {
       if (inVcr) tapes.show(inVcr.slot); // (the lounge's tape goes back on its shelf: one player)
@@ -351,6 +358,8 @@ async function main() {
   }
   ui.on('carView', carView);
   ui.on('leaveCar', () => leaveCar(true));
+  ui.on('radioToggle', () => radio.toggle());
+  ui.on('radioNext', () => radio.next());
   ui.on('carSpot', (spot, prize) => {
     decor.set(spot, prize);
     dressCar(store.car, decor, known);
@@ -722,19 +731,36 @@ async function main() {
   let carDrag = null;
   canvas.addEventListener('pointerdown', (e) => {
     if (mode !== 'car' || !carSeat.seated || (e.pointerType === 'mouse' && e.button !== 0)) return;
-    carDrag = { id: e.pointerId, x: e.clientX, y: e.clientY };
+    carDrag = { id: e.pointerId, x: e.clientX, y: e.clientY, moved: 0 };
     canvas.setPointerCapture?.(e.pointerId);
   });
+  /** The car radio's button under the pointer (in your car), or null. */
+  const radioButtonUnder = (e) => {
+    if (mode !== 'car' || !carSeat.seated) return null;
+    const r = canvas.getBoundingClientRect();
+    raycaster.setFromCamera(new THREE.Vector2(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1), camera);
+    return radioButtonAt(carSeat.car, raycaster.ray);
+  };
   canvas.addEventListener('pointermove', (e) => {
+    if (mode === 'car' && e.pointerType === 'mouse' && !carDrag) canvas.style.cursor = radioButtonUnder(e) ? 'pointer' : '';
     if (!carDrag || e.pointerId !== carDrag.id) return;
+    carDrag.moved += Math.abs(e.clientX - carDrag.x) + Math.abs(e.clientY - carDrag.y);
     if (mode === 'car') carSeat.turn(e.clientX - carDrag.x, e.clientY - carDrag.y);
     carDrag.x = e.clientX;
     carDrag.y = e.clientY;
   });
   const endCarDrag = (e) => {
-    if (carDrag?.id === e.pointerId) carDrag = null;
+    if (carDrag?.id !== e.pointerId) return;
+    carDrag = null;
   };
-  canvas.addEventListener('pointerup', endCarDrag);
+  canvas.addEventListener('pointerup', (e) => {
+    // a click (not a drag) on the radio's buttons
+    const b = carDrag?.id === e.pointerId && carDrag.moved < 6 ? radioButtonUnder(e) : null;
+    endCarDrag(e);
+    if (b?.act === 'toggle') radio.toggle();
+    else if (b?.act === 'next') radio.next();
+    if (b) sound('pickup');
+  });
   canvas.addEventListener('pointercancel', endCarDrag);
   canvas.addEventListener('click', () => {
     if (mode === 'walk' && controls.dragLook && controls.dragDist < 6) activateHovered();
@@ -1113,6 +1139,7 @@ async function main() {
     arcade.update(dt, camera); // the machines, and the camera while crouching / seated
     theater.update(dt, camera); // the couch's camera, the tape playing
     carSeat.update(dt, camera); // getting in and out of your car
+    radio.update(camera.position, carSeat.car && carSeat.car === radio.car); // (muffled once you're out)
     showPrizes(store.car, camera.position.distanceToSquared(store.car.position) < 18 * 18);
     if (mode === 'walk') {
       // (on a touchscreen there's no crosshair: only the VCR's prompt shows)
@@ -1197,7 +1224,7 @@ async function main() {
     // test hooks: inspect state and step the simulation deterministically
     window.__bb = {
       plan, catalog, controls, camera, scene, renderer, tapes, boxSets, openBox, swapTape, member, openCard, returnTape, checkOut, audio, inspector, store, arcade, ps1, culling, theater, setPS1, goToVideo, pickUp, putBack, grab, insertTape, sitDown, standUp, setMode, raySlot, aim, enterPlay, exitPlay,
-      carSeat, decor, collection, enterCar, carView, leaveCar,
+      carSeat, decor, collection, enterCar, carView, leaveCar, radio,
       get mode() { return mode; },
       get hovered() { return hovered; },
       get target() { return target; },

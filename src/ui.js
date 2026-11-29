@@ -287,6 +287,15 @@ export class UI {
       .join('');
   }
 
+  /** The car radio's row in the panel: what's on ({ title, on, tracks }); none without tracks. */
+  setRadio({ title, on, tracks }) {
+    const row = $('.car-radio', this.car);
+    row.hidden = !tracks;
+    row.classList.toggle('off', !on);
+    $('.cr-title', row).textContent = on ? title : `${title} (muted)`;
+    $('[data-act="radioToggle"]', row).textContent = on ? 'Mute' : 'Unmute';
+  }
+
   /** In your car at the drive-in: what's on (`feature`), and whether it's showtime (`live`). */
   showDriveIn({ feature, live }) {
     this.car.classList.add('drivein');

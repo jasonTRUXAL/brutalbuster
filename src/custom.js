@@ -1,4 +1,4 @@
-// Your own pictures, prizes and boards, from files uploaded to public/custom/ and named in
+// Your own pictures, prizes, boards and car-radio songs, from files uploaded to public/custom/ and named in
 // public/custom/custom.json (docs/custom.md says what goes where). Anything not named
 // keeps what's painted in code, so the store works the same with the file empty.
 // The site is static: "uploading" is adding the files to that folder on GitHub (Add file →

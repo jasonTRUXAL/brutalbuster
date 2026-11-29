@@ -5,5 +5,9 @@
     "droppingsBoard": ""
   },
   "prizes": [],
-  "boards": []
+  "boards": [],
+  "radio": [
+    { "file": "radio-1.mp3", "title": "Night Drive" },
+    { "file": "radio-2.mp3", "title": "Slow Rewind" }
+  ]
 }

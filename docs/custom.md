@@ -1,4 +1,4 @@
-# Your own art, prizes and boards
+# Your own art, prizes, boards and radio
 
 The site is static (GitHub Pages), so there's no upload button on the site itself. To add
 something:
@@ -30,6 +30,28 @@ live store until you upload the files.
 
 Other sizes work: the picture is scaled to fill and the edges that don't fit are cropped.
 PNG or JPG. Keep them under about 1 MB each.
+
+## Car radio
+
+Your car's radio plays MP3s from this folder, in the order listed, then round again:
+
+```json
+"radio": [
+  { "file": "radio-1.mp3", "title": "Night Drive" },
+  { "file": "my-song.mp3", "title": "My Song" },
+  "another-song.mp3"
+]
+```
+
+A plain file name works too: the title shown is made from it (`another-song.mp3` shows as
+"Another song"). The two that come with the store (`radio-1.mp3`, `radio-2.mp3`) are
+placeholders, made in code; take them out of the list (and the folder) once you have your own.
+
+It comes on when you get into your car out front; at the drive-in it starts muted, so it
+doesn't talk over the film. **Mute** (on the panel, or the left button under the radio's
+display) pauses it, and **Next** skips to the next song. Get out and it keeps playing,
+muffled, for a few metres. Keep songs to a few MB each (an MP3 at 128 kbps is about 1 MB a
+minute): they're only downloaded when the radio's first turned on. An empty list means no radio.
 
 ## Moose Droppings boards
 
