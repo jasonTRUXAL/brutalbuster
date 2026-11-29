@@ -14,7 +14,8 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { asphaltTexture, nightSkyTexture, toTexture, neonTexture } from './textures.js';
 import { Batcher, tiledPlane, signPlane } from './fixtures.js';
-import { makeCanvas, rng, hash } from './util.js';
+import { makeCanvas, rng, hash, shuffle } from './util.js';
+import { coverCanvas, coverData } from './covers.js';
 import { DIM, BRAND } from './config.js';
 import { FONT } from './fonts.js';
 import { CAR_SIZE } from './car.js';
@@ -164,7 +165,7 @@ function carLightsGeometry() {
  * Returns { phase, setPhase(phase), update(dt, t), colliders, yourCar: { x, z, yaw },
  * driveIn: { screen, car, carAt, feature } }.
  */
-export function buildOutside(root, plan, store = {}, feature = null) {
+export function buildOutside(root, plan, store = {}, feature = null, { catalog = null, trackArt = null } = {}) {
   const { W, D, door } = plan;
   const z0 = D / 2;
   const group = new THREE.Group();
@@ -211,7 +212,7 @@ export function buildOutside(root, plan, store = {}, feature = null) {
   const block = (x0, x1, za, zb) => colliders.push({ minX: x0, maxX: x1, minZ: Math.min(za, zb), maxZ: Math.max(za, zb) });
   const post = (x, z, r = 0.15) => block(x - r, x + r, z - r, z + r);
 
-  buildFacade(B, paint, plan, root, store);
+  const facade = buildFacade(B, paint, plan, root, { store, catalog, trackArt });
   block(bld.x0 - 0.3, -W / 2, z0, z0 + 0.4); // (the lounge wing's front, and its pilasters)
 
   // ---- stalls: white lines, a concrete wheel stop at the head of each, and parked cars
@@ -419,6 +420,7 @@ export function buildOutside(root, plan, store = {}, feature = null) {
       lotMat.emissive.setHex(P.lotGlow);
       paint.color.setScalar(P.paint);
       marks.color.setScalar(P.paint);
+      for (const m of facade.dimmed) m.color.setScalar(Math.max(0.35, P.paint)); // (the banners catch the lot's light)
       bodyMat.color.setScalar(P.paint * 1.1);
       glow.color.setScalar(P.glow);
       lightMat.color.setScalar(P.lights);
@@ -457,42 +459,151 @@ const PARAPET = 4.7; // the facade's top (it hides the roofs)
 
 /**
  * The outside of the building: a fascia over the shop front with the store's sign, the
- * blank front of the lounge wing, and the side and back walls. The walls inside are only
- * built to be seen from inside, so without this you'd see into the rooms from the lot.
+ * front of the lounge wing (lit poster cases under a NOW SHOWING sign), banners either
+ * side of the shop front, and the side and back walls. It's painted like the inside: the
+ * same purple walls and magenta, yellow and cyan stripes.
+ * The walls inside are only built to be seen from inside, so without this you'd see into
+ * the rooms from the lot. No face here lies in the plane of another (an inside wall, or a
+ * neighbouring box's face): two surfaces at the same depth flicker as you move.
+ * Returns the materials that should dim with the daylight, like `paint`.
  */
-function buildFacade(B, paint, plan, root, store) {
-  const { W, D } = plan;
+function buildFacade(B, paint, plan, root, { store = {}, catalog = null, trackArt = null } = {}) {
+  const { W, D, door } = plan;
   const { x0, x1, z0 } = plan.building;
   const z = D / 2;
   const H = DIM.CEILING;
   const T = 0.3; // wall thickness
-  const BRICK = 0x6e4a3e;
+  const E = 0.02; // the gap that keeps faces apart
+  const WALL = 0x3a2f6b; // (the inside walls' paint)
+  const PIER = 0x241d48;
   const BAND = new THREE.Color(BRAND.navy).getHex();
-  const STRIPE = new THREE.Color(BRAND.yellow).getHex();
+  const hex = (c) => new THREE.Color(c).getHex();
   const box = (color, xa, xb, ya, yb, za, zb) => B.add(paint, shaded(color, xb - xa, yb - ya, zb - za, (xa + xb) / 2, (ya + yb) / 2, (za + zb) / 2));
   const g = LOT.ground;
+  const dimmed = [];
+
   // the fascia across the whole front, over the shop's windows (whose own frame stops at
-  // the ceiling), with a yellow stripe under it
-  box(BAND, x0 - T, x1 + T, H - 0.02, PARAPET, z + 0.005, z + T);
-  box(STRIPE, x0 - T, x1 + T, H - 0.16, H - 0.02, z + 0.17, z + 0.24);
-  box(0x2a2a30, x0 - T, x1 + T, PARAPET, PARAPET + 0.12, z - 0.1, z + T + 0.05); // its coping
-  // the lounge wing's front (no windows: it's the screening room) and the nook beside it
-  box(BRICK, x0 - T, -W / 2, g, H - 0.02, z + 0.005, z + T);
-  for (let x = x0 + 1.2; x < -W / 2 - 0.6; x += 2.4) box(0x5a3c32, x - 0.12, x + 0.12, g, H - 0.02, z + T, z + T + 0.06); // pilasters
-  // the side walls and the back, up to the parapet
-  box(BRICK, x0 - T, x0, g, PARAPET, z0 - T, z + T);
-  box(BRICK, x1, x1 + T, g, PARAPET, z0 - T, z + T);
-  box(BRICK, x0 - T, x1 + T, g, PARAPET, z0 - T, z0);
-  // a kick plate under the shop windows, outside
-  box(0x1d1f2a, -W / 2, W / 2, g, 0.5, z + 0.16, z + 0.2);
+  // the ceiling, in front of its inside face), with a yellow stripe under it
+  box(BAND, x0 - T, x1 + T, H - 0.02, PARAPET, z + 0.17, z + T);
+  box(hex(BRAND.yellow), x0 - T, x1 + T, H - 0.16, H - 0.02, z + 0.17, z + 0.24);
+  box(0x2a2a30, x0 - T - 0.05, x1 + T + 0.05, PARAPET, PARAPET + 0.12, z - 0.1, z + T + 0.07); // its coping
+  // the side walls (standing a little proud at the front, like corner piers) and the back
+  box(WALL, x0 - T - E, x0 - E, g, PARAPET, z0 - T - E, z + T + E);
+  box(WALL, x1 + E, x1 + T + E, g, PARAPET, z0 - T - E, z + T + E);
+  box(WALL, x0 - T, x1 + T, g, PARAPET, z0 - T, z0 - E);
+  // the stripes round the sides and back, at the height they run inside
+  const STRIPES = [[hex(BRAND.magenta), 2.55, 2.62], [hex(BRAND.yellow), 2.47, 2.51], [hex(BRAND.cyan), 2.42, 2.44]];
+  for (const [c, ya, yb] of STRIPES) {
+    box(c, x0 - T - E - 0.02, x0 - T, ya, yb, z0 - T - E - 0.02, z + T + E + 0.02);
+    box(c, x1 + T, x1 + T + E + 0.02, ya, yb, z0 - T - E - 0.02, z + T + E + 0.02);
+    box(c, x0 - T, x1 + T, ya, yb, z0 - T - E - 0.02, z0 - T);
+  }
+  // a kick plate under the shop windows, either side of the door
+  const dx0 = door.x - door.width / 2;
+  const dx1 = door.x + door.width / 2;
+  box(0x1d1f2a, -W / 2, dx0, g, 0.5, z + 0.16, z + 0.2);
+  box(0x1d1f2a, dx1, W / 2, g, 0.5, z + 0.16, z + 0.2);
+  box(hex(BRAND.magenta), -W / 2, dx0, 0.44, 0.48, z + 0.2, z + 0.21);
+  box(hex(BRAND.magenta), dx1, W / 2, 0.44, 0.48, z + 0.2, z + 0.21);
+
+  // the lounge wing's front (no windows: it's the screening room): its wall, the stripes,
+  // and lit poster cases between piers
+  const wx1 = -W / 2;
+  box(WALL, x0 - T, wx1, g, H - 0.02, z + E, z + T);
+  for (const [c, ya, yb] of STRIPES) box(c, x0 - E, wx1, ya, yb, z + T, z + T + 0.03);
+  const wing = wx1 - x0;
+  const n = Math.max(1, Math.floor(wing / 2.1));
+  const step = wing / n;
+  const pw = 1.0; // a one-sheet's proportions
+  const ph = 1.48;
+  const py = 1.3;
+  const fz = z + T; // (the wall's front face)
+  for (let i = 0; i <= n; i++) {
+    const x = x0 + step * i;
+    box(PIER, x - 0.13, x + 0.13, g, 2.36, fz, fz + 0.08); // piers between the cases
+  }
+  const posters = catalog?.videos?.length ? shuffle(catalog.videos, rng(hash('facade posters'))) : [];
+  const lit = []; // (the cases' backlit panels, one mesh)
+  for (let i = 0; i < n; i++) {
+    const x = x0 + step * (i + 0.5);
+    // the case: a frame, a backlit panel round the poster, and the poster
+    box(0x15132e, x - pw / 2 - 0.09, x + pw / 2 + 0.09, py - ph / 2 - 0.09, py + ph / 2 + 0.09, fz, fz + 0.07);
+    lit.push(tiledPlane(pw + 0.06, ph + 0.06, 0.5).translate(x, py, fz + 0.072));
+    const video = posters[i % Math.max(1, posters.length)];
+    if (!video) continue;
+    const art = new THREE.MeshBasicMaterial({ map: toTexture(coverCanvas(coverData(video, catalog.aisleById.get(video.aisle), catalog.store), 256)) });
+    art.userData.thumbnail = true; // (sharp in PS1 Mode)
+    art.userData.decal = true;
+    trackArt?.(video.id, art, 256);
+    const m = new THREE.Mesh(tiledPlane(pw, ph, 0.5), art);
+    m.position.set(x, py, fz + 0.076);
+    m.userData.videoId = video.id;
+    root.add(m);
+  }
+  const litMat = new THREE.MeshBasicMaterial({ color: 0xfff4dc, toneMapped: false });
+  litMat.userData.decal = true;
+  root.add(new THREE.Mesh(mergeGeometries(lit), litMat));
+  // NOW SHOWING over the cases, between the stripes and the fascia
+  const sign = neonTexture('NOW SHOWING', BRAND.yellow, { font: FONT.bungee, size: 120 });
+  const sh = 0.5;
+  root.add(signPlane(sign, sh * sign.userData.aspect, sh, (x0 + wx1) / 2, 2.98, fz + 0.012, 0, { additive: true }));
+
   // the store's sign on the fascia: the name in neon, centred over the shop front
   if (store.name) {
     const tex = neonTexture(store.name, BRAND.cyan, { font: FONT.monoton, size: 170, subtitle: store.subtitle, subColor: BRAND.magenta });
     const h = Math.min(1.15, (W - 1) / tex.userData.aspect);
     root.add(signPlane(tex, h * tex.userData.aspect, h, 0, (H + PARAPET) / 2 + 0.02, z + T + 0.012, 0, { additive: true }));
   }
-  // and over the lounge wing, a lit sign: NOW SHOWING
-  const sign = neonTexture('NOW SHOWING', BRAND.yellow, { font: FONT.bungee, size: 120 });
-  const sh = 0.5;
-  root.add(signPlane(sign, sh * sign.userData.aspect, sh, (x0 - W / 2) / 2, 2.2, z + T + 0.012, 0, { additive: true }));
+
+  // vinyl banners hung out from the fascia at each end of the shop front, on arms
+  const banners = [
+    { x: -W / 2 + 0.55, lines: ['BE KIND', 'REWIND'], bg: BRAND.magenta, fg: BRAND.cream, border: BRAND.yellow },
+    { x: W / 2 - 0.55, lines: ['NEW TAPES', 'EVERY DAY'], bg: BRAND.yellow, fg: BRAND.navy, border: BRAND.magenta },
+  ];
+  const bw = 0.62;
+  const bh = 1.3;
+  const bz = z + 0.62;
+  const btop = H - 0.2;
+  for (const b of banners) {
+    box(0x2a2a30, b.x - 0.02, b.x + 0.02, btop + 0.02, btop + 0.06, z + 0.24, bz + 0.04); // the arm
+    box(0x2a2a30, b.x - bw / 2 - 0.03, b.x + bw / 2 + 0.03, btop - 0.02, btop + 0.02, bz - 0.02, bz + 0.02); // its pole
+    box(0x2a2a30, b.x - bw / 2 - 0.03, b.x + bw / 2 + 0.03, btop - bh - 0.02, btop - bh + 0.02, bz - 0.02, bz + 0.02);
+    box(hex(b.bg), b.x - bw / 2, b.x + bw / 2, btop - bh, btop, bz - 0.012, bz - 0.004); // (its back, seen from the shop)
+    const tex = bannerTexture(b);
+    const mat = new THREE.MeshBasicMaterial({ map: tex });
+    mat.userData.decal = true;
+    const m = new THREE.Mesh(tiledPlane(bw, bh, 0.5), mat);
+    m.position.set(b.x, btop - bh / 2, bz);
+    root.add(m);
+    dimmed.push(mat);
+  }
+  return { dimmed };
+}
+
+/** A tall vinyl banner: two words, stacked, inside a border. */
+function bannerTexture({ lines, bg, fg, border }) {
+  const w = 256;
+  const h = 536;
+  const c = makeCanvas(w, h);
+  const ctx = c.getContext('2d');
+  ctx.fillStyle = bg;
+  ctx.fillRect(0, 0, w, h);
+  ctx.strokeStyle = border;
+  ctx.lineWidth = 14;
+  ctx.strokeRect(16, 16, w - 32, h - 32);
+  // grommets at the corners
+  ctx.fillStyle = '#d8d8dc';
+  for (const [x, y] of [[30, 30], [w - 30, 30], [30, h - 30], [w - 30, h - 30]]) {
+    ctx.beginPath();
+    ctx.arc(x, y, 7, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.fillStyle = fg;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  const words = lines.flatMap((l) => l.split(' '));
+  const size = Math.min(110, (h - 120) / words.length);
+  ctx.font = `${size}px ${FONT.bebas}`;
+  words.forEach((word, i) => ctx.fillText(word, w / 2, h / 2 + (i - (words.length - 1) / 2) * size * 1.02, w - 56));
+  return toTexture(c);
 }

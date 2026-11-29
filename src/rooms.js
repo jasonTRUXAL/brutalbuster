@@ -79,6 +79,20 @@ export function buildAnnex({ scene, root, mat, plan, catalog, trackArt, animated
   casing(batch.lounge, 'z', (lounge.z0 + streams.z1) / 2, lounge.arch.x0, lounge.arch.x1, half, half);
   casing(batch.extras, 'z', -D / 2, extras.door.x0, extras.door.x1, out, out);
 
+  // ---- thresholds: a metal strip where one floor meets another. (Under the archway it
+  // also covers the partition's footprint, which neither room's floor reaches.)
+  const strip = (x0, x1, z0, z1) => batch.hall.box(mat.chrome, (x0 + x1) / 2, 0.003, (z0 + z1) / 2, x1 - x0, 0.006, z1 - z0);
+  strip(-W / 2 - 0.02, -W / 2 + 0.02, hall.z0, hall.z1); // sales floor → hallway
+  strip(hall.x0 - 0.02, hall.x0 + 0.02, hall.z0, hall.z1); // hallway → lounge
+  strip(lounge.arch.x0, lounge.arch.x1, streams.z1 - 0.02, lounge.z0 + 0.02); // lounge → Streams
+
+  // ---- the lounge's curtains: velvet drawn back each side of its two ways in (it's the
+  // screening room, kept dark), under a pleated valance
+  const velvet = new THREE.MeshStandardMaterial({ color: 0x6e0e20, roughness: 0.95 });
+  const gold = new THREE.MeshStandardMaterial({ color: 0xd8a842, roughness: 0.35, metalness: 0.6 });
+  curtains(batch.lounge, velvet, gold, 'x', hall.x0 - out, hall.z0, hall.z1, -1, H);
+  curtains(batch.lounge, velvet, gold, 'z', lounge.z0 + out, lounge.arch.x0, lounge.arch.x1, 1, H);
+
   // ---- hallway: a poster on each side
   const pool = shuffle(catalog.videos, rng(4321));
   if (pool.length) {
@@ -150,6 +164,43 @@ export function buildAnnex({ scene, root, mat, plan, catalog, trackArt, animated
 
   for (const id of ROOMS) batch[id].build(group[id]);
   return { groups: group, lounge: loungeParts };
+}
+
+/**
+ * Theatre curtains on a doorway in the `axis` = `at` plane (the face of its casing),
+ * spanning from..to along the wall, hung on the side `dir` (±1) points to: a pleated
+ * panel drawn back each side, held by a gold tie-back, and a valance across the top with
+ * a gold fringe. The panels reach 0.3 m into the opening, so the way through stays wide.
+ */
+function curtains(B, velvet, gold, axis, at, from, to, dir, H) {
+  // a box from a0..a1 along the wall, y0..y1 up it, n0..n1 out from it
+  const put = (m, a0, a1, y0, y1, n0, n1) => {
+    const a = (a0 + a1) / 2;
+    const n = at + (dir * (n0 + n1)) / 2;
+    if (axis === 'x') B.box(m, n, (y0 + y1) / 2, a, n1 - n0, y1 - y0, a1 - a0);
+    else B.box(m, a, (y0 + y1) / 2, n, a1 - a0, y1 - y0, n1 - n0);
+  };
+  const top = H + 0.16;
+  const PLEATS = 6;
+  const pw = 0.07;
+  for (const side of [-1, 1]) {
+    // from the casing's outer edge to 0.3 m into the opening
+    const edge = side < 0 ? from : to;
+    const a0 = edge + side * 0.12;
+    for (let i = 0; i < PLEATS; i++) {
+      const a = a0 - side * (i + 0.5) * pw;
+      const deep = i % 2 ? 0.1 : 0.15; // (alternate folds stand out)
+      put(velvet, a - pw / 2 - 0.005, a + pw / 2 + 0.005, 0.01, top - 0.05, 0.02, deep);
+    }
+    const mid = a0 - (side * PLEATS * pw) / 2;
+    put(gold, mid - (PLEATS * pw) / 2 - 0.01, mid + (PLEATS * pw) / 2 + 0.01, 0.95, 1.0, 0.0, 0.17); // tie-back
+  }
+  // valance: a deep band across the top, its folds, and a fringe
+  const v0 = from - 0.2;
+  const v1 = to + 0.2;
+  put(velvet, v0, v1, H - 0.2, top, 0.0, 0.16);
+  for (let a = v0 + 0.12; a < v1 - 0.06; a += 0.24) put(velvet, a - 0.05, a + 0.05, H - 0.24, top, 0.16, 0.19);
+  put(gold, v0, v1, H - 0.27, H - 0.22, 0.0, 0.2);
 }
 
 /** A stack of two or three cardboard boxes, slightly askew. */

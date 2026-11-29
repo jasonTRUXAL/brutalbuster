@@ -95,7 +95,7 @@ export function buildStore(scene, plan, catalog, { season = null, phase = 'night
   for (const w of plan.walls) if (w.room === 'main') batchWall(B, mat.wall, w);
 
   animated.push(buildFrontWall(root, B, mat, plan)); // (its doors open as you come up to them)
-  const outside = buildOutside(root, plan, catalog.store, feature);
+  const outside = buildOutside(root, plan, catalog.store, feature, { catalog, trackArt });
   animated.push(outside); // (the traffic)
   extraColliders.push(...outside.colliders);
   // your car, in its stall out front
@@ -227,7 +227,9 @@ function buildFrontWall(root, B, mat, plan) {
   };
   pane(-W / 2, dx0);
   pane(dx1, W / 2);
-  B.box(mat.frame, 0, sill, z + 0.04, W, 0.05, 0.1);
+  // the sill rail under the windows (not across the doorway)
+  B.box(mat.frame, (-W / 2 + dx0) / 2, sill, z + 0.04, dx0 + W / 2, 0.05, 0.1);
+  B.box(mat.frame, (dx1 + W / 2) / 2, sill, z + 0.04, W / 2 - dx1, 0.05, 0.1);
 
   // door: frame and transom, and two glass leaves with push bars, hung on the frame's
   // sides; they swing out as you come up to them (from either side) and close behind you
