@@ -73,6 +73,9 @@ export function buildStore(scene, plan, catalog, { season = null, phase = 'night
   B.add(mat.carpet, flatGeometry(-W / 2, W / 2, -D / 2, D / 2 - vctDepth, 0, 0.5)); // one carpet tile = 2m
   B.add(mat.vct, flatGeometry(-W / 2, W / 2, D / 2 - vctDepth, D / 2, 0, 1 / 0.6));
   B.box(mat.chrome, 0, 0.003, D / 2 - vctDepth, W, 0.006, 0.04); // transition strip
+  // and where the tiles meet the hallway's carpet
+  const hz0 = Math.max(plan.hall.z0, D / 2 - vctDepth);
+  if (plan.hall.z1 > hz0) B.box(mat.chrome, -W / 2, 0.003, (hz0 + plan.hall.z1) / 2, 0.04, 0.006, plan.hall.z1 - hz0);
 
   // ---- ceiling with light troffers
   B.add(mat.ceiling, flatGeometry(-W / 2, W / 2, -D / 2, D / 2, DIM.CEILING, 1 / 0.6, { down: true }));

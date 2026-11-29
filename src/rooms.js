@@ -42,6 +42,9 @@ export function buildAnnex({ scene, root, mat, plan, catalog, trackArt, animated
     streams: tint(mat.carpet, 0xb4a2ff),
     extras: mat.vct,
   };
+  // the hallway's, lounge's and Streams' carpet: one material, tinted per vertex (fades)
+  const carpet = tint(mat.carpet, 0xffffff, { vertexColors: true });
+  const fades = floorFades(plan, floors);
   // the lounge's ceiling is painted dark, cinema-style
   const ceilings = { hall: mat.ceiling, lounge: tint(mat.ceiling, 0x3a3246), streams: mat.ceiling, extras: mat.ceiling };
   const cardboard = new THREE.MeshStandardMaterial({ map: cardboardTexture(), roughness: 0.9 });
@@ -52,8 +55,17 @@ export function buildAnnex({ scene, root, mat, plan, catalog, trackArt, animated
   for (const id of ROOMS) {
     const r = plan[id];
     const top = id === 'hall' ? H : DIM.CEILING;
-    batch[id].add(floors[id], flatGeometry(r.x0, r.x1, r.z0, r.z1, 0, id === 'extras' ? 1 / 0.6 : 0.5));
+    if (!fades[id]) batch[id].add(floors[id], flatGeometry(r.x0, r.x1, r.z0, r.z1, 0, id === 'extras' ? 1 / 0.6 : 0.5));
     batch[id].add(ceilings[id], flatGeometry(r.x0, r.x1, r.z0, r.z1, top, 1 / 0.6, { down: true }));
+  }
+  // The hallway, lounge and Streams carpets fade into each other across their doorways
+  // instead of changing colour on a line. The lounge's and Streams' floors also run in
+  // under their partition, to meet in the archway.
+  const zDiv = (lounge.z0 + streams.z1) / 2;
+  const bounds = { hall, lounge: { ...lounge, z0: zDiv }, streams: { ...streams, z1: zDiv } };
+  for (const [id, colourAt] of Object.entries(fades)) {
+    const r = bounds[id];
+    batch[id].add(carpet, fadedFloor(r.x0, r.x1, r.z0, r.z1, colourAt));
   }
 
   // ---- door casings round every opening
@@ -78,20 +90,6 @@ export function buildAnnex({ scene, root, mat, plan, catalog, trackArt, animated
   casing(batch.hall, 'x', hall.x0, hall.z0, hall.z1, out, 0); // lounge end
   casing(batch.lounge, 'z', (lounge.z0 + streams.z1) / 2, lounge.arch.x0, lounge.arch.x1, half, half);
   casing(batch.extras, 'z', -D / 2, extras.door.x0, extras.door.x1, out, out);
-
-  // ---- thresholds: a metal strip where one floor meets another. (Under the archway it
-  // also covers the partition's footprint, which neither room's floor reaches.)
-  const strip = (x0, x1, z0, z1) => batch.hall.box(mat.chrome, (x0 + x1) / 2, 0.003, (z0 + z1) / 2, x1 - x0, 0.006, z1 - z0);
-  strip(-W / 2 - 0.02, -W / 2 + 0.02, hall.z0, hall.z1); // sales floor → hallway
-  strip(hall.x0 - 0.02, hall.x0 + 0.02, hall.z0, hall.z1); // hallway → lounge
-  strip(lounge.arch.x0, lounge.arch.x1, streams.z1 - 0.02, lounge.z0 + 0.02); // lounge → Streams
-
-  // ---- the lounge's curtains: velvet drawn back each side of its two ways in (it's the
-  // screening room, kept dark), under a pleated valance
-  const velvet = new THREE.MeshStandardMaterial({ color: 0x6e0e20, roughness: 0.95 });
-  const gold = new THREE.MeshStandardMaterial({ color: 0xd8a842, roughness: 0.35, metalness: 0.6 });
-  curtains(batch.lounge, velvet, gold, 'x', hall.x0 - out, hall.z0, hall.z1, -1, H);
-  curtains(batch.lounge, velvet, gold, 'z', lounge.z0 + out, lounge.arch.x0, lounge.arch.x1, 1, H);
 
   // ---- hallway: a poster on each side
   const pool = shuffle(catalog.videos, rng(4321));
@@ -167,40 +165,62 @@ export function buildAnnex({ scene, root, mat, plan, catalog, trackArt, animated
 }
 
 /**
- * Theatre curtains on a doorway in the `axis` = `at` plane (the face of its casing),
- * spanning from..to along the wall, hung on the side `dir` (±1) points to: a pleated
- * panel drawn back each side, held by a gold tie-back, and a valance across the top with
- * a gold fringe. The panels reach 0.3 m into the opening, so the way through stays wide.
+ * Each carpeted room's colour at a point on its floor: the room's own tint, blended
+ * toward its neighbour's near a doorway, so the two meet halfway with no line between.
+ * The hallway fades the whole way from the sales floor's carpet (untinted) to the
+ * lounge's, finishing a little way into the lounge; the lounge and Streams blend over
+ * a metre and a bit each side of the archway.
  */
-function curtains(B, velvet, gold, axis, at, from, to, dir, H) {
-  // a box from a0..a1 along the wall, y0..y1 up it, n0..n1 out from it
-  const put = (m, a0, a1, y0, y1, n0, n1) => {
-    const a = (a0 + a1) / 2;
-    const n = at + (dir * (n0 + n1)) / 2;
-    if (axis === 'x') B.box(m, n, (y0 + y1) / 2, a, n1 - n0, y1 - y0, a1 - a0);
-    else B.box(m, a, (y0 + y1) / 2, n, a1 - a0, y1 - y0, n1 - n0);
+function floorFades(plan, floors) {
+  const { hall, lounge, streams } = plan;
+  const plain = new THREE.Color(0xffffff);
+  const L = floors.lounge.color.clone();
+  const S = floors.streams.color.clone();
+  const LS = L.clone().lerp(S, 0.5);
+  const smooth = (t) => (t <= 0 ? 0 : t >= 1 ? 1 : t * t * (3 - 2 * t));
+  // distance from (x, z) to a doorway's line segment on the floor
+  const toSeg = (x, z, ax, az, bx, bz) => {
+    const dx = bx - ax;
+    const dz = bz - az;
+    const t = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz)));
+    return Math.hypot(x - ax - t * dx, z - az - t * dz);
   };
-  const top = H + 0.16;
-  const PLEATS = 6;
-  const pw = 0.07;
-  for (const side of [-1, 1]) {
-    // from the casing's outer edge to 0.3 m into the opening
-    const edge = side < 0 ? from : to;
-    const a0 = edge + side * 0.12;
-    for (let i = 0; i < PLEATS; i++) {
-      const a = a0 - side * (i + 0.5) * pw;
-      const deep = i % 2 ? 0.1 : 0.15; // (alternate folds stand out)
-      put(velvet, a - pw / 2 - 0.005, a + pw / 2 + 0.005, 0.01, top - 0.05, 0.02, deep);
-    }
-    const mid = a0 - (side * PLEATS * pw) / 2;
-    put(gold, mid - (PLEATS * pw) / 2 - 0.01, mid + (PLEATS * pw) / 2 + 0.01, 0.95, 1.0, 0.0, 0.17); // tie-back
+  const hallLen = hall.x1 - hall.x0;
+  const SPAN = hallLen + 1.5; // (the fade ends 1.5 m into the lounge)
+  const zDiv = (lounge.z0 + streams.z1) / 2;
+  const toArch = (x, z) => toSeg(x, z, lounge.arch.x0, zDiv, lounge.arch.x1, zDiv);
+  const archK = (x, z) => 1 - smooth(toArch(x, z) / 1.2); // 1 in the archway, 0 a metre and a bit off
+  const out = new THREE.Color();
+  return {
+    // (the archway is close to the hallway's corner, so it reaches in there too)
+    hall: (x, z) => out.copy(plain).lerp(L, smooth((hall.x1 - x) / SPAN)).lerp(LS, archK(x, z)),
+    lounge: (x, z) => {
+      const d = toSeg(x, z, hall.x0, hall.z0, hall.x0, hall.z1);
+      out.copy(plain).lerp(L, smooth((hallLen + d) / SPAN));
+      return out.lerp(LS, archK(x, z));
+    },
+    streams: (x, z) => out.copy(S).lerp(LS, archK(x, z)),
+  };
+}
+
+/** A carpet floor like flatGeometry()'s, finely divided and coloured per vertex by `colourAt(x, z)`. */
+function fadedFloor(x0, x1, z0, z1, colourAt) {
+  const step = 0.25;
+  const g = new THREE.PlaneGeometry(x1 - x0, z1 - z0, Math.max(1, Math.ceil((x1 - x0) / step)), Math.max(1, Math.ceil((z1 - z0) / step)));
+  g.rotateX(-Math.PI / 2);
+  g.translate((x0 + x1) / 2, 0, (z0 + z1) / 2);
+  const pos = g.attributes.position;
+  const uv = g.attributes.uv;
+  const colour = new Float32Array(pos.count * 3);
+  for (let i = 0; i < pos.count; i++) {
+    const x = pos.getX(i);
+    const z = pos.getZ(i);
+    uv.setXY(i, x * 0.5, -z * 0.5); // (as flatGeometry: one carpet tile = 2 m)
+    const c = colourAt(x, z);
+    colour.set([c.r, c.g, c.b], i * 3);
   }
-  // valance: a deep band across the top, its folds, and a fringe
-  const v0 = from - 0.2;
-  const v1 = to + 0.2;
-  put(velvet, v0, v1, H - 0.2, top, 0.0, 0.16);
-  for (let a = v0 + 0.12; a < v1 - 0.06; a += 0.24) put(velvet, a - 0.05, a + 0.05, H - 0.24, top, 0.16, 0.19);
-  put(gold, v0, v1, H - 0.27, H - 0.22, 0.0, 0.2);
+  g.setAttribute('color', new THREE.BufferAttribute(colour, 3));
+  return g;
 }
 
 /** A stack of two or three cardboard boxes, slightly askew. */
