@@ -1048,6 +1048,35 @@ async function main() {
   let flushTimer = 0;
   let dayCheck = 0;
   const spawn = plan.spawn;
+  // The edge of the world: out on the lot, the view darkens as you come up to the edge of
+  // what's there, and the more you look out at it, MUST KEEP WATCHING comes up. Turn back
+  // or step back and it goes. EDGE: it starts `start` metres from the edge, full at `full`.
+  const EDGE = { start: 12, full: 2.5 };
+  const edgeEl = document.getElementById('edge');
+  const edgeLook = new THREE.Vector3();
+  let dread = 0;
+  let dreadShown = -1;
+  function edgeDread(dt, room) {
+    let k = 0;
+    if ((mode === 'walk' || mode === 'paused') && room === 'outside') {
+      const p = camera.position;
+      const o = plan.outside;
+      camera.getWorldDirection(edgeLook);
+      edgeLook.y = 0;
+      edgeLook.normalize();
+      for (const [dist, nx, nz] of [[p.x - o.x0, -1, 0], [o.x1 - p.x, 1, 0], [o.z1 - p.z, 0, 1]]) {
+        const near = THREE.MathUtils.clamp((EDGE.start - dist) / (EDGE.start - EDGE.full), 0, 1);
+        k = Math.max(k, near * THREE.MathUtils.smoothstep(edgeLook.x * nx + edgeLook.z * nz, -0.2, 0.6));
+      }
+    }
+    dread += (k - dread) * Math.min(1, dt * 2.5); // (it creeps in, and lifts)
+    if (Math.abs(dread - dreadShown) < 0.004 && !(dread < 0.004 && dreadShown > 0)) return;
+    dreadShown = dread < 0.004 ? 0 : dread;
+    edgeEl.hidden = dreadShown === 0;
+    edgeEl.style.setProperty('--dread', (dreadShown * 0.95).toFixed(3));
+    edgeEl.style.setProperty('--words', THREE.MathUtils.smoothstep(dreadShown, 0.35, 0.8).toFixed(3));
+  }
+
   function tick(dt) {
     time += dt;
     if (mode === 'splash') {
@@ -1084,6 +1113,7 @@ async function main() {
       speed: mode === 'walk' ? Math.min(1, Math.hypot(controls.vel.x, controls.vel.z) / DIM.WALK) : 0,
       surface: room === 'outside' ? 'asphalt' : room === 'main' && here.z > plan.D / 2 - 3.4 ? 'tile' : 'carpet',
     });
+    edgeDread(dt, room);
     // lounge watching earns tokens (only while the picture's up and not paused)
     if (theater.stage === 'playing' && !theater.paused && (theater.venue.id === 'lounge' || theater.level > 0)) member.watch(dt);
     // back inside, the drive-in's film stops (it'd only be using the player for nothing)

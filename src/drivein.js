@@ -22,7 +22,7 @@ export const DRIVE_IN = {
   gate: { x0: 6, x1: 11 }, // the way in, straight on from the driveway's cut in the sidewalk
   screen: { x: -20, d: 82, w: 20, h: 11.25, bottom: 3.6 }, // (16:9)
   rows: [53, 60, 67, 74], // the speaker posts' rows
-  car: { x: -20, d: 50.8 }, // yours: in the middle of the front row, between two speaker posts, nose to the screen
+  car: { x: -20, d: 64.8 }, // yours: in the middle of the third row, between two speaker posts, nose to the screen
   snacks: { d: 63.5 }, // the snack bar: against the fence by the gate, halfway back
   marquee: { x: -8.5 }, // between the fence and the sidewalk, facing the street
 };

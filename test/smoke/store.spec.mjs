@@ -515,6 +515,37 @@ test('the crosswalk: the traffic stops at its lines while you cross, then drives
   expect(Math.min(...cars.after)).toBeGreaterThan(5);
 });
 
+test("the street can only be crossed at the crosswalk; the edge of the world darkens if you look out at it", async ({ store: page }, testInfo) => {
+  test.skip(isPhone(testInfo), 'same on phone');
+  const got = await page.evaluate(() => {
+    const bb = window.__bb;
+    const c = bb.controls;
+    bb.setMode('walk');
+    const z0 = bb.plan.D / 2;
+    const walk = (x, d, yaw, secs) => {
+      c.teleport(x, z0 + d, yaw, 0);
+      c.keys.add('KeyW');
+      bb.advance(secs);
+      c.keys.delete('KeyW');
+      return bb.camera.position.z - z0;
+    };
+    const edge = document.getElementById('edge');
+    const jaywalk = walk(-20, 23, Math.PI, 4);
+    const crosswalk = walk(3, 23, Math.PI, 6);
+    c.teleport(56, z0 + 37.4, -Math.PI / 2, 0); // (by the edge, looking out)
+    bb.advance(2);
+    const out = { shown: !edge.hidden, words: Number(edge.style.getPropertyValue('--words')) };
+    c.teleport(56, z0 + 37.4, Math.PI / 2, 0); // (turned back)
+    bb.advance(3);
+    return { jaywalk, crosswalk, out, back: edge.hidden };
+  });
+  expect(got.jaywalk, 'stopped at the curb').toBeLessThan(24.4);
+  expect(got.crosswalk, 'over the street on the crosswalk').toBeGreaterThan(36.4);
+  expect(got.out.shown).toBe(true);
+  expect(got.out.words).toBeGreaterThan(0.5);
+  expect(got.back, 'gone once you turn back').toBe(true);
+});
+
 test('the door chime rings when you come up to the front door', async ({ store: page }) => {
   const rang = await page.evaluate(() => {
     const bb = window.__bb;

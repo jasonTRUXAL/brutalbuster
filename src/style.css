@@ -208,6 +208,49 @@ kbd {
 
 /* ------------------------------------------------------------ HUD */
 
+/* The edge of the world (main.js, edgeDread()): the view darkens toward it, and the words
+   come up, the more you look out. --dread (0..1) and --words (0..1) are set from code. */
+#edge {
+  position: fixed;
+  inset: 0;
+  z-index: 9;
+  pointer-events: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  opacity: var(--dread, 0);
+  background: radial-gradient(ellipse at center, rgba(8, 0, 0, 0.55) 0%, rgba(0, 0, 0, 0.94) 62%, #000 100%);
+}
+#edge[hidden] { display: none; }
+.edge-words {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.05em;
+  opacity: var(--words, 0);
+  font-family: "Permanent Marker", cursive;
+  font-size: clamp(42px, 10vw, 132px);
+  line-height: 1;
+  letter-spacing: 0.04em;
+  color: #a10d12;
+  text-shadow: 0 0 18px rgba(255, 20, 20, 0.55), 0 0.06em 0 #3d0003, 0 0.16em 0.12em rgba(90, 0, 0, 0.8);
+  filter: blur(calc((1 - var(--words, 0)) * 6px));
+  animation: edge-twitch 0.22s steps(2, jump-none) infinite, edge-flicker 4.3s linear infinite;
+}
+.edge-words span:last-child { transform: translateX(0.12em) rotate(1.5deg); }
+@keyframes edge-twitch {
+  0% { transform: translate(0, 0) skewX(0deg); }
+  100% { transform: translate(-0.012em, 0.01em) skewX(-1.5deg); }
+}
+@keyframes edge-flicker {
+  0%, 41%, 44%, 79%, 100% { color: #a10d12; }
+  42%, 43.5% { color: #3a0306; }
+  80%, 81% { color: #d01b20; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .edge-words { animation: none; }
+}
+
 #hud { position: fixed; inset: 0; pointer-events: none; z-index: 10; }
 .hud-top {
   position: absolute;
