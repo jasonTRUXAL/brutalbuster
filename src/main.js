@@ -13,7 +13,7 @@ import { Inspector } from './inspect.js';
 import { Arcade } from './arcade.js';
 import { PS1Mode } from './ps1.js';
 import { coverData, loadThumb, loadSharpThumb } from './covers.js';
-import { setMaxAnisotropy } from './textures.js';
+import { setMaxAnisotropy, setRenderer } from './textures.js';
 import { DIM } from './config.js';
 import { mapLimit } from './util.js';
 import { UI } from './ui.js';
@@ -86,6 +86,7 @@ async function main() {
   // its logs, a wait apiece (a few hundred ms over the first frame): dev builds only.
   renderer.debug.checkShaderErrors = import.meta.env.DEV;
   setMaxAnisotropy(Math.min(8, renderer.capabilities.getMaxAnisotropy()));
+  setRenderer(renderer); // (for CanvasTarget: textures.js)
   mark('graphics started (WebGL)');
 
   await fonts;
@@ -1299,7 +1300,7 @@ async function main() {
   if (import.meta.env.DEV) {
     // test hooks: inspect state and step the simulation deterministically
     window.__bb = {
-      plan, catalog, controls, camera, scene, renderer, tapes, boxSets, openBox, swapTape, member, openCard, returnTape, checkOut, audio, inspector, store, arcade, ps1, culling, theater, setPS1, goToVideo, pickUp, putBack, grab, insertTape, sitDown, standUp, setMode, raySlot, aim, enterPlay, exitPlay,
+      plan, catalog, controls, camera, scene, renderer, tapes, boxSets, atlas, openBox, swapTape, member, openCard, returnTape, checkOut, audio, inspector, store, arcade, ps1, culling, theater, setPS1, goToVideo, pickUp, putBack, grab, insertTape, sitDown, standUp, setMode, raySlot, aim, enterPlay, exitPlay,
       carSeat, decor, collection, dresser, enterCar, carView, leaveCar, radio,
       get mode() { return mode; },
       get hovered() { return hovered; },

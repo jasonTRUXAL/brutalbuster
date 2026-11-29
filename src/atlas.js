@@ -2,7 +2,7 @@
 // can be drawn with a handful of instanced draw calls.
 import { makeCanvas } from './util.js';
 import { drawCover } from './covers.js';
-import { toTexture } from './textures.js';
+import { CanvasTarget } from './textures.js';
 
 export const CELL_W = 160;
 export const CELL_H = 280;
@@ -24,7 +24,9 @@ export class CoverAtlas {
       const ctx = canvas.getContext('2d');
       ctx.fillStyle = '#111';
       ctx.fillRect(0, 0, PAGE, PAGE);
-      this.pages.push({ canvas, ctx, texture: toTexture(canvas) });
+      // (repainted as thumbnails come in: a CanvasTarget, quick to update)
+      const gpu = new CanvasTarget(canvas);
+      this.pages.push({ canvas, ctx, gpu, texture: gpu.texture });
     }
     return this.pages[i];
   }
@@ -61,9 +63,9 @@ export class CoverAtlas {
     this.dirty.add(c.page);
   }
 
-  /** Push pending canvas changes to the GPU (call at most a few times a second). */
+  /** Push pending canvas changes to the GPU, now (call at most a few times a second). */
   flush() {
-    for (const p of this.dirty) this.pages[p].texture.needsUpdate = true;
+    for (const p of this.dirty) this.pages[p].gpu.update();
     this.dirty.clear();
   }
 

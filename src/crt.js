@@ -1,9 +1,9 @@
 // The in-store TV above the counter: cycles through tapes in the catalog with
 // VHS tracking noise, scanlines and an on-screen display.
-import * as THREE from 'three';
 import { makeCanvas, hash, rng } from './util.js';
 import { getThumb, drawArt } from './covers.js';
 import { FONT } from './fonts.js';
+import { CanvasTarget } from './textures.js';
 
 const W = 320;
 const H = 240;
@@ -14,8 +14,8 @@ export class CrtScreen {
     this.catalog = catalog;
     this.canvas = makeCanvas(W, H);
     this.ctx = this.canvas.getContext('2d');
-    this.texture = new THREE.CanvasTexture(this.canvas);
-    this.texture.colorSpace = THREE.SRGBColorSpace;
+    this.screen = new CanvasTarget(this.canvas, { anisotropy: 1 }); // (repainted 15 times a second)
+    this.texture = this.screen.texture;
     this.order = catalog.videos.slice();
     this.index = 0;
     this.clipTime = 0;
@@ -95,6 +95,6 @@ export class CrtScreen {
       ctx.fillText(this.title.toUpperCase().slice(0, 30), 14, H - 16);
     }
     ctx.shadowBlur = 0;
-    this.texture.needsUpdate = true;
+    this.screen.update();
   }
 }

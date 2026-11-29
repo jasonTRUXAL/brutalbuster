@@ -21,6 +21,98 @@ export function toTexture(canvas, { repeat = null, srgb = true, mipmaps = true }
   return tex;
 }
 
+// ----------------------------------------------------------- canvases repainted often
+
+let gpu = null; // the renderer, for CanvasTarget (set once it's made)
+const targets = new Set(); // every CanvasTarget, to copy again if the graphics card resets
+const stagings = new Map(); // `${w}x${h}` -> the plain texture canvases of that size go through
+let copier = null;
+
+export function setRenderer(renderer) {
+  gpu = renderer;
+  // (three.js remakes its textures after a reset, but a render target comes back empty)
+  renderer.domElement.addEventListener('webglcontextrestored', () => {
+    for (const t of targets) t.update();
+  });
+}
+
+/**
+ * A canvas texture that's quick to update, for big canvases repainted while you walk
+ * round (the box-cover atlas). Chrome uploads a canvas into an sRGB texture, which is
+ * what toTexture() makes, the slow way, through main memory: ~47 ms for a 2048² page,
+ * every time. Into a plain RGBA8 texture it's a copy on the graphics card, under a
+ * millisecond. So the canvas goes into a plain staging texture (one per size, shared),
+ * and that is copied into an sRGB render target, decoded on the way so the bytes stored
+ * are the canvas's own. Its mipmaps are made from those, as toTexture()'s would be:
+ * it looks the same. Materials use `texture`; call update() after repainting the canvas.
+ * (A render target can't be shrunk by PS1 Mode, so use it for thumbnail materials.)
+ */
+export class CanvasTarget {
+  constructor(canvas, { mipmaps = true, anisotropy = maxAniso } = {}) {
+    this.canvas = canvas;
+    this.target = new THREE.WebGLRenderTarget(canvas.width, canvas.height, {
+      colorSpace: THREE.SRGBColorSpace,
+      generateMipmaps: mipmaps,
+      minFilter: mipmaps ? THREE.LinearMipmapLinearFilter : THREE.LinearFilter,
+      magFilter: THREE.LinearFilter,
+      anisotropy,
+      depthBuffer: false,
+    });
+    this.texture = this.target.texture;
+    targets.add(this);
+    this.update();
+  }
+
+  /** Copy the canvas to the graphics card, now. */
+  update() {
+    if (!gpu) return;
+    const key = `${this.canvas.width}x${this.canvas.height}`;
+    let staging = stagings.get(key);
+    if (!staging) {
+      staging = new THREE.CanvasTexture(this.canvas);
+      staging.generateMipmaps = false;
+      staging.minFilter = staging.magFilter = THREE.NearestFilter;
+      stagings.set(key, staging);
+    }
+    staging.image = this.canvas;
+    staging.needsUpdate = true;
+    copier ??= makeCopier();
+    copier.material.uniforms.src.value = staging;
+    const prev = gpu.getRenderTarget();
+    gpu.setRenderTarget(this.target);
+    gpu.render(copier.scene, copier.camera); // (three makes the mipmaps after)
+    gpu.setRenderTarget(prev);
+  }
+
+  dispose() {
+    targets.delete(this);
+    this.target.dispose();
+  }
+}
+
+/** A full-target quad that copies the staging texture texel for texel, sRGB-decoded. */
+function makeCopier() {
+  const material = new THREE.ShaderMaterial({
+    uniforms: { src: { value: null } },
+    vertexShader: 'void main() { gl_Position = vec4( position.xy, 0.0, 1.0 ); }',
+    fragmentShader: `
+      uniform sampler2D src;
+      void main() {
+        vec4 c = texelFetch( src, ivec2( gl_FragCoord.xy ), 0 );
+        // sRGB to linear: the render target encodes it back as it's written
+        gl_FragColor = vec4( mix( c.rgb / 12.92, pow( ( c.rgb + 0.055 ) / 1.055, vec3( 2.4 ) ), step( 0.04045, c.rgb ) ), c.a );
+      }`,
+    blending: THREE.NoBlending,
+    depthTest: false,
+    depthWrite: false,
+  });
+  const mesh = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), material);
+  mesh.frustumCulled = false;
+  const scene = new THREE.Scene();
+  scene.add(mesh);
+  return { scene, camera: new THREE.Camera(), material };
+}
+
 // ----------------------------------------------------------- floors / ceiling / walls
 
 /** Classic 90s "arcade confetti" carpet. One tile covers 2m x 2m. */

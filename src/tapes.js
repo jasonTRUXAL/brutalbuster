@@ -5,7 +5,7 @@ import * as THREE from 'three';
 import { DIM } from './config.js';
 import { slotMatrix, BOX_SPAN } from './layout.js';
 import { hash, makeCanvas } from './util.js';
-import { toTexture } from './textures.js';
+import { CanvasTarget } from './textures.js';
 import { boxSetData, drawBoxSet } from './covers.js';
 
 const HIDDEN = new THREE.Matrix4().makeScale(0, 0, 0);
@@ -222,11 +222,13 @@ export class BoxSetShelves {
       const y = Math.floor(k / ART_COLS) * ART_H;
       while (this.pages.length <= page) {
         const canvas = makeCanvas(ART_PAGE, ART_PAGE);
-        this.pages.push({ canvas, ctx: canvas.getContext('2d'), texture: toTexture(canvas), dirty: false });
+        const gpu = new CanvasTarget(canvas); // (repainted as thumbnails come in, like the cover atlas)
+        this.pages.push({ canvas, ctx: canvas.getContext('2d'), gpu, texture: gpu.texture, dirty: false });
       }
       this.cells.set(b.boxSet.id, { page, x, y, uvRect: [(x + 1) / ART_PAGE, 1 - (y + ART_H - 1) / ART_PAGE, (ART_W - 2) / ART_PAGE, (ART_H - 2) / ART_PAGE], set: b.boxSet, color: b.section.color });
     }
     for (const id of this.cells.keys()) this.paint(id);
+    this.flush();
 
     // slipcases: dark card, the art on the front
     const bodyGeo = new THREE.BoxGeometry(BOX.W, BOX.H, BOX.D);
@@ -286,7 +288,7 @@ export class BoxSetShelves {
   flush() {
     for (const pg of this.pages) {
       if (!pg.dirty) continue;
-      pg.texture.needsUpdate = true;
+      pg.gpu.update();
       pg.dirty = false;
     }
   }

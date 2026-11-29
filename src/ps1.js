@@ -215,7 +215,7 @@ const crunched = new Map(); // texture -> its original settings
 const forget = (e) => crunched.delete(e.target);
 
 function crunch(tex) {
-  if (!tex || crunched.has(tex)) return;
+  if (!tex || crunched.has(tex) || tex.isRenderTargetTexture) return; // (a CanvasTarget: thumbnails only)
   const img = tex.image;
   if (!img?.width || !img.height) return; // not loaded yet; try again next frame
   crunched.set(tex, { image: img, minFilter: tex.minFilter, magFilter: tex.magFilter, generateMipmaps: tex.generateMipmaps, anisotropy: tex.anisotropy });
