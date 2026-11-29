@@ -496,6 +496,25 @@ test("the drive-in: by day it's showtime at dusk; at night, get in your car and 
   expect(await page.evaluate(() => window.__bb.store.driveIn.screen.mode)).toBe('card');
 });
 
+test('the crosswalk: the traffic stops at its lines while you cross, then drives on', async ({ store: page }, testInfo) => {
+  test.skip(isPhone(testInfo), 'same on phone');
+  const cars = await page.evaluate(() => {
+    const bb = window.__bb;
+    bb.setMode('walk');
+    const z0 = bb.plan.D / 2;
+    bb.controls.teleport(3, z0 + 30.4, 0, 0); // (in the middle of the street, on the crosswalk)
+    bb.advance(8);
+    const crossing = bb.store.traffic.map((c) => ({ x: c.x, v: c.v, dir: c.lane.dir }));
+    bb.controls.teleport(3, z0 + 44, 0, 0); // (over, on the far sidewalk)
+    bb.advance(6);
+    return { crossing, after: bb.store.traffic.map((c) => c.v) };
+  });
+  // nobody drives over the crosswalk (x 1.5 to 4.5) while you're on it, and some have stopped for you
+  for (const c of cars.crossing) expect(Math.abs(c.x - 3) > 1.5 + 2.2 || c.v === 0, `a car at ${c.x.toFixed(1)}`).toBe(true);
+  expect(cars.crossing.filter((c) => c.v === 0).length).toBeGreaterThan(0);
+  expect(Math.min(...cars.after)).toBeGreaterThan(5);
+});
+
 test('the door chime rings when you come up to the front door', async ({ store: page }) => {
   const rang = await page.evaluate(() => {
     const bb = window.__bb;

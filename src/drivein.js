@@ -1,5 +1,5 @@
-// The drive-in, behind the strip mall across the street: a giant screen, a marquee by the
-// way in with tonight's feature (one of the channel's videos, a different one each day:
+// The drive-in, across the street beside the gas station: a giant screen, a marquee by the
+// sidewalk with tonight's feature (one of the channel's videos, a different one each day:
 // featureFor() in calendar.js), a snack bar, rows of speaker posts, and a car of yours to
 // watch from. It shows from dusk; till then the marquee and the screen say SHOWTIME AT
 // DUSK. The film plays in the lounge's YouTube player, which theater.js moves out here
@@ -18,11 +18,13 @@ import { buildCar, carCollider } from './car.js';
 
 // Where it is, as distances out from the store's front wall (d) and across (x)
 export const DRIVE_IN = {
-  x0: -50, x1: 16, d0: 63, d1: 106, // the fenced lot
-  gate: { x0: -1, x1: 11 }, // the way in, off the mall's back lot
-  screen: { x: -15.4, d: 103, w: 20, h: 11.25, bottom: 3.6 }, // (16:9)
-  rows: [74, 81, 88, 95], // the speaker posts' rows
-  car: { x: -15.4, d: 71.8 }, // yours: in the middle of the front row, between two speaker posts, nose to the screen
+  x0: -54.6, x1: 11.4, d0: 42, d1: 85, // the fenced lot, just over the street (beside the gas station)
+  gate: { x0: 6, x1: 11 }, // the way in, straight on from the driveway's cut in the sidewalk
+  screen: { x: -20, d: 82, w: 20, h: 11.25, bottom: 3.6 }, // (16:9)
+  rows: [53, 60, 67, 74], // the speaker posts' rows
+  car: { x: -20, d: 50.8 }, // yours: in the middle of the front row, between two speaker posts, nose to the screen
+  snacks: { d: 63.5 }, // the snack bar: against the fence by the gate, halfway back
+  marquee: { x: -8.5 }, // between the fence and the sidewalk, facing the street
 };
 
 const LEADER = 7.2; // the countdown leader before the film (seconds): 8 down to 2, then black
@@ -68,11 +70,17 @@ export function buildDriveIn(ctx, { feature, storeName }) {
   const screen = new DriveInScreen({ x: s.x, y: s.bottom + s.h / 2, z: Z(s.d), w: s.w, h: s.h }, feature);
   group.add(screen.mesh);
 
+  // the snack bar, against the fence by the way in, halfway back: a hut with a lit
+  // serving hatch and an awning, facing the lot
+  const sb = { x0: D.x1 - 8, x1: D.x1 - 1, d0: D.snacks.d - 2.5, d1: D.snacks.d + 2.5 };
+  const nearSnacks = (x, d) => x > sb.x0 - 3 && x < sb.x1 + 1 && d > sb.d0 - 1.5 && d < sb.d1 + 1.5;
+
   // rows of speaker posts, cars parked between them facing the screen
   const r = rng(hash('drive-in'));
   const mine = D.car;
   for (const d of D.rows) {
     for (let x = D.x0 + 4; x < D.x1 - 3; x += 3.6) {
+      if (nearSnacks(x, d) || nearSnacks(x + 1.8, d - 2.2)) continue;
       box(0x6a6c72, x - 0.04, x + 0.04, g, 1.25, d - 0.04, d + 0.04);
       box(0x2a2a30, x - 0.16, x + 0.16, 1.05, 1.35, d - 0.07, d + 0.07); // the speaker
       post(x, Z(d), 0.08);
@@ -84,22 +92,21 @@ export function buildDriveIn(ctx, { feature, storeName }) {
     }
   }
 
-  // the snack bar, by the fence on the left: a hut with a lit serving hatch and an awning
-  const sb = { x0: D.x0 + 1, x1: D.x0 + 8, d0: D.d0 + 1, d1: D.d0 + 6 };
+  // (the snack bar: its front, the hatch, faces -x, into the lot)
   box(0xc9b48a, sb.x0, sb.x1, g, 3.0, sb.d0, sb.d1);
   box(0x8a2a2a, sb.x0 - 0.2, sb.x1 + 0.2, 3.0, 3.3, sb.d0 - 0.2, sb.d1 + 0.2); // roof
-  B.add(glow, quad(0xffe2a8, 3.6, 1.1, sb.x1 + 0.02, 1.55, Z((sb.d0 + sb.d1) / 2), Math.PI / 2)); // the hatch, facing the lot
-  box(0x6b4a2e, sb.x1, sb.x1 + 0.5, 0.95, 1.05, sb.d0 + 0.8, sb.d1 - 0.8); // its counter
-  for (let k = 0; k < 6; k++) box(k % 2 ? 0xf4ecd8 : 0xd8282a, sb.x1, sb.x1 + 1.2, 2.55 - 0.04 * k, 2.6 - 0.04 * k, sb.d0 + 0.6 + (k * (sb.d1 - sb.d0 - 1.2)) / 6, sb.d0 + 0.6 + ((k + 1) * (sb.d1 - sb.d0 - 1.2)) / 6); // awning stripes
-  block(sb.x0, sb.x1 + 0.5, Z(sb.d0), Z(sb.d1));
+  B.add(glow, quad(0xffe2a8, 3.6, 1.1, sb.x0 - 0.02, 1.55, Z((sb.d0 + sb.d1) / 2), -Math.PI / 2)); // the hatch, facing the lot
+  box(0x6b4a2e, sb.x0 - 0.5, sb.x0, 0.95, 1.05, sb.d0 + 0.8, sb.d1 - 0.8); // its counter
+  for (let k = 0; k < 6; k++) box(k % 2 ? 0xf4ecd8 : 0xd8282a, sb.x0 - 1.2, sb.x0, 2.55 - 0.04 * k, 2.6 - 0.04 * k, sb.d0 + 0.6 + (k * (sb.d1 - sb.d0 - 1.2)) / 6, sb.d0 + 0.6 + ((k + 1) * (sb.d1 - sb.d0 - 1.2)) / 6); // awning stripes
+  block(sb.x0 - 0.5, sb.x1, Z(sb.d0), Z(sb.d1));
   const snacks = neonTexture('SNACKS', BRAND.yellow, { font: FONT.bungee, size: 120 });
   const sh = 0.7;
-  group.add(signPlane(snacks, sh * snacks.userData.aspect, sh, sb.x1 + 0.03, 3.75, Z((sb.d0 + sb.d1) / 2), Math.PI / 2, { additive: true }));
-  box(0x3a3c44, sb.x1 - 0.05, sb.x1 + 0.01, 3.3, 4.2, sb.d0 + 1.5, sb.d0 + 1.6); // (the sign's supports)
-  box(0x3a3c44, sb.x1 - 0.05, sb.x1 + 0.01, 3.3, 4.2, sb.d1 - 1.6, sb.d1 - 1.5);
+  group.add(signPlane(snacks, sh * snacks.userData.aspect, sh, sb.x0 - 0.03, 3.75, Z((sb.d0 + sb.d1) / 2), -Math.PI / 2, { additive: true }));
+  box(0x3a3c44, sb.x0 - 0.01, sb.x0 + 0.05, 3.3, 4.2, sb.d0 + 1.5, sb.d0 + 1.6); // (the sign's supports)
+  box(0x3a3c44, sb.x0 - 0.01, sb.x0 + 0.05, 3.3, 4.2, sb.d1 - 1.6, sb.d1 - 1.5);
 
-  // the marquee, by the way in, facing the street: tonight's feature in black letters
-  const mq = { x: D.gate.x1 + 2.4, d: D.d0 - 1.2, w: 6.4, h: 3.6, y: 5.4 };
+  // the marquee, out front by the sidewalk, facing the street: tonight's feature in black letters
+  const mq = { x: D.marquee.x, d: D.d0 - 1.6, w: 6.4, h: 3.6, y: 5.4 };
   for (const dx of [-mq.w / 2 + 0.4, mq.w / 2 - 0.4]) {
     box(0x3a3c44, mq.x + dx - 0.15, mq.x + dx + 0.15, g, mq.y, mq.d - 0.15, mq.d + 0.15);
     post(mq.x + dx, Z(mq.d), 0.2);

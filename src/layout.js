@@ -707,7 +707,7 @@ export function visibleRooms(plan, at, sees) {
 }
 
 const MAX_STREAMS_GROWTH = 25; // bays' worth (30 m): past that, the oldest tapes don't fit
-const OUTSIDE_DEPTH = 110; // how far out from the shop front you can walk (past the strip mall, to the drive-in)
+const OUTSIDE_DEPTH = 92; // how far out from the shop front you can walk (over the street, to the back of the drive-in)
 // (a box set goes just before its first tape, which went up at the same moment)
 const uploadOrder = (a, b) => String(a.publishedAt).localeCompare(String(b.publishedAt)) || (b.boxSet ? 1 : 0) - (a.boxSet ? 1 : 0) || a.id.localeCompare(b.id);
 

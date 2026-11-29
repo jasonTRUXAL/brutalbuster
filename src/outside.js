@@ -1,14 +1,16 @@
-// Outside the front door: the sidewalk, a parking lot (two rows of striped stalls with
-// wheel stops, a drive aisle, a planted island with lot lights), a four-lane street with
-// traffic, a strip mall and a gas station across it, and the drive-in behind the mall
-// (drivein.js), under the painted sky. You can
+// Outside the front door: the store is the middle of a strip mall (a wing of shops either
+// side), with a sidewalk along it and round the parking lot (two rows of striped stalls
+// with wheel stops, a drive aisle, a planted island with lot lights), a four-lane street
+// with traffic and a crosswalk (the cars stop for you on it), and across it a gas station
+// and the drive-in (drivein.js), under the painted sky. You can
 // walk out into it, so the building has an outside too (its facade, with the store's
 // sign), the things out here have footprints (`colliders`), and one stall by the door is
 // kept for your car (`yourCar`: car.js builds it).
 // Nearly everything is one unlit, vertex-coloured material with its shading baked in
 // (`shaded()`), batched into a single draw call (road paint is a second, flagged as a
 // decal); the glowing bits (lamps, shop windows) are another, and the light pools one more. Cars are two instanced meshes, bodies and
-// lights, and the traffic is a pure function of time, so it's the same on every load.
+// lights, and the traffic drives itself (it stops for you at the crosswalk), stepped the
+// same way on every load.
 // setPhase() follows the sky: dim at night with the lamps and headlights on, bright by day.
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
@@ -44,7 +46,15 @@ const WALK2 = ISLAND + LOT.island;
 const STREET = WALK2 + LOT.streetWalk;
 const STREET_END = STREET + LOT.lanes * LOT.laneW;
 const ACROSS = STREET_END + LOT.streetWalk;
-const DRIVEWAY = { x0: 6, x1: 13 }; // the way out of the lot, through the island
+const DRIVEWAY = { x0: 6, x1: 13 }; // the way out of the lot, through the island (and, across the street, into the drive-in and the gas station)
+// The strip mall: two wings either side of the store, their shop fronts in line with
+// its front, out to x = ±MALL.x
+const MALL = { x: 46, depth: 14, h: 4.4, unit: 6.8 };
+// The sidewalk's ring round the lot: its sides' middles at x = ±RING.x, round corners
+const RING = { x: 37.5, r: 6, w: 2.2 };
+// The crosswalk over the street, beside the driveway: cars stop for you on it
+const CROSSWALK = { x0: 1.5, x1: 4.5 };
+const STOP_BACK = 1.6; // how far before it the stop lines are
 
 // How each part looks at each time of day: the unlit paint's brightness, the glow's,
 // whether the lamps and headlights are on, and the asphalt (a lit material, like before).
@@ -184,7 +194,7 @@ export function buildOutside(root, plan, store = {}, feature = null, { catalog =
   const g = LOT.ground;
   const Z = (d) => z0 + d; // a distance out from the front wall, as world z
 
-  // ---- the ground: asphalt from the curb to the strip mall (lit by the store's lights, so
+  // ---- the ground: asphalt from the shops' curb to the back of the drive-in (lit by the store's lights, so
   // the lot by the windows is brighter at night)
   const asphalt = asphaltTexture();
   asphalt.wrapS = asphalt.wrapT = THREE.RepeatWrapping;
@@ -204,13 +214,37 @@ export function buildOutside(root, plan, store = {}, feature = null, { catalog =
   const WALK_Y = -0.003;
   const walk = (x0, x1, d0, d1) => B.add(paint, shaded(CONCRETE, x1 - x0, WALK_Y - g, d1 - d0, (x0 + x1) / 2, (g + WALK_Y) / 2, Z((d0 + d1) / 2)));
   const bld = plan.building;
-  walk(bld.x0 - 6, bld.x1 + 8, 0, LOT.walk);
+  walk(-MALL.x, MALL.x, 0, LOT.walk); // (along the store and the mall's wings)
   for (const [d0, d1] of [[WALK2, STREET], [STREET_END, ACROSS]]) {
     // (a gap where the lot's driveway meets the street)
     walk(-90, DRIVEWAY.x0, d0, d1);
     walk(DRIVEWAY.x1, 90, d0, d1);
   }
-  B.add(paint, shaded(0xb9b39a, bld.x1 - bld.x0 + 14, 0.02, 0.18, (bld.x0 + bld.x1) / 2 + 1, 0.002, Z(LOT.walk - 0.09))); // the curb's painted edge
+  B.add(paint, shaded(0xb9b39a, 2 * MALL.x, 0.02, 0.18, 0, 0.002, Z(LOT.walk - 0.09))); // the curb's painted edge
+  // the sidewalk round the ends of the lot, from the shops' walk to the street's: a ring
+  // round the parking (its middles are those two walks), in short straight pieces
+  const ringPath = (side) => {
+    const { x: rx, r: R, w } = RING;
+    const dA = LOT.walk / 2; // the shops' walk's middle
+    const dB = (WALK2 + STREET) / 2; // the street's
+    const pts = [];
+    const arc = (cx, cd, a0, a1) => {
+      for (let k = 0; k <= 8; k++) {
+        const a = a0 + ((a1 - a0) * k) / 8;
+        pts.push([side * (cx + R * Math.cos(a)), cd + R * Math.sin(a)]);
+      }
+    };
+    arc(rx - R, dA + R, -Math.PI / 2, 0); // (round the corner by the shops)
+    arc(rx - R, dB - R, 0, Math.PI / 2); // (and the one by the street)
+    for (let k = 1; k < pts.length; k++) {
+      const [xa, da] = pts[k - 1];
+      const [xb, db] = pts[k];
+      const len = Math.hypot(xb - xa, db - da) + 0.3; // (a little overlap: no cracks at the joins)
+      B.add(paint, shaded(CONCRETE, w, WALK_Y - g + 0.04, len, (xa + xb) / 2, (g + WALK_Y + 0.04) / 2, Z((da + db) / 2), Math.atan2(xb - xa, db - da)));
+    }
+  };
+  ringPath(-1);
+  ringPath(1);
   const colliders = [];
   const block = (x0, x1, za, zb) => colliders.push({ minX: x0, maxX: x1, minZ: Math.min(za, zb), maxZ: Math.max(za, zb) });
   const post = (x, z, r = 0.15) => block(x - r, x + r, z - r, z + r);
@@ -243,19 +277,6 @@ export function buildOutside(root, plan, store = {}, feature = null, { catalog =
       }
     }
   }
-  // arrows down the drive aisle, pointing the way out (the driveway)
-  const exit = (DRIVEWAY.x0 + DRIVEWAY.x1) / 2;
-  for (const x of [-22, -6, 24]) {
-    const way = x < exit ? 1 : -1;
-    B.add(marks, flat(LINE, 2.2, 0.16, x, g + 0.006, Z(AISLE + LOT.aisle / 2)));
-    for (const s of [-1, 1]) {
-      const h = flat(LINE, 0.9, 0.16, 0, 0, 0);
-      h.rotateY(s * way * 0.6);
-      h.translate(x + way * 0.85, g + 0.006, Z(AISLE + LOT.aisle / 2) + s * 0.26);
-      B.add(marks, h);
-    }
-  }
-
   // ---- the island: a curb with grass and shrubs, and the lot's lights on it
   for (const [x0, x1] of [[-90, DRIVEWAY.x0], [DRIVEWAY.x1, 90]]) {
     B.add(paint, shaded(0xa09d95, x1 - x0, -g + 0.02, LOT.island, (x0 + x1) / 2, (g + 0.02) / 2, Z(ISLAND + LOT.island / 2)));
@@ -264,6 +285,8 @@ export function buildOutside(root, plan, store = {}, feature = null, { catalog =
   const rs = rng(hash('shrubs'));
   for (let x = -60; x < 60; x += 3.2 + rs() * 2) {
     if (x > DRIVEWAY.x0 - 1 && x < DRIVEWAY.x1 + 1) continue;
+    if (x > CROSSWALK.x0 - 0.8 && x < CROSSWALK.x1 + 0.8) continue; // (the way over to the crosswalk)
+    if (Math.abs(Math.abs(x) - RING.x) < 4) continue; // (where the sidewalk's ring crosses it)
     const s = 0.7 + rs() * 0.5;
     B.add(paint, shaded(0x1f3a22, s * 1.3, s * 0.8, s, x, s * 0.4, Z(ISLAND + LOT.island / 2 + (rs() - 0.5) * 0.6)));
   }
@@ -288,29 +311,46 @@ export function buildOutside(root, plan, store = {}, feature = null, { catalog =
   const centre = STREET + (LOT.lanes * LOT.laneW) / 2;
   for (const dz of [-0.12, 0.12]) B.add(marks, flat(0xe0b020, 180, 0.1, 0, g + 0.006, Z(centre + dz)));
   for (const d of [STREET + 0.35, STREET_END - 0.35]) B.add(marks, flat(LINE, 180, 0.12, 0, g + 0.006, Z(d)));
+  const cw = CROSSWALK;
+  const cwx = (cw.x0 + cw.x1) / 2;
   for (const lane of [1, 3]) {
-    for (let x = -88; x < 88; x += 9) B.add(marks, flat(LINE, 3, 0.12, x, g + 0.006, Z(STREET + lane * LOT.laneW)));
+    for (let x = -88; x < 88; x += 9) {
+      if (x + 1.5 > cw.x0 - 3 && x - 1.5 < cw.x1 + 3) continue; // (not across the crosswalk)
+      B.add(marks, flat(LINE, 3, 0.12, x, g + 0.006, Z(STREET + lane * LOT.laneW)));
+    }
   }
+  // the crosswalk: zebra bars, and a stop line across each side's lanes before it
+  for (let d = STREET + 0.75; d < STREET_END - 0.5; d += 1.1) B.add(marks, flat(LINE, cw.x1 - cw.x0, 0.55, cwx, g + 0.007, Z(d)));
+  B.add(marks, flat(LINE, 0.35, (LOT.lanes / 2) * LOT.laneW - 0.3, cw.x1 + STOP_BACK, g + 0.006, Z(STREET + (LOT.lanes / 4) * LOT.laneW))); // (the near side's traffic goes -x)
+  B.add(marks, flat(LINE, 0.35, (LOT.lanes / 2) * LOT.laneW - 0.3, cw.x0 - STOP_BACK, g + 0.006, Z(STREET_END - (LOT.lanes / 4) * LOT.laneW)));
 
-  // ---- across the street: a strip mall (lit shop windows and signs) and a gas station
-  const back = ACROSS + 9;
-  const mall = { x0: -46, x1: -2, depth: 12, h: 5 };
-  const mid = (mall.x0 + mall.x1) / 2;
-  B.add(paint, shaded(0x5a4a44, mall.x1 - mall.x0, mall.h, mall.depth, mid, mall.h / 2, Z(back + mall.depth / 2)));
-  block(mall.x0, mall.x1, Z(back), Z(back + mall.depth));
-  B.add(paint, shaded(0x3d3436, mall.x1 - mall.x0 + 0.6, 0.9, 1.2, mid, mall.h - 0.2, Z(back - 0.3))); // fascia
-  B.add(paint, shaded(0x6a6460, mall.x1 - mall.x0, 0.15, 2.2, mid, 3.1, Z(back - 1.1))); // canopy over the walk
+  // ---- the strip mall: a wing either side of the store, its shops facing the lot, under
+  // a fascia and a canopy over the walk (lit windows and signs; a couple of units empty)
   const SIGNS = [0xff3b6b, 0x2ee6ff, 0xffc61a, 0x3ddc84, 0xff7a00, 0xb388ff];
   const WINDOWS = [0xffe2a8, 0xcfe8ff, 0xfff0d0, 0xffd6a0];
-  const units = 6;
-  const uw = (mall.x1 - mall.x0) / units;
-  for (let i = 0; i < units; i++) {
-    const x = mall.x0 + uw * (i + 0.5);
-    const lit = i !== 4; // (one unit's empty)
-    B.add(lit ? glow : paint, facing(lit ? WINDOWS[i % WINDOWS.length] : 0x1a1a22, uw - 1.6, 2.4, x, 1.4, Z(back) - 0.02));
-    B.add(paint, shaded(0x222228, 0.9, 2.2, 0.06, x + uw / 2 - 0.7, 1.1, Z(back) - 0.03)); // door
-    if (lit) B.add(glow, facing(SIGNS[i % SIGNS.length], uw * 0.62, 0.5, x, mall.h - 0.2, Z(back - 0.9) - 0.01));
+  const front = Z(0.1); // (the shop fronts: just in front of the store's, never in its plane)
+  // (each wing stops short of the store's side walls, which stand 0.32 proud of it)
+  for (const [x0, x1, empty] of [[-MALL.x, bld.x0 - 0.4, 2], [bld.x1 + 0.4, MALL.x, 3]]) {
+    const len = x1 - x0;
+    const mid = (x0 + x1) / 2;
+    B.add(paint, shaded(0x5a4a44, len, MALL.h - g, MALL.depth, mid, (MALL.h + g) / 2, front - MALL.depth / 2));
+    block(x0, x1, front - MALL.depth, front + 0.05);
+    B.add(paint, shaded(0x3d3436, len, 0.9, 0.5, mid, MALL.h - 0.25, front + 0.25)); // fascia
+    B.add(paint, shaded(0x6a6460, len, 0.15, 2.0, mid, 3.1, front + 1.0)); // canopy over the walk
+    const units = Math.max(1, Math.round(len / MALL.unit));
+    const uw = len / units;
+    for (let i = 0; i < units; i++) {
+      // (numbered from the store outward, so the units by the store are always open)
+      const x = x0 < 0 ? x1 - uw * (i + 0.5) : x0 + uw * (i + 0.5);
+      const lit = i !== empty && i !== empty + 2;
+      const k = (i + (x0 < 0 ? 0 : 3)) % SIGNS.length;
+      B.add(lit ? glow : paint, flat(lit ? WINDOWS[k % WINDOWS.length] : 0x1a1a22, uw - 1.6, 2.4, 0, 0, 0).rotateX(Math.PI / 2).translate(x, 1.4, front + 0.02));
+      B.add(paint, shaded(0x222228, 0.9, 2.2, 0.06, x + uw / 2 - 0.7, 1.1, front + 0.03)); // door
+      if (lit) B.add(glow, flat(SIGNS[k], uw * 0.62, 0.5, 0, 0, 0).rotateX(Math.PI / 2).translate(x, MALL.h - 0.25, front + 0.51));
+    }
   }
+
+  // ---- across the street: a gas station, by the way into the drive-in
   // gas station: a canopy on four posts, pumps, a kiosk, and a tall price sign
   const gas = { x: 22, d: ACROSS + 6 };
   for (const dx of [-5, 5]) for (const dd of [-2.5, 2.5]) {
@@ -331,12 +371,10 @@ export function buildOutside(root, plan, store = {}, feature = null, { catalog =
   B.add(paint, shaded(0x3a3c44, 0.3, 7, 0.3, gas.x + 9, 3.5, Z(ACROSS + 0.8)));
   B.add(glow, facing(0x2050ff, 2.6, 1.6, gas.x + 9, 7.4, Z(ACROSS + 0.8) - 0.18));
   B.add(glow, facing(0xffffff, 2.4, 1.4, gas.x + 9, 5.9, Z(ACROSS + 0.8) - 0.18));
-  // and parked cars over there too
-  for (const [x, dd] of [[-40, ACROSS + 4], [-31, ACROSS + 4], [-18, ACROSS + 4.5], [-9, ACROSS + 4], [19, gas.d]]) {
-    parked.push({ x, z: Z(dd), yaw: x === 19 ? 0 : -Math.PI / 2, color: CAR_COLORS[Math.floor(r() * CAR_COLORS.length)] });
-  }
+  // and a car at the pumps
+  parked.push({ x: 19, z: Z(gas.d), yaw: 0, color: CAR_COLORS[Math.floor(r() * CAR_COLORS.length)] });
 
-  // ---- behind the mall: the drive-in
+  // ---- across the street, beside the gas station: the drive-in
   const driveIn = buildDriveIn(
     { B, paint, glow, marks, group, Z, g, parked, block, post, shaded, flat, colliders, carColors: CAR_COLORS },
     { feature, storeName: store.name },
@@ -386,19 +424,49 @@ export function buildOutside(root, plan, store = {}, feature = null, { catalog =
     bodies.setColorAt(i, col.setHex(c.color));
   });
   traffic.forEach((c, i) => bodies.setColorAt(parked.length + i, col.setHex(c.color)));
-  const place = (t) => {
+  // The traffic drives itself: each car keeps its distance from the one ahead, and stops at
+  // the crosswalk's stop line while you're on the crosswalk (or waiting at its curb), unless
+  // it's too close to stop; then it pulls away again once you're over. Stepped by update(dt),
+  // so it's the same on every load for the same steps.
+  const ACCEL = 3; // m/s², pulling away
+  const BRAKE = 6; // m/s², the most a car will brake for you
+  const span = 2 * RANGE;
+  const wrap = (x) => ((((x + RANGE) % span) + span) % span) - RANGE;
+  for (const c of traffic) {
+    c.x = wrap(c.x0);
+    c.v = c.lane.speed;
+  }
+  const stopAt = (lane) => (lane.dir < 0 ? CROSSWALK.x1 + STOP_BACK : CROSSWALK.x0 - STOP_BACK);
+  const onCrosswalk = (p) => !!p && p.x > CROSSWALK.x0 - 0.6 && p.x < CROSSWALK.x1 + 0.6 && p.z > Z(STREET) - 1 && p.z < Z(STREET_END) + 1;
+  const drive = (dt, waiting) => {
+    for (const lane of lanes) {
+      const cars = traffic.filter((c) => c.lane === lane);
+      for (const c of cars) {
+        let vmax = lane.speed;
+        // the car ahead (round the loop)
+        let gap = Infinity;
+        for (const o of cars) if (o !== c) gap = Math.min(gap, (((o.x - c.x) * lane.dir) % span + span) % span - CAR.L);
+        vmax = Math.min(vmax, Math.sqrt(2 * BRAKE * Math.max(0, gap - 2.5)));
+        if (waiting) {
+          const dist = (stopAt(lane) - (c.x + (lane.dir * CAR.L) / 2)) * lane.dir; // (its nose to the line)
+          const can = Math.sqrt(2 * BRAKE * Math.max(0, dist));
+          if (dist > -0.5 && c.v <= can + 1) vmax = Math.min(vmax, can);
+        }
+        c.v = Math.max(0, Math.min(vmax, c.v + ACCEL * dt));
+      }
+      for (const c of cars) c.x = wrap(c.x + lane.dir * c.v * dt);
+    }
+  };
+  const place = () => {
     traffic.forEach((c, i) => {
-      const { lane } = c;
-      const span = 2 * RANGE;
-      const x = ((((c.x0 + lane.dir * lane.speed * t + RANGE) % span) + span) % span) - RANGE;
-      m.compose(p.set(x, g, Z(lane.d)), q.setFromAxisAngle(UP, lane.dir > 0 ? 0 : Math.PI), one);
+      m.compose(p.set(c.x, g, Z(c.lane.d)), q.setFromAxisAngle(UP, c.lane.dir > 0 ? 0 : Math.PI), one);
       bodies.setMatrixAt(parked.length + i, m);
       lights.setMatrixAt(i, m);
     });
     bodies.instanceMatrix.needsUpdate = true;
     lights.instanceMatrix.needsUpdate = true;
   };
-  place(0);
+  place();
   bodies.instanceColor.needsUpdate = true;
   // (they move about a big area: never cull them by their first bounds)
   bodies.frustumCulled = lights.frustumCulled = false;
@@ -433,17 +501,17 @@ export function buildOutside(root, plan, store = {}, feature = null, { catalog =
       driveIn.screen.setLive(showtime(phase));
     },
     update(dt, t, camera) {
-      place(t);
-      driveIn.screen.update(dt);
-      // the traffic doesn't stop for you (it's on rails), but it does honk if you're in the road
-      honked -= dt;
       const p = camera?.position;
-      if (!p || honked > 0 || p.z < Z(STREET) || p.z > Z(STREET_END)) return;
+      const waiting = onCrosswalk(p);
+      for (let left = Math.min(dt, 0.5); left > 1e-6; left -= 0.05) drive(Math.min(left, 0.05), waiting);
+      place();
+      driveIn.screen.update(dt);
+      // anywhere but the crosswalk, the traffic doesn't stop for you, but it does honk
+      honked -= dt;
+      if (!p || waiting || honked > 0 || p.z < Z(STREET) || p.z > Z(STREET_END)) return;
       for (const c of traffic) {
         const { lane } = c;
-        const span = 2 * RANGE;
-        const x = ((((c.x0 + lane.dir * lane.speed * t + RANGE) % span) + span) % span) - RANGE;
-        const ahead = (p.x - x) * lane.dir; // (how far in front of the car you are)
+        const ahead = (p.x - c.x) * lane.dir; // (how far in front of the car you are)
         if (Math.abs(p.z - Z(lane.d)) < 2 && ahead > 0 && ahead < 14) {
           honked = 4;
           window.dispatchEvent(new CustomEvent('bb:sound', { detail: { name: 'honk' } }));
@@ -451,6 +519,7 @@ export function buildOutside(root, plan, store = {}, feature = null, { catalog =
         }
       }
     },
+    traffic, // (for the tests: each car's { x, v, lane })
   };
   return outside;
 }
