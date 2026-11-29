@@ -37,13 +37,14 @@ Your car's radio plays MP3s from this folder, in the order listed, then round ag
 
 ```json
 "radio": [
-  { "file": "radio-1.mp3", "title": "Night Drive" },
-  { "file": "my-song.mp3", "title": "My Song" },
+  { "file": "radio-1.mp3", "artist": "Car", "title": "Night Drive" },
+  { "file": "my-song.mp3", "artist": "Someone", "title": "My Song" },
   "another-song.mp3"
 ]
 ```
 
-A plain file name works too: the title shown is made from it (`another-song.mp3` shows as
+The radio's display scrolls the artist and title ("CAR - NIGHT DRIVE"); `artist` can be left
+out. A plain file name works too: the title shown is made from it (`another-song.mp3` shows as
 "Another song"). The two that come with the store (`radio-1.mp3`, `radio-2.mp3`) are
 placeholders, made in code; take them out of the list (and the folder) once you have your own.
 

@@ -27,7 +27,7 @@ import { PRICES, FILLER_PRIZES, customPrizes, prizePools, pickPrize, Collection 
 import { prizePicture } from './prize-models.js';
 import { applyCustomArt } from './prizes.js';
 import { CarSeat, CarDecor, SPOTS, dressCar, showPrizes, radioButtonAt } from './car.js';
-import { CarRadio, radioTracks } from './radio.js';
+import { CarRadio, RadioDisplay, radioTracks } from './radio.js';
 
 const ui = new UI();
 const isTouch = matchMedia('(pointer: coarse)').matches || 'ontouchstart' in window;
@@ -221,6 +221,8 @@ async function main() {
   const radio = new CarRadio(radioTracks(custom.radio, customUrl), audio);
   radio.onChange = (s) => ui.setRadio(s);
   radio._changed();
+  const lcd = new RadioDisplay(); // the radio's display, in both cars
+  for (const car of [store.car, store.driveIn.car]) car.userData.radioLcd.material = lcd.material;
   window.addEventListener('bb:prize', () => sound('prize'));
   member.onEarn = (event) => {
     ui.toast(event);
@@ -1170,6 +1172,7 @@ async function main() {
     // back inside, the drive-in's film stops (it'd only be using the player for nothing)
     if (theater.venue.id === 'drivein' && theater.video && room !== 'outside') theater.eject();
     showPrizes(store.driveIn.car, camera.position.distanceToSquared(store.driveIn.car.position) < 18 * 18);
+    if (store.car.userData.prizesShown || store.driveIn.car.userData.prizesShown) lcd.update(dt, radio.title, radio.on);
     // a visit that runs past midnight counts for the new day too
     if (mode !== 'splash' && (dayCheck += dt) > 30) {
       dayCheck = 0;

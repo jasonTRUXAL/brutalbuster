@@ -258,7 +258,7 @@ export function buildCar(color = 0x1f6f78) {
   box(trim, 0.44, 0.62, DASH_TOP, 1.0, -SEAT_Z - 0.19, -SEAT_Z + 0.19); // the instruments' hood
   box(light(0x2f7f8c), 0.42, 0.44, DASH_TOP + 0.005, 0.99, -SEAT_Z - 0.16, -SEAT_Z + 0.16); // the dials, lit
   box(trim, 0.3, 0.42, 0.45, 0.8, -0.12, 0.12); // the middle of the dash, down to the console
-  box(light(0x58e08a), 0.28, 0.3, 0.7, 0.75, -0.08, 0.08); // the radio's display
+  box(light(0x58e08a), 0.29, 0.3, 0.7, 0.75, -0.08, 0.08); // the radio's display (its LCD's in front, nearby: see below)
   // and its two buttons (RADIO_BUTTONS): mute (two bars) and next track (a triangle and a bar)
   const glyph = light(0xffc46a);
   for (const b of RADIO_BUTTONS) box(dark, ...b.box);
@@ -307,6 +307,16 @@ export function buildCar(color = 0x1f6f78) {
   box(trim, 0.03, 0.07, 1.24, 1.3, -0.12, 0.12); // and the mirror
   B.build(car);
   for (const c of car.children) if (c.material === glass) c.renderOrder = 3;
+  // the radio's LCD (radio.js RadioDisplay gives it its material): its own draw call, so
+  // it's only shown near the car, with the prizes; the plain display's behind it
+  const lcdBox = new THREE.BoxGeometry(0.01, 0.05, 0.16).translate(0.285, 0.725, 0);
+  const uv = lcdBox.attributes.uv;
+  for (let i = 0; i < uv.count; i++) if (i < 4 || i >= 8) uv.setXY(i, 0.01, 0.02); // (only the face toward you, -x, shows the picture; the rest, a corner of plain LCD)
+  const lcd = new THREE.Mesh(lcdBox, new THREE.MeshBasicMaterial({ color: 0x58e08a, toneMapped: false }));
+  lcd.name = 'radio-lcd';
+  lcd.visible = false;
+  car.add(lcd);
+  car.userData.radioLcd = lcd;
   car.userData.lights = lit;
   // the spots, to hang prizes on
   car.userData.spots = {};
@@ -355,6 +365,7 @@ export class CarDecor {
 export function showPrizes(car, on) {
   if (car.userData.prizesShown === on) return;
   car.userData.prizesShown = on;
+  car.userData.radioLcd.visible = on;
   for (const holder of Object.values(car.userData.spots)) holder.visible = on;
 }
 
