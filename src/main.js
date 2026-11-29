@@ -1084,9 +1084,13 @@ async function main() {
     )
     .then(() => {
       mark(`sales floor thumbnails (${withThumbs.length})`);
+      warmQueue = null; // (the posters' new art, painted as their thumbnails came: up ahead of time too)
       return loadAreaThumbs();
     })
-    .then(() => mark(`other rooms' thumbnails (${areaThumbs.length})`));
+    .then(() => {
+      mark(`other rooms' thumbnails (${areaThumbs.length})`);
+      warmQueue = null;
+    });
 
   // The other rooms' covers (see above). A cover with a thumbnail to come is painted once,
   // when it lands (thumbFor): painting each twice, art first, kept the graphics card busy
@@ -1272,6 +1276,39 @@ async function main() {
     theater.render(camera, culling.visible);
   }
 
+  // ------------------------------------------------------------ textures, ahead of time
+  // A texture goes to the graphics card the first time something using it is drawn, and a
+  // canvas into an sRGB texture is a slow upload (see CanvasTarget, textures.js): turning
+  // round on the sales floor, or the lounge coming into view, was a stall of ~140 ms. So
+  // the store's been on screen a moment (its first textures and covers are in by then),
+  // the ones not up yet are sent a few at a time, about a third of a megapixel a frame.
+  // (Not in PS1 Mode: it sends its own, shrunk.)
+  let warmQueue = null;
+  let warmFrom = Infinity; // (set at the first frame)
+  function warmTextures() {
+    if (ps1.enabled || performance.now() < warmFrom) return;
+    if (!warmQueue) {
+      const seen = new Set();
+      warmQueue = [];
+      scene.traverse((o) => {
+        for (const m of [].concat(o.material || [])) {
+          for (const t of [m.map, m.emissiveMap, m.alphaMap]) {
+            if (!t || seen.has(t) || t.isRenderTargetTexture || !t.image?.width) continue;
+            seen.add(t);
+            warmQueue.push(t);
+          }
+        }
+      });
+    }
+    let budget = 3e5;
+    while (warmQueue.length && budget > 0) {
+      const t = warmQueue.shift();
+      if (renderer.properties.get(t).__version === t.version) continue; // (up already)
+      renderer.initTexture(t);
+      budget -= t.image.width * t.image.height;
+    }
+  }
+
   // Dev-only `?manual`: no render loop; frames happen only via __bb.advance(). The smoke
   // tests use it so software-rendered CI machines aren't drawing frames nobody looks at.
   const manualClock = import.meta.env.DEV && new URLSearchParams(location.search).has('manual');
@@ -1284,8 +1321,10 @@ async function main() {
       draw();
       const t1 = performance.now();
       debug.frame(t1, t1 - t0);
+      if (!firstFrame && warmQueue?.length !== 0) warmTextures();
       if (firstFrame) {
         firstFrame = false;
+        warmFrom = t1 + 1500;
         mark(`first frame drawn (it took ${Math.round(t1 - t0)} ms: textures go to the graphics card)`);
         setTimeout(paintAreas, 0);
         renderer.compileAsync(inspector.scene, inspector.camera); // (the held tape's shaders, before the first pick-up)
