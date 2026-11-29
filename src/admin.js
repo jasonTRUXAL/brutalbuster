@@ -190,6 +190,13 @@ export class AdminPanel {
     if (from === 'empty') return this._set([]);
     let day = this.day;
     if (from !== 'today') while (PATTERNS[((day % PATTERNS.length) + PATTERNS.length) % PATTERNS.length] !== from) day++;
+    // A day's first try at its nails doesn't always pass (the game then tries again), and
+    // a board made here is checked with this day's first slots, so start from the first
+    // try whose nails pass with those.
+    for (let attempt = 0; attempt < 10; attempt++) {
+      const pins = generateBoard(day, attempt).pins;
+      if (makeCustomBoard(this.day, { pins }).check.ok) return this._set(pins);
+    }
     this._set(generateBoard(day, 0).pins);
   }
 
