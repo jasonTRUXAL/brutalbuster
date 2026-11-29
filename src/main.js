@@ -27,6 +27,7 @@ import { PRICES, FILLER_PRIZES, customPrizes, prizePools, pickPrize, Collection 
 import { prizePicture } from './prize-models.js';
 import { applyCustomArt } from './prizes.js';
 import { CarSeat, CarDecor, SPOTS, dressCar, showPrizes, radioButtonAt } from './car.js';
+import { CarDresser } from './car-dress.js';
 import { CarRadio, RadioDisplay, radioTracks } from './radio.js';
 
 const ui = new UI();
@@ -253,31 +254,30 @@ async function main() {
     syncAddress();
   };
 
-  const press = isTouch ? 'Tap' : 'Click';
+  // (the hint is the action alone, in big letters: what a click or a tap does there)
   function describe(t) {
     if (t.kind === 'tape') {
       const s = plan.slots[t.slot];
-      return { title: s.video.title, aisle: shelfName(catalog.aisleById.get(s.video.aisle)) || s.section.label, hint: `${press} to pick up` };
+      return { title: s.video.title, aisle: shelfName(catalog.aisleById.get(s.video.aisle)) || s.section.label, hint: 'Pick up' };
     }
     if (t.kind === 'game') {
       const g = t.game;
-      const verb = g.kind === 'gacha' ? 'crouch down and play' : 'step up and play';
-      return { aisle: 'Prize corner', title: g.kind === 'gacha' ? `${g.title} capsule machine` : `${g.title} drop board`, hint: `${press} to ${verb}` };
+      return { aisle: 'Prize corner', title: g.kind === 'gacha' ? `${g.title} capsule machine` : `${g.title} drop board`, hint: 'Play' };
     }
-    if (t.kind === 'seat') return { aisle: 'Lounge', title: 'Couch', hint: `${press} to sit down` };
-    if (t.kind === 'car') return { aisle: 'Parking lot', title: 'Your car', hint: `${press} to get in` };
+    if (t.kind === 'seat') return { aisle: 'Lounge', title: 'Couch', hint: 'Sit' };
+    if (t.kind === 'car') return { aisle: 'Parking lot', title: 'Your car', hint: 'Get in' };
     if (t.kind === 'drivein') {
       const on = showtime(store.phase);
-      return { aisle: on ? 'Drive-in · now showing' : 'Drive-in · showtime at dusk', title: feature?.title || 'Your car', hint: on ? `${press} to get in and watch` : `${press} to get in` };
+      return { aisle: on ? 'Drive-in · now showing' : 'Drive-in · showtime at dusk', title: feature?.title || 'Your car', hint: on ? 'Watch' : 'Get in' };
     }
-    if (t.kind === 'return') return { aisle: 'Returns', title: 'Drop box', hint: `${press} to return “${carried.video.title}”` };
-    if (t.kind === 'checkout') return { aisle: 'Checkout', title: 'Rent this tape', hint: `${press} to check out “${carried.video.title}”` };
-    if (t.kind === 'counter') return { aisle: 'Checkout', title: '“Got your membership card?”', hint: `${press} to show it` };
+    if (t.kind === 'return') return { aisle: 'Returns', title: carried.video.title, hint: 'Return' };
+    if (t.kind === 'checkout') return { aisle: 'Checkout', title: carried.video.title, hint: 'Rent' };
+    if (t.kind === 'counter') return { aisle: 'Checkout', title: '“Got your membership card?”', hint: 'Show card' };
     if (t.kind === 'boxset') {
       const b = plan.boxes[t.box];
-      return { aisle: `${b.boxSet.videos.length}-tape box set`, title: b.boxSet.title, hint: `${press} to take out tape 1` };
+      return { aisle: `${b.boxSet.videos.length}-tape box set`, title: b.boxSet.title, hint: 'Open' };
     }
-    return { aisle: 'VCR', title: 'Insert tape', hint: `${press} to put in “${carried.video.title}”` };
+    return { aisle: 'VCR', title: carried.video.title, hint: 'Play' };
   }
 
   /** Point the crosshair at something (or nothing): highlight it and say what it is. */
@@ -314,18 +314,31 @@ async function main() {
   // ---- your car: get in (the driver's seat), look at the dash, the seats, the back shelf or
   // the windows, and choose what's on show in each spot
   const CAR_VIEWS = [
-    { id: 'dash', label: 'Dashboard' },
-    { id: 'seats', label: 'Front seats' },
+    { id: 'dash', label: 'Dash' },
+    { id: 'seats', label: 'Seats' },
     { id: 'back', label: 'Back seat' },
-    { id: 'shelf', label: 'Back shelf' },
+    { id: 'shelf', label: 'Shelf' },
     { id: 'windows', label: 'Windows' },
   ];
-  const carSpots = SPOTS;
   const atDriveIn = () => carSeat.car === store.driveIn.car;
-  const showCarPanel = () =>
-    atDriveIn()
-      ? ui.showDriveIn({ feature, live: showtime(store.phase) })
-      : ui.showCar({ views: CAR_VIEWS, view: carSeat.view, spots: carSpots, owned: collection.list().filter((p) => known.has(p.id)), decor: decor.spots });
+  // the tray of prizes, dragged onto the spots in view
+  const dresser = new CarDresser({
+    root: ui.car,
+    canvas,
+    camera,
+    spots: SPOTS,
+    known,
+    picture: (id) => known.has(id) && prizePicture(known.get(id), renderer),
+    onPlace: (spot, prize) => ui.handlers.carSpot?.(spot, prize),
+  });
+  function showCarPanel() {
+    if (atDriveIn()) {
+      dresser.hide();
+      return ui.showDriveIn({ feature, live: showtime(store.phase) });
+    }
+    ui.showCar({ views: CAR_VIEWS, view: carSeat.view });
+    dresser.show({ car: carSeat.car, view: carSeat.view, owned: collection.list(), decor: decor.spots });
+  }
   /** Get in your car: the one out front (to decorate it), or the drive-in's (to watch). */
   function enterCar(car = store.car) {
     if (carSeat.busy || arcade.busy || theater.busy) return;
@@ -353,6 +366,7 @@ async function main() {
   function leaveCar(viaGesture) {
     if (mode !== 'car' || !carSeat.car || carSeat.tween?.leaving) return;
     ui.car.classList.add('leaving');
+    dresser.hide();
     sound('door');
     const regrab = viaGesture && !isTouch && !controls.dragLook;
     if (regrab) controls.lock();
@@ -733,6 +747,7 @@ async function main() {
   let carDrag = null;
   canvas.addEventListener('pointerdown', (e) => {
     if (mode !== 'car' || !carSeat.seated || (e.pointerType === 'mouse' && e.button !== 0)) return;
+    if (dresser.pressScene(e)) return; // (on a prize that's on show: it's picked up, not a look round)
     carDrag = { id: e.pointerId, x: e.clientX, y: e.clientY, moved: 0 };
     canvas.setPointerCapture?.(e.pointerId);
   });
@@ -1141,6 +1156,7 @@ async function main() {
     arcade.update(dt, camera); // the machines, and the camera while crouching / seated
     theater.update(dt, camera); // the couch's camera, the tape playing
     carSeat.update(dt, camera); // getting in and out of your car
+    if (mode === 'car') dresser.frame(); // (the spots' rings follow the view)
     radio.update(camera.position, carSeat.car && carSeat.car === radio.car); // (muffled once you're out)
     showPrizes(store.car, camera.position.distanceToSquared(store.car.position) < 18 * 18);
     if (mode === 'walk') {
@@ -1227,7 +1243,7 @@ async function main() {
     // test hooks: inspect state and step the simulation deterministically
     window.__bb = {
       plan, catalog, controls, camera, scene, renderer, tapes, boxSets, openBox, swapTape, member, openCard, returnTape, checkOut, audio, inspector, store, arcade, ps1, culling, theater, setPS1, goToVideo, pickUp, putBack, grab, insertTape, sitDown, standUp, setMode, raySlot, aim, enterPlay, exitPlay,
-      carSeat, decor, collection, enterCar, carView, leaveCar, radio,
+      carSeat, decor, collection, dresser, enterCar, carView, leaveCar, radio,
       get mode() { return mode; },
       get hovered() { return hovered; },
       get target() { return target; },

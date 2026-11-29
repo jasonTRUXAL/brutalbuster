@@ -1,6 +1,6 @@
 // DOM overlays: splash, HUD, the hint bar, held-tape panel, the couch's Stand up, store directory.
 import { escapeHtml, makeCanvas } from './util.js';
-import { shelfName } from './catalog.js';
+import { shelfName, synopsis } from './catalog.js';
 import { mountGamePanel } from './arcade-ui.js';
 
 const $ = (sel, root = document) => root.querySelector(sel);
@@ -63,10 +63,6 @@ export class UI {
       b.blur();
       if (b.dataset.view) this.handlers.carView?.(b.dataset.view);
       else this.handlers[b.dataset.act]?.();
-    });
-    this.car.addEventListener('change', (e) => {
-      const sel = e.target.closest('select[data-spot]');
-      if (sel) this.handlers.carSpot?.(sel.dataset.spot, sel.value || null);
     });
     this.seat.addEventListener('click', (e) => {
       if (e.target.closest('[data-act="stand"]')) this.handlers.standUp?.();
@@ -200,15 +196,15 @@ export class UI {
     this.hints.dataset.show = show;
   }
 
-  /** The VCR's remote: `state` is { paused, subtitles, title }, or false to hide it. */
+  /** The VCR's remote: `state` is { paused, subtitles }, or false to hide it. (No title: it's on the screen.) */
   showRemote(state) {
-    const key = state ? `${state.paused}|${state.subtitles}|${state.title}` : '';
+    const key = state ? `${state.paused}|${state.subtitles}` : '';
     if (key === this.remoteKey) return;
     this.remoteKey = key;
     this.remote.hidden = !state;
     if (!state) return;
-    $('.remote-title', this.remote).textContent = state.title ? `▶ ${state.title}` : '';
-    $('.remote-pause', this.remote).textContent = state.paused ? '▶ Play' : '❚❚ Pause';
+    $('.remote-pause', this.remote).textContent = state.paused ? '▶' : '❚❚';
+    $('[data-remote="pause"]', this.remote).setAttribute('aria-label', state.paused ? 'Play' : 'Pause');
     $('[data-remote="subtitles"]', this.remote).setAttribute('aria-pressed', String(state.subtitles));
   }
 
@@ -229,7 +225,6 @@ export class UI {
 
   /** The control panel for the machine being played. */
   showPlay(game, { isTouch }) {
-    $('.pp-kind', this.play).textContent = game.kind === 'gacha' ? 'Capsule machine' : 'Street game';
     $('.pp-title', this.play).textContent = game.title;
     $('.pp-sub', this.play).textContent = game.subtitle;
     $('[data-act="stand"] kbd', this.play).hidden = isTouch;
@@ -248,42 +243,13 @@ export class UI {
     this.playRefresh = null;
   }
 
-  /**
-   * Your car's panel, for one view (`view`: 'dash' | 'seats' | 'windows'): a picker per
-   * spot there, of the prizes you've got of that kind (`owned`: [{ id, name, type,
-   * count }]); `decor` is what's where ({ spotId: prizeId }). A prize can be in as many
-   * spots as you've got of it.
-   */
-  showCar({ views, view, spots, owned, decor }) {
+  /** Your car's panel: the view tabs (the tray of prizes under them is car-dress.js's). */
+  showCar({ views, view }) {
     this.car.classList.remove('drivein');
-    $('.pp-kind', this.car).textContent = 'Parking lot';
     $('.pp-title', this.car).textContent = 'Your car';
-    $('.pp-sub', this.car).textContent = 'Put your prizes on show: figurines on the dash and the back shelf, pins on the seats, stickers in the windows and on the bumper. Drag to look around.';
+    $('.pp-sub', this.car).textContent = '';
     $('.car-views', this.car).innerHTML = views
       .map((v) => `<button class="btn ${v.id === view ? '' : 'ghost'}" type="button" role="tab" aria-selected="${v.id === view}" data-view="${v.id}">${escapeHtml(v.label)}</button>`)
-      .join('');
-    const used = {};
-    for (const id of Object.values(decor)) used[id] = (used[id] || 0) + 1;
-    const here = spots.filter((s) => s.view === view);
-    const kind = here[0]?.type;
-    const mine = owned.filter((p) => p.type === kind);
-    const box = $('.car-spots', this.car);
-    if (!mine.length) {
-      const what = { figurine: 'figurines', pin: 'pins', sticker: 'stickers' }[kind];
-      box.innerHTML = `<p class="cp-empty">No ${what} yet. Win some in the prize corner, by the door inside.</p>`;
-      return;
-    }
-    box.innerHTML = here
-      .map((s) => {
-        const on = decor[s.id] || '';
-        const options = mine
-          .map((p) => {
-            const free = p.count - (used[p.id] || 0) + (on === p.id ? 1 : 0);
-            return `<option value="${escapeHtml(p.id)}"${on === p.id ? ' selected' : ''}${free > 0 ? '' : ' disabled'}>${escapeHtml(p.name)}${p.count > 1 ? ` (${p.count})` : ''}</option>`;
-          })
-          .join('');
-        return `<label class="car-spot"><span>${escapeHtml(s.label)}</span><select data-spot="${escapeHtml(s.id)}"><option value="">(empty)</option>${options}</select></label>`;
-      })
       .join('');
   }
 
@@ -292,18 +258,16 @@ export class UI {
     const row = $('.car-radio', this.car);
     row.hidden = !tracks;
     row.classList.toggle('off', !on);
-    $('.cr-title', row).textContent = on ? title : `${title} (muted)`;
+    $('.cr-title', row).textContent = title; // (muted: greyed out, and the button says Unmute)
     $('[data-act="radioToggle"]', row).textContent = on ? 'Mute' : 'Unmute';
   }
 
   /** In your car at the drive-in: what's on (`feature`), and whether it's showtime (`live`). */
   showDriveIn({ feature, live }) {
     this.car.classList.add('drivein');
-    $('.pp-kind', this.car).textContent = 'The drive-in';
     $('.pp-title', this.car).textContent = feature?.title || 'Nothing tonight';
-    $('.pp-sub', this.car).textContent = live ? 'Tonight’s feature. Sit back: drag to look around, and the remote works here too.' : 'Showtime at dusk. Come back tonight!';
+    $('.pp-sub', this.car).textContent = live ? '' : 'Showtime at dusk';
     $('.car-views', this.car).innerHTML = '';
-    $('.car-spots', this.car).innerHTML = '';
   }
 
   /** What the crosshair is on ({ aisle, title, hint }), or null: the hint bar says. */
@@ -341,7 +305,9 @@ export class UI {
     $('.ip-aisle .name').textContent = shelfName(aisle).toUpperCase();
     $('.ip-title').textContent = video.title;
     $('.ip-meta').textContent = [video.year, video.duration].filter(Boolean).join('  ·  ');
-    $('.ip-desc').textContent = video.description || 'No synopsis on file.';
+    const blurb = synopsis(video.description);
+    $('.ip-desc').textContent = blurb;
+    $('.ip-desc').hidden = !blurb;
     $('[data-act="grab"]', p).disabled = !canGrab;
     const yt = $('.ip-yt');
     yt.hidden = !video.youtubeId;
@@ -377,6 +343,20 @@ export class UI {
       nav.querySelectorAll('button').forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
       render();
     });
+    // the row scrolls sideways: its ends fade where there are more aisles past them, and a
+    // mouse wheel scrolls it too
+    const edges = () => {
+      nav.classList.toggle('more-l', nav.scrollLeft > 2);
+      nav.classList.toggle('more-r', nav.scrollLeft + nav.clientWidth < nav.scrollWidth - 2);
+    };
+    nav.addEventListener('scroll', edges, { passive: true });
+    window.addEventListener('resize', edges);
+    nav.addEventListener('wheel', (e) => {
+      if (Math.abs(e.deltaY) <= Math.abs(e.deltaX) || nav.scrollWidth <= nav.clientWidth) return;
+      e.preventDefault();
+      nav.scrollLeft += e.deltaY;
+    });
+    this._dirEdges = edges;
     const input = $('input', this.directory);
     input.addEventListener('input', () => {
       this.dirState.q = input.value.trim().toLowerCase();
@@ -426,6 +406,7 @@ export class UI {
 
   openDirectory() {
     this.renderDirectory?.();
+    requestAnimationFrame(() => this._dirEdges?.()); // (once it's laid out)
     const input = $('input', this.directory);
     setTimeout(() => input.focus({ preventScroll: true }), 30);
   }
@@ -459,14 +440,34 @@ export class UI {
     setTimeout(() => t.remove(), 4000);
   }
 
-  /** A "+15 TOKENS · Day 2 in a row" pop-up. */
+  /**
+   * A "+15 TOKENS · Day 2 in a row" pop-up. Ones that come together (the welcome and the
+   * day's visit, on Enter) make one pop-up: the total, and the biggest one's reason.
+   */
   toast(event) {
     if (!event?.amount) return;
-    const t = document.createElement('div');
-    t.className = 'toast';
-    t.innerHTML = `<b>${event.amount > 0 ? '+' : '−'}${Math.abs(event.amount)} TOKEN${Math.abs(event.amount) === 1 ? '' : 'S'}</b>${escapeHtml(event.note || '')}`;
-    this.toasts.appendChild(t);
-    setTimeout(() => t.remove(), 4000);
+    const now = performance.now();
+    const last = this._lastToast;
+    let t;
+    if (last && now - last.at < 1500 && last.el.isConnected && Math.sign(last.amount) === Math.sign(event.amount)) {
+      t = last.el;
+      last.amount += event.amount;
+      if (Math.abs(event.amount) > Math.abs(last.top)) [last.top, last.note] = [event.amount, event.note];
+      clearTimeout(last.timer);
+      t.style.animation = 'none';
+      void t.offsetWidth; // (so the fade-out starts over)
+      t.style.animation = '';
+    } else {
+      t = document.createElement('div');
+      t.className = 'toast';
+      this.toasts.appendChild(t);
+      this._lastToast = { el: t, amount: event.amount, top: event.amount, note: event.note };
+    }
+    const l = this._lastToast;
+    l.at = now;
+    const n = Math.abs(l.amount);
+    t.innerHTML = `<b>${l.amount > 0 ? '+' : '−'}${n} TOKEN${n === 1 ? '' : 'S'}</b>${escapeHtml(l.note || '')}`;
+    l.timer = setTimeout(() => t.remove(), 4000);
   }
 
   /** Fill in the membership card from the member's state (see membership.js). */
@@ -478,7 +479,7 @@ export class UI {
     $('.cp-streak', c).textContent = String(s.streak);
     $('.cp-best', c).textContent = String(s.best);
     $('.cp-visits', c).textContent = String(s.visits);
-    $('.cp-hours', c).textContent = hoursMinutes(s.watchSec);
+    $('.cp-hours', c).innerHTML = hoursMinutes(s.watchSec);
     // the last two weeks, a stamp for each day you came in (today last)
     const stamps = $('.cp-stamps', c);
     stamps.innerHTML = '';
@@ -492,17 +493,19 @@ export class UI {
       stamps.appendChild(dot);
     }
     const r = rewards;
-    $('.cp-earn-list', c).innerHTML = [
-      `Come in each day: <b>${r.VISIT}</b> tokens, plus <b>${r.STREAK_STEP}</b> more for each day in a row (up to <b>+${r.STREAK_CAP}</b>)`,
-      `Streak bonuses at ${Object.entries(r.MILESTONES).map(([d, n]) => `${d} days (<b>${n}</b>)`).join(', ')}`,
-      `Watch tapes in the lounge: <b>1</b> token every ${r.WATCH_MINUTES} minutes, up to <b>${r.WATCH_DAILY_CAP}</b> a day`,
-      `Watch a tape to the end: <b>${r.FINISH}</b> tokens (${r.FINISH_DAILY_CAP} times a day)`,
-      `Return a tape through the drop box: <b>${r.RETURN}</b> (${r.RETURN_DAILY_CAP} a day)`,
-    ].map((li) => `<li>${li}</li>`).join('');
+    // (named as the token pop-ups name them; the coin's the same as on the machines)
+    const coin = (n) => `<span class="price"><span class="token-coin" aria-hidden="true"></span>${n}</span>`;
+    $('.cp-earn', c).innerHTML = [
+      ['Daily visit', `+${r.STREAK_STEP} a day in a row, up to +${r.STREAK_CAP}`, r.VISIT],
+      ['Streak bonus', `${Object.keys(r.MILESTONES)[0]} days in a row; more at ${Object.keys(r.MILESTONES).slice(1).join(', ')}`, Object.values(r.MILESTONES)[0]],
+      ['In the lounge', `Every ${r.WATCH_MINUTES} min, ${r.WATCH_DAILY_CAP} a day`, 1],
+      ['Watched to the end', `${r.FINISH_DAILY_CAP} a day`, r.FINISH],
+      ['Be kind, rewind', `The drop box, ${r.RETURN_DAILY_CAP} a day`, r.RETURN],
+    ].map(([what, how, n]) => `<li><span>${what}<small>${how}</small></span>${coin(n)}</li>`).join('');
     const list = $('.cp-history', c);
     list.innerHTML = s.history.length
       ? s.history.map((h) => `<li><span class="t">${escapeHtml(h.title)}</span><span class="m${h.finished ? ' done' : ''}">${h.finished ? '✓ ' : ''}${hoursMinutes(h.watchSec)}</span></li>`).join('')
-      : '<li class="empty">Nothing yet. Grab a tape and take it to the VCR in the lounge.</li>';
+      : '<li class="empty">Nothing yet.</li>';
   }
 
   /**
@@ -512,7 +515,7 @@ export class UI {
   showPrizes(items, picture) {
     const box = $('.cp-prizes', this.card);
     if (!items.length) {
-      box.innerHTML = '<p class="cp-empty">Nothing yet. Every play in the prize corner (by the door) wins one.</p>';
+      box.innerHTML = '<p class="cp-empty">Nothing yet.</p>';
       return;
     }
     box.innerHTML = items
@@ -557,9 +560,13 @@ export class UI {
   }
 }
 
+/** The lounge time, as markup: 0m · 45m · 1h · 1h 40m · 16h 40m · 120h (past 10 hours, whole hours). */
 function hoursMinutes(sec) {
   const m = Math.floor(sec / 60);
-  return m >= 60 ? `${Math.floor(m / 60)}h ${String(m % 60).padStart(2, '0')}m` : `${m}m`;
+  const h = Math.floor(m / 60);
+  const unit = (n, u) => `${n}<small>${u}</small>`;
+  if (!h) return unit(m, 'm');
+  return h >= 10 || !(m % 60) ? unit(h, 'h') : `${unit(h, 'h')}${unit(m % 60, 'm')}`;
 }
 
 function titleCase(s) {

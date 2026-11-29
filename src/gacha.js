@@ -23,7 +23,7 @@ export class GachaGame {
     this.hooks = hooks;
     this.title = refs.theme.title;
     this.price = hooks.price(this);
-    this.subtitle = `${refs.theme.line.toLowerCase()} · ${this.price} tokens a turn`;
+    this.subtitle = refs.theme.line.toLowerCase();
     this.onPrize = hooks.onPrize;
     this.onChange = hooks.onChange;
     this.broke = false; // the last try didn't have the tokens

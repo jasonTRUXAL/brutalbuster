@@ -433,12 +433,24 @@ test('out of the front door to your car: get in, put a prize on the dash, get ou
   await page.keyboard.press('KeyE');
   await advance(page, 1.3);
   expect(await page.evaluate(() => window.__bb.mode)).toBe('car');
-  await expect(page.locator('#car .car-spot')).toHaveCount(5); // (the dashboard's five spots)
-  await page.locator('#car select[data-spot="dash-2"]').selectOption('filler-figurine-burger');
+  // the tray: tap the burger, and a ring comes up on each of the dashboard's five spots; tap one
+  const burger = page.locator('#car .car-tile[data-prize="filler-figurine-burger"]');
+  await burger.click();
+  await expect(page.locator('#car .car-mark:not([hidden])')).toHaveCount(5);
+  await page.locator('#car .car-mark[data-spot="dash-2"]').click();
   await expect.poll(() => page.evaluate(() => window.__bb.store.car.userData.spots['dash-2'].children.length)).toBe(1);
   expect(await page.evaluate(() => JSON.parse(localStorage.getItem('bb.car'))), 'kept in this browser').toEqual({ 'dash-2': 'filler-figurine-burger' });
+  await expect(page.locator('#car .car-marks')).toBeHidden();
   // one burger: it can't go in two places at once
-  await expect(page.locator('#car select[data-spot="dash-1"] option[value="filler-figurine-burger"]')).toHaveAttribute('disabled', '');
+  await expect(burger).toBeDisabled();
+  // drag it off the dash (anywhere but a ring): it's taken down, back in the tray
+  const at = await page.evaluate(() => window.__bb.dresser._screen('dash-2'));
+  await page.mouse.move(at.x, at.y);
+  await page.mouse.down();
+  await page.mouse.move(at.x, at.y - 200, { steps: 6 });
+  await page.mouse.up();
+  expect(await page.evaluate(() => window.__bb.decor.spots), 'taken down').toEqual({});
+  await expect(burger).toBeEnabled();
   await page.locator('#car [data-view="windows"]').click();
   await advance(page, 1.3);
   await expect(page.locator('#car .cp-empty')).toContainText('No stickers yet');
@@ -818,10 +830,10 @@ test('Grab a tape, carry it to the lounge VCR, and it plays on the big screen', 
       const at = { couches: [L.x1 - 0.8, L.screen.z, 0], vcr: [L.cabinet.x + L.cabinet.d / 2 + 0.55, L.vcr.z, -0.3] }[w];
       bb.controls.teleport(at[0], at[1], Math.PI / 2, at[2]);
       bb.advance(0.1);
-      return document.querySelector('#hints').dataset.show === 'target' ? document.querySelector('.ht-title').textContent : null;
+      return document.querySelector('#hints').dataset.show === 'target' ? document.querySelector('.ht-aisle').textContent : null;
     }, where);
   expect(await stand('couches')).toBeNull();
-  expect(await stand('vcr')).toBe('Insert tape');
+  expect(await stand('vcr')).toBe('VCR');
 
   // The player was set up while the store loaded, and putting a tape in adds nothing to
   // the page (adding a frame mid-click can make the browser let go of the mouse).
@@ -934,7 +946,7 @@ test("the VCR's remote: on the couch or at the VCR, R / Space / T", async ({ sto
   await page.keyboard.press('Space');
   await page.keyboard.press('KeyT');
   await page.evaluate(() => window.__bb.advance(0.05));
-  await expect(page.locator('.remote-pause')).toHaveText('▶ Play');
+  await expect(page.locator('[data-remote="pause"]')).toHaveAttribute('aria-label', 'Play');
   await expect(page.locator('[data-remote="subtitles"]')).toHaveAttribute('aria-pressed', 'true');
   await page.locator('[data-remote="pause"]').click();
   await page.locator('[data-remote="subtitles"]').click();
@@ -1073,7 +1085,7 @@ const faceMachine = (page, kind, back = 1.3) =>
 test('gacha: crouch down, turn the crank, get a capsule, stand up', async ({ store: page }, testInfo) => {
   test.skip(isPhone(testInfo), 'touch version below');
   const title = await faceMachine(page, 'gacha');
-  await expect(page.locator('#hints .hint-target')).toContainText('crouch down and play');
+  await expect(page.locator('#hints .ht-act')).toHaveText('Play');
   await page.evaluate(() => {
     window.__prizes = [];
     window.addEventListener('bb:prize', (e) => window.__prizes.push(e.detail));
@@ -1110,7 +1122,7 @@ test('gacha: crouch down, turn the crank, get a capsule, stand up', async ({ sto
 test('Moose Droppings: step up, aim, drop, the ball drifts down and wins a prize', async ({ store: page }, testInfo) => {
   test.skip(isPhone(testInfo), 'touch play is covered by the gacha phone test (same panel)');
   await faceMachine(page, 'droppings', 1.7);
-  await expect(page.locator('#hints .hint-target')).toContainText('step up and play');
+  await expect(page.locator('#hints .ht-act')).toHaveText('Play');
   await page.keyboard.press('e');
   await advance(page, 0.9);
   const info = await page.evaluate(() => {

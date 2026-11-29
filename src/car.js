@@ -59,21 +59,23 @@ const SIDE_GLASS = IN - 0.015; // the side windows' plane (in the middle of the 
  * the back shelf, facing back; pins are on the seats, facing forward; stickers are inside
  * the glass, or on the back bumper, facing out.
  */
+// (labelled within their view's tab, so just which one: "Left", not "Back shelf, left")
+const cap = (s) => s[0].toUpperCase() + s.slice(1);
 export const SPOTS = [
-  ...[-0.08, 0.1, 0.28, 0.46, 0.64].map((z, i) => ({ id: `dash-${i + 1}`, label: `Dashboard ${i + 1}`, type: 'figurine', view: 'dash', at: [0.56, DASH_TOP, z], yaw: -Math.PI / 2, size: 0.14 })),
-  ...[['left', -0.45], ['middle', 0], ['right', 0.45]].map(([side, z]) => ({ id: `shelf-${side}`, label: `Back shelf, ${side}`, type: 'figurine', view: 'shelf', at: [-1.58, SHELF_Y, z], yaw: -Math.PI / 2, size: 0.12 })),
-  ...[['driver', -1, "Driver's"], ['passenger', 1, 'Passenger']].flatMap(([id, s, name]) => [
-    { id: `seat-${id}`, label: `${name} seat`, type: 'pin', view: 'seats', at: [...onSeat(FRONT_SEAT, 0.55, 0.006), s * SEAT_Z], yaw: Math.PI / 2, tilt: -FRONT_SEAT.lean, size: 0.16 },
+  ...[-0.08, 0.1, 0.28, 0.46, 0.64].map((z, i) => ({ id: `dash-${i + 1}`, label: `${i + 1}`, type: 'figurine', view: 'dash', at: [0.56, DASH_TOP, z], yaw: -Math.PI / 2, size: 0.14 })),
+  ...[['left', -0.45], ['middle', 0], ['right', 0.45]].map(([side, z]) => ({ id: `shelf-${side}`, label: cap(side), type: 'figurine', view: 'shelf', at: [-1.58, SHELF_Y, z], yaw: -Math.PI / 2, size: 0.12 })),
+  ...[['driver', -1, 'Driver'], ['passenger', 1, 'Passenger']].flatMap(([id, s, name]) => [
+    { id: `seat-${id}`, label: name, type: 'pin', view: 'seats', at: [...onSeat(FRONT_SEAT, 0.55, 0.006), s * SEAT_Z], yaw: Math.PI / 2, tilt: -FRONT_SEAT.lean, size: 0.16 },
     { id: `headrest-${id}`, label: `${name} headrest`, type: 'pin', view: 'seats', at: [...headrestAt(0.5, -0.01 + 0.005), s * SEAT_Z], yaw: Math.PI / 2, tilt: -FRONT_SEAT.lean, size: 0.11 },
   ]),
-  ...[['left', -0.42], ['middle', 0], ['right', 0.42]].map(([side, z]) => ({ id: `seat-back-${side}`, label: `Back seat, ${side}`, type: 'pin', view: 'back', at: [...onSeat(BACK_SEAT, 0.5, 0.006), z], yaw: Math.PI / 2, tilt: -BACK_SEAT.lean, size: 0.14 })),
-  ...[['left', -0.5], ['middle', 0], ['right', 0.5]].map(([side, z]) => ({ id: `window-back-${side}`, label: `Back window, ${side}`, type: 'sticker', view: 'windows', at: backSticker(z), yaw: -Math.PI / 2, tilt: BACK_GLASS.slope - Math.PI / 2, size: 0.28 })),
-  { id: 'window-left-front', label: "Driver's window", type: 'sticker', view: 'windows', at: [0, 1.16, -SIDE_GLASS + 0.02], yaw: Math.PI, size: 0.3 },
-  { id: 'window-left-back', label: 'Left back window', type: 'sticker', view: 'windows', at: [-0.8, 1.15, -SIDE_GLASS + 0.02], yaw: Math.PI, size: 0.3 },
-  { id: 'window-right-front', label: 'Passenger window', type: 'sticker', view: 'windows', at: [0, 1.16, SIDE_GLASS - 0.02], yaw: 0, size: 0.3 },
-  { id: 'window-right-back', label: 'Right back window', type: 'sticker', view: 'windows', at: [-0.8, 1.15, SIDE_GLASS - 0.02], yaw: 0, size: 0.3 },
-  { id: 'bumper-left', label: 'Bumper, left', type: 'sticker', view: 'windows', at: [-L / 2 - BUMPER - 0.02, 0.35, -0.45], yaw: -Math.PI / 2, size: 0.2 },
-  { id: 'bumper-right', label: 'Bumper, right', type: 'sticker', view: 'windows', at: [-L / 2 - BUMPER - 0.02, 0.35, 0.45], yaw: -Math.PI / 2, size: 0.2 },
+  ...[['left', -0.42], ['middle', 0], ['right', 0.42]].map(([side, z]) => ({ id: `seat-back-${side}`, label: cap(side), type: 'pin', view: 'back', at: [...onSeat(BACK_SEAT, 0.5, 0.006), z], yaw: Math.PI / 2, tilt: -BACK_SEAT.lean, size: 0.14 })),
+  ...[['left', -0.5], ['middle', 0], ['right', 0.5]].map(([side, z]) => ({ id: `window-back-${side}`, label: `Rear ${side}`, type: 'sticker', view: 'windows', at: backSticker(z), yaw: -Math.PI / 2, tilt: BACK_GLASS.slope - Math.PI / 2, size: 0.28 })),
+  { id: 'window-left-front', label: 'Driver', type: 'sticker', view: 'windows', at: [0, 1.16, -SIDE_GLASS + 0.02], yaw: Math.PI, size: 0.3 },
+  { id: 'window-left-back', label: 'Behind driver', type: 'sticker', view: 'windows', at: [-0.8, 1.15, -SIDE_GLASS + 0.02], yaw: Math.PI, size: 0.3 },
+  { id: 'window-right-front', label: 'Passenger', type: 'sticker', view: 'windows', at: [0, 1.16, SIDE_GLASS - 0.02], yaw: 0, size: 0.3 },
+  { id: 'window-right-back', label: 'Behind passenger', type: 'sticker', view: 'windows', at: [-0.8, 1.15, SIDE_GLASS - 0.02], yaw: 0, size: 0.3 },
+  { id: 'bumper-left', label: 'Bumper left', type: 'sticker', view: 'windows', at: [-L / 2 - BUMPER - 0.02, 0.35, -0.45], yaw: -Math.PI / 2, size: 0.2 },
+  { id: 'bumper-right', label: 'Bumper right', type: 'sticker', view: 'windows', at: [-L / 2 - BUMPER - 0.02, 0.35, 0.45], yaw: -Math.PI / 2, size: 0.2 },
 ];
 
 /**
@@ -158,7 +160,8 @@ export function buildCar(color = 0x1f6f78) {
   const lit = new THREE.MeshBasicMaterial({ vertexColors: true, toneMapped: false });
   const glass = new THREE.MeshStandardMaterial({ color: 0x9fc4e0, roughness: 0.05, metalness: 0.1, transparent: true, opacity: 0.2, depthWrite: false, side: THREE.DoubleSide, forceSinglePass: true });
   const paint = Batcher.paint(body, color);
-  const trim = Batcher.paint(body, 0x1a1a1e); // bumpers, wheel wells, the dash
+  const trim = Batcher.paint(body, 0x1a1a1e); // the dash, handles, grille
+  const bumper = Batcher.paint(body, 0x6e7178); // grey plastic: light enough to see a sticker's on it after dark
   const dark = Batcher.paint(body, 0x0e0e12);
   const seat = Batcher.paint(body, 0x4a3a48);
   const carpet = Batcher.paint(body, 0x2c2a32);
@@ -199,10 +202,10 @@ export function buildCar(color = 0x1f6f78) {
   box(dark, COWL - 0.08, COWL - 0.02, 0.29, 0.925, -IN, IN); // bulkhead
   box(trim, COWL - 0.04, COWL + 0.06, 0.92, BELT, -IN + 0.04, IN - 0.04); // the scuttle, under the windscreen's foot
   // bumpers (standing out from the body's ends and sides) and a rubbing strip along each side
-  box(trim, L / 2 - 0.04, L / 2 + BUMPER, 0.24, 0.46, -W / 2 - 0.02, W / 2 + 0.02);
-  box(trim, -L / 2 - BUMPER, -L / 2 + 0.04, 0.24, 0.46, -W / 2 - 0.02, W / 2 + 0.02);
+  box(bumper, L / 2 - 0.04, L / 2 + BUMPER, 0.24, 0.46, -W / 2 - 0.02, W / 2 + 0.02);
+  box(bumper, -L / 2 - BUMPER, -L / 2 + 0.04, 0.24, 0.46, -W / 2 - 0.02, W / 2 + 0.02);
   for (const s of [-1, 1]) {
-    box(trim, AXLES[0] + ARCH + 0.02, AXLES[1] - ARCH - 0.02, 0.54, 0.6, s > 0 ? W / 2 - 0.02 : -W / 2 - 0.025, s > 0 ? W / 2 + 0.025 : -W / 2 + 0.02);
+    box(bumper, AXLES[0] + ARCH + 0.02, AXLES[1] - ARCH - 0.02, 0.54, 0.6, s > 0 ? W / 2 - 0.02 : -W / 2 - 0.025, s > 0 ? W / 2 + 0.025 : -W / 2 + 0.02);
     for (const x of [-0.3, -1.16]) box(trim, x - 0.06, x + 0.06, 0.84, 0.865, s > 0 ? W / 2 - 0.02 : -W / 2 - 0.02, s > 0 ? W / 2 + 0.02 : -W / 2 + 0.02); // door handles
     // the door mirror, on an arm off the windscreen's foot
     box(paint, 0.72, 0.8, 0.99, 1.09, s * (W / 2 + 0.03) - 0.07, s * (W / 2 + 0.03) + 0.07);

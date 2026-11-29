@@ -114,3 +114,27 @@ export function addArea(catalog, { id, name, color }, raw) {
 
 /** What to call a tape's shelf: "Horror" on the sales floor, "Streams · 2026" elsewhere. */
 export const shelfName = (aisle) => [aisle?.areaName, aisle?.name].filter(Boolean).join(' · ');
+
+// A line of a YouTube description that's not about the video: links, the sponsor read,
+// the channel's sign-off, thanks, chapter times, and the empty headings over them.
+const NOT_SYNOPSIS = [
+  /https?:\/\/|www\.|bit\.ly|\.app\.link|»/i,
+  /sponsor|hello ?fresh|free meals|\bcode [A-Z0-9]{5,}|patreon|^\s*my second|second channel|epidemic sound|background music/i,
+  /^\s*(special )?thanks?\b|^\s*thank you\b/i,
+  /^\s*\d{1,2}:\d{2}/,
+  /^\s*(other links|website|special thanks|links|music|credits)\s*:?\s*$/i,
+  /^\s*▼.*▼\s*$/, // ("▼Stream Guide▼", over the stream's chapters)
+];
+
+/**
+ * The held tape's blurb: the description, less what isn't about the video (see
+ * NOT_SYNOPSIS), a paragraph a line. '' when nothing's left.
+ */
+export function synopsis(description = '') {
+  return description
+    .split('\n')
+    .filter((line) => !NOT_SYNOPSIS.some((re) => re.test(line)))
+    .join('\n')
+    .replace(/\n\s*\n+/g, '\n')
+    .trim();
+}

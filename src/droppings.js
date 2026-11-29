@@ -53,7 +53,7 @@ export class DroppingsGame {
     this.kind = 'droppings';
     this.title = 'MOOSE DROPPINGS';
     this.price = hooks.price(this);
-    this.subtitle = `Today's board #${refs.board.number} · ${refs.board.pattern} · ${this.price} tokens a drop`;
+    this.subtitle = `Today's board #${refs.board.number} · ${refs.board.pattern}`;
     this.onPrize = onPrize;
     this.onChange = onChange;
     this.broke = false;

@@ -4,14 +4,17 @@ import { escapeHtml } from './util.js';
 
 const $ = (sel, root) => root.querySelector(sel);
 
-/** "You got the Tape Pal sticker! (your 2nd)" */
+/** "You got Tape Pal sticker! ×2" (the count once you've more than one) */
 function wonLine(r) {
   if (!r?.prize) return '';
-  const nth = r.count > 1 ? ` <span class="pp-soon">You've got ${r.count} of these now.</span>` : ' <span class="pp-soon">New in your collection (the token count opens it).</span>';
-  return `You got: <b>${escapeHtml(r.prize.name)}</b>!${nth}`;
+  return `You got <b>${escapeHtml(r.prize.name)}</b>!${r.count > 1 ? ` <span class="pp-count">×${r.count}</span>` : ''}`;
 }
 
-const brokeLine = (game) => `Not enough tokens: a play is <b>${game.price}</b>. Come back tomorrow, or watch a tape in the lounge.`;
+const brokeLine = () => 'Not enough tokens.';
+
+/** A play's price: a coin and the number (the "−10 tokens" toast spells it out when you pay). */
+const price = (n) => `<span class="price"><span class="token-coin" aria-hidden="true"></span>${n}</span>`;
+const key = (isTouch) => (isTouch ? '' : ' <kbd>Space</kbd>');
 
 export function mountGamePanel(el, game, { isTouch }) {
   el.innerHTML = '';
@@ -21,7 +24,7 @@ export function mountGamePanel(el, game, { isTouch }) {
 
 function gachaPanel(el, game, isTouch) {
   el.innerHTML = `
-    <button class="btn primary big pp-main" type="button">Turn the crank · ${game.price} tokens ${isTouch ? '' : '<kbd>Space</kbd>'}</button>
+    <button class="btn primary big pp-main" type="button" aria-label="Crank: ${game.price} tokens">Crank ${price(game.price)}${key(isTouch)}</button>
     <p class="pp-result" hidden></p>
     <p class="pp-meta"></p>`;
   const btn = $('.pp-main', el);
@@ -32,22 +35,19 @@ function gachaPanel(el, game, isTouch) {
     btn.disabled = game.busy;
     if (game.broke) {
       result.hidden = false;
-      result.innerHTML = brokeLine(game);
+      result.innerHTML = brokeLine();
     } else if (game.result) {
       result.hidden = false;
       result.innerHTML = `<span class="pp-dot" style="background:${escapeHtml(game.result.color)}"></span>${wonLine(game.result) || `A <b>${escapeHtml(game.result.colorName)}</b> capsule!`}`;
     } else result.hidden = true;
-    meta.textContent = `${game.capsulesLeft} capsules left in the machine${game.restocked ? ' · just restocked!' : ''}`;
+    meta.textContent = `${game.capsulesLeft} left${game.restocked ? ' · restocked!' : ''}`;
   };
 }
 
 function droppingsPanel(el, game, isTouch) {
-  const hint = isTouch ? 'Slide to pick your spot, then drop.' : 'Aim with the mouse or <kbd>←</kbd><kbd>→</kbd>, then drop.';
   el.innerHTML = `
-    <p class="pp-hint">${hint}</p>
-    <label class="pp-aim"><span class="pp-label">Drop spot</span>
-      <input type="range" min="-100" max="100" step="1" aria-label="Drop spot" /></label>
-    <button class="btn primary big pp-main" type="button">Drop · ${game.price} tokens ${isTouch ? '' : '<kbd>Space</kbd>'}</button>
+    <label class="pp-aim"><input type="range" min="-100" max="100" step="1" aria-label="Drop spot" /></label>
+    <button class="btn primary big pp-main" type="button" aria-label="Drop: ${game.price} tokens">Drop ${price(game.price)}${key(isTouch)}</button>
     <p class="pp-msg"></p>
     <p class="pp-meta"></p>`;
   const btn = $('.pp-main', el);
@@ -60,8 +60,10 @@ function droppingsPanel(el, game, isTouch) {
     btn.disabled = game.busy;
     if (document.activeElement !== slider) slider.value = Math.round((game.aim / game.aimRange) * 100);
     slider.disabled = game.busy;
-    msg.innerHTML = game.broke ? brokeLine(game) : game.result ? `${escapeHtml(game.message)} ${wonLine(game.result)}` : escapeHtml(game.message);
+    // (a win replaces the instructions rather than adding to them)
+    const won = game.result && wonLine(game.result);
+    msg.innerHTML = game.broke ? brokeLine() : won ? `${game.result.jackpot ? '★ Jackpot! ' : ''}${won}` : escapeHtml(game.message);
     msg.classList.toggle('hot', Boolean(game.result) && !game.broke);
-    meta.textContent = `New nails every day · drops ${game.stats.drops} · jackpots ${game.stats.jackpots}`;
+    meta.textContent = `Drops ${game.stats.drops} · Jackpots ${game.stats.jackpots}`;
   };
 }

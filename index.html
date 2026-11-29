@@ -31,21 +31,24 @@
       <div id="joystick"><div class="knob"></div></div>
     </div>
 
-    <!-- The bottom of the screen: the VCR's remote when it's out, and the hint bar. The
+    <!-- The bottom of the screen: the VCR's remote and Stand up (in one row), and the hint bar. The
          hint bar (what you're aiming at, the keys, and the store's buttons) shows once
          you've been still for a moment and hides again as soon as you move. -->
     <div id="bottom">
-      <!-- The VCR's remote: on the couch, or at the VCR, while a tape plays -->
-      <section id="remote" hidden>
-        <div class="remote" role="group" aria-label="VCR">
-          <span class="remote-title"></span>
-          <div class="remote-buttons">
-            <button class="btn" data-remote="rewind" type="button">◀◀ 5s <kbd>R</kbd></button>
-            <button class="btn" data-remote="pause" type="button"><span class="remote-pause">Pause</span> <kbd>Space</kbd></button>
-            <button class="btn" data-remote="subtitles" type="button" aria-pressed="false">Subtitles <kbd>T</kbd></button>
+      <div class="bottom-row">
+        <!-- The VCR's remote: on the couch, or at the VCR, while a tape plays -->
+        <section id="remote" hidden>
+          <div class="remote" role="group" aria-label="VCR">
+            <button class="btn" data-remote="rewind" type="button" aria-label="Rewind 5 seconds">◀◀ <kbd>R</kbd></button>
+            <button class="btn" data-remote="pause" type="button" aria-label="Pause"><span class="remote-pause">❚❚</span> <kbd>Space</kbd></button>
+            <button class="btn" data-remote="subtitles" type="button" aria-pressed="false" aria-label="Subtitles">CC <kbd>T</kbd></button>
           </div>
-        </div>
-      </section>
+        </section>
+        <!-- Sitting on a lounge couch -->
+        <section id="seat" hidden>
+          <button class="btn" data-act="stand" type="button">Stand up <kbd>Q</kbd></button>
+        </section>
+      </div>
       <div id="hints" data-show="">
         <div class="hint-target">
           <span class="ht-aisle"></span>
@@ -122,7 +125,6 @@
     <section id="play" hidden>
       <div class="play-panel">
         <div class="pp-head">
-          <span class="pp-kind"></span>
           <h2 class="pp-title"></h2>
           <span class="pp-sub"></span>
         </div>
@@ -131,28 +133,24 @@
       </div>
     </section>
 
-    <!-- In your car, out in the parking lot: what's on show where -->
+    <!-- In your car, out in the parking lot: your prizes, dragged onto the spots in view (car-dress.js) -->
     <section id="car" hidden>
+      <div class="car-marks" hidden></div>
+      <div class="car-ghost" hidden aria-hidden="true"></div>
       <div class="play-panel car-panel">
         <div class="pp-head">
-          <span class="pp-kind">Parking lot</span>
           <h2 class="pp-title">Your car</h2>
-          <span class="pp-sub">Put your prizes on show: figurines on the dash and the back shelf, pins on the seats, stickers in the windows and on the bumper. Drag to look around.</span>
+          <span class="pp-sub"></span>
         </div>
         <div class="car-views" role="tablist"></div>
-        <div class="car-spots"></div>
+        <div class="car-tray" aria-label="Your prizes"></div>
         <div class="car-radio" hidden>
-          <span class="cr-name"><span class="cr-label">Radio</span> <span class="cr-title"></span></span>
+          <span class="cr-name"><span class="cr-label" aria-label="Radio">♪</span> <span class="cr-title"></span></span>
           <button class="btn ghost" data-act="radioToggle" type="button">Mute</button>
           <button class="btn ghost" data-act="radioNext" type="button">Next</button>
         </div>
         <button class="btn ghost pp-stand" data-act="leaveCar" type="button">Get out <kbd>Q</kbd></button>
       </div>
-    </section>
-
-    <!-- Sitting on a lounge couch -->
-    <section id="seat" hidden>
-      <button class="btn" data-act="stand" type="button">Stand up <kbd>Q</kbd></button>
     </section>
 
     <!-- Directory -->
@@ -195,15 +193,12 @@
             <div><b class="cp-hours">0</b><span>in the lounge</span></div>
           </div>
           <div class="cp-stamps" aria-label="The days you came in"></div>
-          <details class="cp-earn">
-            <summary>How to earn tokens</summary>
-            <ul class="cp-earn-list"></ul>
-          </details>
+          <h3>Earn</h3>
+          <ul class="cp-earn"></ul>
           <h3>Prizes</h3>
           <div class="cp-prizes"></div>
           <h3>Rental history</h3>
           <ol class="cp-history"></ol>
-          <p class="cp-note">Your card lives in this browser. Clearing your browsing data resets it.</p>
           <button class="btn ghost" data-act="close" type="button">Close <kbd>Q</kbd></button>
         </div>
       </div>
