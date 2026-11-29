@@ -11,6 +11,7 @@ const L = 4.2;
 const W = 1.76;
 const SILL = 0.82; // the body's top edge (the windows start here)
 const ROOF = 1.42;
+const BUMPER = 0.14; // how far the bumpers stand out from the body's ends
 const CABIN = { x0: -1.25, x1: 0.75 }; // front of the rear window to the foot of the windscreen
 const DASH = { x: 0.52, y: 0.86 }; // the middle of the dashboard's top (figurines stand on it)
 const WHEEL_X = 0.24; // the steering wheel
@@ -58,8 +59,8 @@ export const CAR_SIZE = { L, W };
 /** A footprint for the player to bump into, at world position x, z with yaw `yaw`. */
 export function carCollider(x, z, yaw) {
   const along = Math.abs(Math.cos(yaw)) > 0.5;
-  const hx = (along ? L : W) / 2 + 0.05;
-  const hz = (along ? W : L) / 2 + 0.05;
+  const hx = along ? L / 2 + BUMPER + 0.05 : W / 2 + 0.05;
+  const hz = along ? W / 2 + 0.05 : L / 2 + BUMPER + 0.05;
   return { minX: x - hx, maxX: x + hx, minZ: z - hz, maxZ: z + hz };
 }
 
@@ -89,9 +90,11 @@ export function buildCar(color = 0x1f6f78) {
   box(paint, L / 2 - CABIN.x1, 0.12, W, (L / 2 + CABIN.x1) / 2, SILL - 0.06, 0);
   box(paint, CABIN.x0 + L / 2, 0.12, W, (CABIN.x0 - L / 2) / 2, SILL - 0.06, 0);
   for (const s of [-1, 1]) box(paint, CABIN.x1 - CABIN.x0, 0.12, 0.06, midCabin, SILL - 0.06, s * (W / 2 - 0.03));
-  box(trim, 0.12, 0.22, W + 0.02, L / 2, 0.36, 0); // bumpers
-  box(trim, 0.12, 0.22, W + 0.02, -L / 2, 0.36, 0);
-  box(trim, L - 0.3, 0.06, W + 0.01, 0, 0.46, 0); // a rubbing strip all round
+  // bumpers, standing well out from the body's ends and sides, and a rubbing strip along
+  // each side (a face a cm from one of the body's would flicker in PS1 Mode)
+  box(trim, 0.18, 0.22, W + 0.1, L / 2 + BUMPER - 0.09, 0.36, 0);
+  box(trim, 0.18, 0.22, W + 0.1, -L / 2 - BUMPER + 0.09, 0.36, 0);
+  box(trim, 1.9, 0.06, W + 0.06, 0, 0.46, 0); // (between the wheels, which stand out further)
   // the cabin: pillars and roof
   const ph = ROOF - SILL;
   for (const s of [-1, 1]) {
@@ -128,15 +131,15 @@ export function buildCar(color = 0x1f6f78) {
   chair(-0.68, 0, W - 0.2, 0.4); // the back bench (low: the back window slopes over it)
   // wheels (eight-sided), lights, a number plate
   for (const x of [-1.32, 1.3]) for (const s of [-1, 1]) {
-    const g = new THREE.CylinderGeometry(0.31, 0.31, 0.2, 10).rotateX(Math.PI / 2);
-    g.translate(x, 0.31, s * (W / 2 - 0.06));
+    const g = new THREE.CylinderGeometry(0.31, 0.31, 0.22, 10).rotateX(Math.PI / 2);
+    g.translate(x, 0.31, s * (W / 2 - 0.04)); // (standing 7 cm out from the body's side)
     B.add(tyre, g);
   }
   for (const s of [-1, 1]) {
     box(Batcher.paint(lit, 0xfff2d2), 0.04, 0.14, 0.34, L / 2 + 0.01, 0.62, s * 0.58);
     box(Batcher.paint(lit, 0xc8221e), 0.04, 0.12, 0.3, -L / 2 - 0.01, 0.64, s * 0.6);
   }
-  box(plate, 0.02, 0.12, 0.42, -L / 2 - 0.07, 0.4, 0);
+  box(plate, 0.04, 0.12, 0.42, -L / 2 - BUMPER - 0.02, 0.4, 0); // (on the bumper)
   B.build(car);
   for (const c of car.children) if (c.material === glass) c.renderOrder = 3;
   car.userData.lights = lit;

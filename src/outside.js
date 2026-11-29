@@ -136,10 +136,13 @@ function carGeometry() {
     shaded(BODY, CAR.L, 0.55, CAR.W, 0, 0.55, 0), // body
     shaded(0x0b0d12, 2.3, 0.48, CAR.W - 0.14, -0.25, 1.06, 0), // glasshouse
     shaded(BODY, 2.0, 0.07, CAR.W - 0.18, -0.3, 1.33, 0), // roof
-    shaded(0x2a2a2e, 0.12, 0.2, CAR.W, CAR.L / 2, 0.38, 0), // bumpers
-    shaded(0x2a2a2e, 0.12, 0.2, CAR.W, -CAR.L / 2, 0.38, 0),
+    // bumpers: standing well out from the body's ends and sides (flush with it, their faces
+    // would lie in its faces' planes and flicker)
+    shaded(0x2a2a2e, 0.2, 0.22, CAR.W + 0.1, CAR.L / 2 + 0.06, 0.38, 0),
+    shaded(0x2a2a2e, 0.2, 0.22, CAR.W + 0.1, -CAR.L / 2 - 0.06, 0.38, 0),
   ];
-  for (const x of [-1.35, 1.35]) for (const z of [-0.8, 0.8]) parts.push(shaded(0x0a0a0c, 0.62, 0.62, 0.24, x, 0.31, z));
+  // (the tyres stand 6 cm out from the body's sides, for the same reason)
+  for (const x of [-1.35, 1.35]) for (const z of [-0.84, 0.84]) parts.push(shaded(0x0a0a0c, 0.62, 0.62, 0.24, x, 0.31, z));
   return mergeGeometries(parts.map((g) => g.toNonIndexed()));
 }
 
@@ -158,13 +161,13 @@ function carLightsGeometry() {
   };
   const head = 0xfff1d0;
   const tail = 0xff2a22;
-  for (const z of [-CAR.W / 2 - 0.01, CAR.W / 2 + 0.01]) {
+  for (const z of [-CAR.W / 2 - 0.03, CAR.W / 2 + 0.03]) {
     quad(head, 0.5, 0.32, CAR.L / 2 - 0.05, 0.66, z);
     quad(tail, 0.42, 0.28, -CAR.L / 2 + 0.05, 0.68, z);
   }
   quad(0x9a8a6a, 2.6, 1.3, CAR.L / 2 + 0.8, 0.66, 0); // glare ahead
   quad(0x7a1410, 1.6, 0.9, -CAR.L / 2 - 0.4, 0.68, 0); // and behind
-  quad(0x4a4232, 7, 3.2, CAR.L / 2 + 3.6, 0.03, 0, true); // light on the road
+  quad(0x4a4232, 7, 3.2, CAR.L / 2 + 3.6, 0.06, 0, true); // light on the road
   return mergeGeometries(parts);
 }
 
@@ -206,14 +209,19 @@ export function buildOutside(root, plan, store = {}, feature = null, { catalog =
   root.add(group);
   const B = new Batcher();
   const paint = new THREE.MeshBasicMaterial({ vertexColors: true });
-  // paint on the ground (lines, arrows, the island's grass): the same, but a decal, so PS1
-  // Mode's wobble doesn't sink it into the asphalt
-  const marks = new THREE.MeshBasicMaterial({ vertexColors: true });
-  marks.userData.decal = true;
+  // paint on the ground (lines, the grass, the drive-in's gravel), and the lamps' pools of
+  // light: drawn straight after the asphalt (renderOrder) and without a depth test, so
+  // they're always on it, and everything drawn after them still covers them. (As decals,
+  // PS1 Mode's wobble either sank them into the asphalt or, lifted enough not to, showed
+  // them through curbs and tyres when seen low across the lot.)
+  const ON_GROUND = { asphalt: -10, marks: -9, pools: -8 };
+  const marks = new THREE.MeshBasicMaterial({ vertexColors: true, depthTest: false, depthWrite: false });
+  // lit panels a few cm in front of what they're on (windows, lamp lenses): decals
   const glow = new THREE.MeshBasicMaterial({ vertexColors: true, toneMapped: false });
+  glow.userData.decal = true;
   const glowMap = glowTexture();
-  const pools = new THREE.MeshBasicMaterial({ map: glowMap, vertexColors: true, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false });
-  pools.userData.decal = true; // (just above the ground: see ps1.js)
+  // (additive, but in the opaque pass, so it's drawn before what stands on the ground)
+  const pools = new THREE.MeshBasicMaterial({ map: glowMap, vertexColors: true, blending: THREE.AdditiveBlending, depthTest: false, depthWrite: false, toneMapped: false });
   const g = LOT.ground;
   const Z = (d) => z0 + d; // a distance out from the front wall, as world z
 
@@ -228,6 +236,7 @@ export function buildOutside(root, plan, store = {}, feature = null, { catalog =
   const ground = new THREE.Mesh(tiledPlane(groundW, groundD, 3), lotMat);
   ground.rotation.x = -Math.PI / 2;
   ground.position.set(0, g, Z(groundD / 2));
+  ground.renderOrder = ON_GROUND.asphalt;
   group.add(ground);
 
   // ---- the store's sidewalk, its curb, and the street's two sidewalks
@@ -371,10 +380,10 @@ export function buildOutside(root, plan, store = {}, feature = null, { catalog =
   const stallXs = [];
   // (the first row stops where the sidewalk ring turns off the shops' walk)
   for (let x = -LOT.span; x <= LOT.span + 1e-6; x += LOT.stallW) if (Math.abs(x) <= MALL.x) stallXs.push(x);
-  // your car: the first row, the first stall to the right of the door that's out of the
-  // way of the view out (nose to the wheel stop, like the others)
+  // your car: the first row, the stall about 3 m to the right of the door, the nearest
+  // that's just out of the way of the view out (nose to the wheel stop, like the others)
   const centres = stallXs.slice(0, -1).map((x) => x + LOT.stallW / 2);
-  const mine = centres.reduce((a, b) => (Math.abs(b - door.x - 5.6) < Math.abs(a - door.x - 5.6) ? b : a));
+  const mine = centres.reduce((a, b) => (Math.abs(b - door.x - 2.9) < Math.abs(a - door.x - 2.9) ? b : a));
   const yourCar = { x: mine, z: Z(ROW1 + 0.55 + 0.35 + CAR_SIZE.L / 2), yaw: Math.PI / 2 };
   // the second row leaves the driveway clear: its stalls run out either side of it instead
   const out = (from, to, step) => {
@@ -401,7 +410,9 @@ export function buildOutside(root, plan, store = {}, feature = null, { catalog =
   const islandEnd = MALL.x + 0.2; // (where the ring's corner starts)
   for (const [x0, x1] of [[-islandEnd, DRIVEWAY.x0], [DRIVEWAY.x1, islandEnd]]) {
     B.add(paint, shaded(0xa09d95, x1 - x0, -g + 0.02, LOT.island, (x0 + x1) / 2, (g + 0.02) / 2, Z(ISLAND + LOT.island / 2)));
-    B.add(marks, flat(GRASS, x1 - x0 - 0.3, LOT.island - 0.3, (x0 + x1) / 2, 0.025, Z(ISLAND + LOT.island / 2)));
+    // (a bed of grass standing a little proud of the curb: on the ground's paint, under the
+    // curb, it'd be hidden; a flat layer on the curb's top would flicker in PS1 Mode)
+    B.add(paint, shaded(GRASS, x1 - x0 - 0.3, 0.05, LOT.island - 0.3, (x0 + x1) / 2, 0.025, Z(ISLAND + LOT.island / 2)));
   }
   const rs = rng(hash('shrubs'));
   for (let x = -islandEnd + 1; x < islandEnd - 1; x += 3.2 + rs() * 2) {
@@ -417,11 +428,11 @@ export function buildOutside(root, plan, store = {}, feature = null, { catalog =
     const len = Math.abs(armTo);
     B.add(paint, shaded(0x3a3c44, 0.1, 0.1, len, x, height - 0.1, Z(d + armTo / 2)));
     B.add(paint, shaded(0x2c2e34, 0.55, 0.22, 0.9, x, height - 0.15, Z(d + armTo)));
-    B.add(glow, flat(0xffe0a8, 0.45, 0.75, x, height - 0.27, Z(d + armTo), true));
-    B.add(glow, facing(0xffe0a8, 0.45, 0.06, x, height - 0.26, Z(d + armTo) - 0.46)); // its lit edge, seen from the store
+    B.add(glow, flat(0xffe0a8, 0.45, 0.75, x, height - 0.29, Z(d + armTo), true));
+    B.add(glow, facing(0xffe0a8, 0.45, 0.06, x, height - 0.26, Z(d + armTo) - 0.48)); // its lit edge, seen from the store
     const pool = tiledPlane(height * 1.9, height * 1.9, 2);
     pool.rotateX(-Math.PI / 2);
-    pool.translate(x, g + 0.02, Z(d + armTo));
+    pool.translate(x, g, Z(d + armTo));
     B.add(pools, bake(pool, 0x6a5232));
   };
   for (const x of [-18, 0, 18]) lamp(x, ISLAND + LOT.island / 2, 7.5, -4.5);
@@ -468,9 +479,9 @@ export function buildOutside(root, plan, store = {}, feature = null, { catalog =
       const u = from * (len / 2 - uw * (i + 0.5));
       const lit = i !== empty && i !== empty + 2;
       const k = (i + k0) % SIGNS.length;
-      put(lit ? glow : paint, flat(lit ? WINDOWS[k % WINDOWS.length] : 0x1a1a22, uw - 1.6, 2.4, 0, 0, 0).rotateX(Math.PI / 2).translate(u, 1.4, 0.02));
-      put(paint, shaded(0x222228, 0.9, 2.2, 0.06, u + uw / 2 - 0.7, 1.1, 0.03)); // door
-      if (lit) put(glow, flat(SIGNS[k], uw * 0.62, 0.5, 0, 0, 0).rotateX(Math.PI / 2).translate(u, MALL.h - 0.25, 0.51));
+      put(lit ? glow : paint, flat(lit ? WINDOWS[k % WINDOWS.length] : 0x1a1a22, uw - 1.6, 2.4, 0, 0, 0).rotateX(Math.PI / 2).translate(u, 1.4, 0.03));
+      put(paint, shaded(0x222228, 0.9, 2.2, 0.12, u + uw / 2 - 0.7, 1.1, 0.06)); // door
+      if (lit) put(glow, flat(SIGNS[k], uw * 0.62, 0.5, 0, 0, 0).rotateX(Math.PI / 2).translate(u, MALL.h - 0.25, 0.53));
     }
   };
   const front = Z(0.1); // (the shop fronts: just in front of the store's, never in its plane)
@@ -489,8 +500,8 @@ export function buildOutside(root, plan, store = {}, feature = null, { catalog =
     post(gas.x + dx, Z(gas.d + dd), 0.2);
   }
   B.add(paint, shaded(0xeeeeee, 15, 0.8, 8, gas.x, 5, Z(gas.d)));
-  B.add(glow, facing(0xff3030, 15, 0.3, gas.x, 4.95, Z(gas.d - 4) - 0.02)); // its red band
-  B.add(glow, flat(0xfffbe8, 13.5, 6.5, gas.x, 4.58, Z(gas.d), true)); // its lit underside
+  B.add(glow, facing(0xff3030, 15, 0.3, gas.x, 4.95, Z(gas.d - 4) - 0.03)); // its red band
+  B.add(glow, flat(0xfffbe8, 13.5, 6.5, gas.x, 4.57, Z(gas.d), true)); // its lit underside
   // the pumps, on an island down the middle (between the canopy's posts, not under them)
   B.add(paint, shaded(0xa09d95, 7.4, 0.15 - g, 1.1, gas.x, (0.15 + g) / 2, Z(gas.d)));
   block(gas.x - 3.7, gas.x + 3.7, Z(gas.d - 0.55), Z(gas.d + 0.55));
@@ -498,7 +509,7 @@ export function buildOutside(root, plan, store = {}, feature = null, { catalog =
   B.add(paint, shaded(0x8a8478, 7, 3.4, 5, gas.x + 2, 1.7, Z(gas.d + 8)));
   block(gas.x - 1.5, gas.x + 5.5, Z(gas.d + 5.5), Z(gas.d + 10.5));
   post(gas.x + 9, Z(ACROSS + 0.8), 0.2);
-  B.add(glow, facing(0xfff0c8, 4, 1.6, gas.x + 2, 1.4, Z(gas.d + 5.5) - 0.02));
+  B.add(glow, facing(0xfff0c8, 4, 1.6, gas.x + 2, 1.4, Z(gas.d + 5.5) - 0.03));
   B.add(paint, shaded(0x3a3c44, 0.3, 7, 0.3, gas.x + 9, 3.5, Z(ACROSS + 0.8)));
   B.add(glow, facing(0x2050ff, 2.6, 1.6, gas.x + 9, 7.4, Z(ACROSS + 0.8) - 0.18));
   B.add(glow, facing(0xffffff, 2.4, 1.4, gas.x + 9, 5.9, Z(ACROSS + 0.8) - 0.18));
@@ -545,6 +556,10 @@ export function buildOutside(root, plan, store = {}, feature = null, { catalog =
   driveIn.feature = feature;
 
   B.build(group);
+  for (const o of group.children) {
+    if (o.material === marks) o.renderOrder = ON_GROUND.marks;
+    if (o.material === pools) o.renderOrder = ON_GROUND.pools;
+  }
 
   // ---- the sky: a dome, painted all the way round (skyDomeTexture()), that goes where you
   // go (update()), so it's always the same distance away, and is drawn behind everything
@@ -569,8 +584,9 @@ export function buildOutside(root, plan, store = {}, feature = null, { catalog =
   }
   for (const c of parked) {
     const along = Math.abs(Math.cos(c.yaw)) > 0.5; // (nose along x)
-    const hx = (along ? CAR.L : CAR.W) / 2 + 0.05;
-    const hz = (along ? CAR.W : CAR.L) / 2 + 0.05;
+    // (the bumpers stand 0.16 out from the ends)
+    const hx = along ? CAR.L / 2 + 0.2 : CAR.W / 2 + 0.05;
+    const hz = along ? CAR.W / 2 + 0.05 : CAR.L / 2 + 0.2;
     block(c.x - hx, c.x + hx, c.z - hz, c.z + hz);
   }
   const bodyMat = new THREE.MeshBasicMaterial({ vertexColors: true });
@@ -715,7 +731,21 @@ function buildFacade(B, paint, plan, root, { store = {}, catalog = null, trackAr
   const PIER = 0x241d48;
   const BAND = new THREE.Color(BRAND.navy).getHex();
   const hex = (c) => new THREE.Color(c).getHex();
-  const box = (color, xa, xb, ya, yb, za, zb) => B.add(paint, shaded(color, xb - xa, yb - ya, zb - za, (xa + xb) / 2, (ya + yb) / 2, (za + zb) / 2));
+  // open: a face to leave off ('+x', '-x', '+z', '-z'): a wall's inside face, which would
+  // stand 2 cm behind the inside walls, facing into the room, and flicker through them
+  // when seen from far off (in PS1 Mode)
+  const box = (color, xa, xb, ya, yb, za, zb, open = null) => {
+    const geo = shaded(color, xb - xa, yb - ya, zb - za, (xa + xb) / 2, (ya + yb) / 2, (za + zb) / 2);
+    if (open) {
+      // (a BoxGeometry's faces are +x, -x, +y, -y, +z, -z: six indices each)
+      const k = ['+x', '-x', '+y', '-y', '+z', '-z'].indexOf(open);
+      const idx = Array.from(geo.index.array);
+      idx.splice(k * 6, 6);
+      geo.setIndex(idx);
+      geo.clearGroups();
+    }
+    B.add(paint, geo);
+  };
   const g = LOT.ground;
 
   // the fascia across the whole front, over the shop's windows (whose own frame stops at
@@ -724,9 +754,9 @@ function buildFacade(B, paint, plan, root, { store = {}, catalog = null, trackAr
   box(hex(BRAND.yellow), x0 - T, x1 + T, H - 0.16, H - 0.02, z + 0.17, z + 0.24);
   box(0x2a2a30, x0 - T - 0.05, x1 + T + 0.05, PARAPET, PARAPET + 0.12, z - 0.1, z + T + 0.07); // its coping
   // the side walls (standing a little proud at the front, like corner piers) and the back
-  box(WALL, x0 - T - E, x0 - E, g, PARAPET, z0 - T - E, z + T + E);
-  box(WALL, x1 + E, x1 + T + E, g, PARAPET, z0 - T - E, z + T + E);
-  box(WALL, x0 - T, x1 + T, g, PARAPET, z0 - T, z0 - E);
+  box(WALL, x0 - T - E, x0 - E, g, PARAPET, z0 - T - E, z + T + E, '+x');
+  box(WALL, x1 + E, x1 + T + E, g, PARAPET, z0 - T - E, z + T + E, '-x');
+  box(WALL, x0 - T, x1 + T, g, PARAPET, z0 - T, z0 - E, '+z');
   // the stripes, at the height they run inside (on the front only)
   const STRIPES = [[hex(BRAND.magenta), 2.55, 2.62], [hex(BRAND.yellow), 2.47, 2.51], [hex(BRAND.cyan), 2.42, 2.44]];
   // a kick plate under the shop windows, either side of the door
@@ -734,13 +764,13 @@ function buildFacade(B, paint, plan, root, { store = {}, catalog = null, trackAr
   const dx1 = door.x + door.width / 2;
   box(0x1d1f2a, -W / 2, dx0, g, 0.5, z + 0.16, z + 0.2);
   box(0x1d1f2a, dx1, W / 2, g, 0.5, z + 0.16, z + 0.2);
-  box(hex(BRAND.magenta), -W / 2, dx0, 0.44, 0.48, z + 0.2, z + 0.21);
-  box(hex(BRAND.magenta), dx1, W / 2, 0.44, 0.48, z + 0.2, z + 0.21);
+  box(hex(BRAND.magenta), -W / 2, dx0, 0.44, 0.48, z + 0.2, z + 0.24);
+  box(hex(BRAND.magenta), dx1, W / 2, 0.44, 0.48, z + 0.2, z + 0.24);
 
   // the lounge wing's front (no windows: it's the screening room): its wall, the stripes,
   // and lit poster cases between piers
   const wx1 = -W / 2;
-  box(WALL, x0 - T, wx1, g, H - 0.02, z + E, z + T);
+  box(WALL, x0 - T, wx1, g, H - 0.02, z + E, z + T, '-z');
   for (const [c, ya, yb] of STRIPES) box(c, x0 - E, wx1, ya, yb, z + T, z + T + 0.03);
   // the piers: the first against the corner, the last at the shop front's edge, each up
   // to the fascia; a case between each two
@@ -763,15 +793,15 @@ function buildFacade(B, paint, plan, root, { store = {}, catalog = null, trackAr
     const x = first + step * (i + 0.5);
     // the case: a frame, a backlit panel round the poster, and the poster
     box(0x15132e, x - pw / 2 - 0.09, x + pw / 2 + 0.09, py - ph / 2 - 0.09, py + ph / 2 + 0.09, fz, fz + 0.07);
-    lit.push(tiledPlane(pw + 0.06, ph + 0.06, 0.5).translate(x, py, fz + 0.072));
+    lit.push(tiledPlane(pw + 0.06, ph + 0.06, 0.5).translate(x, py, fz + 0.09)); // (2 cm out, a decal)
     const video = posters[i % Math.max(1, posters.length)];
     if (!video) continue;
     const art = new THREE.MeshBasicMaterial({ map: toTexture(coverCanvas(coverData(video, catalog.aisleById.get(video.aisle), catalog.store), 256)) });
     art.userData.thumbnail = true; // (sharp in PS1 Mode)
-    art.userData.decal = true;
+    art.userData.decal = 2; // (on the lit panel, itself a decal: see ps1.js)
     trackArt?.(video.id, art, 256);
     const m = new THREE.Mesh(tiledPlane(pw, ph, 0.5), art);
-    m.position.set(x, py, fz + 0.076);
+    m.position.set(x, py, fz + 0.11);
     m.userData.videoId = video.id;
     root.add(m);
   }
@@ -781,12 +811,12 @@ function buildFacade(B, paint, plan, root, { store = {}, catalog = null, trackAr
   // NOW SHOWING over the cases, between the stripes and the fascia (in front of the piers)
   const sign = neonTexture('NOW SHOWING', BRAND.yellow, { font: FONT.bungee, size: 120 });
   const sh = 0.5;
-  root.add(signPlane(sign, sh * sign.userData.aspect, sh, (first + last) / 2, 2.98, fz + 0.095, 0, { additive: true }));
+  root.add(signPlane(sign, sh * sign.userData.aspect, sh, (first + last) / 2, 2.98, fz + 0.11, 0, { additive: true }));
 
   // the store's sign on the fascia: the name in neon, centred over the shop front
   if (store.name) {
     const tex = neonTexture(store.name, BRAND.cyan, { font: FONT.monoton, size: 170, subtitle: store.subtitle, subColor: BRAND.magenta });
     const h = Math.min(1.15, (W - 1) / tex.userData.aspect);
-    root.add(signPlane(tex, h * tex.userData.aspect, h, 0, (H + PARAPET) / 2 + 0.02, z + T + 0.012, 0, { additive: true }));
+    root.add(signPlane(tex, h * tex.userData.aspect, h, 0, (H + PARAPET) / 2 + 0.02, z + T + 0.03, 0, { additive: true }));
   }
 }

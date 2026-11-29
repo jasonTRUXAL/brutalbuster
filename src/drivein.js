@@ -95,26 +95,27 @@ export function buildDriveIn(ctx, { feature, storeName }) {
   // (the snack bar: its front, the hatch, faces -x, into the lot)
   box(0xc9b48a, sb.x0, sb.x1, g, 3.0, sb.d0, sb.d1);
   box(0x8a2a2a, sb.x0 - 0.2, sb.x1 + 0.2, 3.0, 3.3, sb.d0 - 0.2, sb.d1 + 0.2); // roof
-  B.add(glow, quad(0xffe2a8, 3.6, 1.1, sb.x0 - 0.02, 1.55, Z((sb.d0 + sb.d1) / 2), -Math.PI / 2)); // the hatch, facing the lot
+  B.add(glow, quad(0xffe2a8, 3.6, 1.1, sb.x0 - 0.03, 1.55, Z((sb.d0 + sb.d1) / 2), -Math.PI / 2)); // the hatch, facing the lot
   box(0x6b4a2e, sb.x0 - 0.5, sb.x0, 0.95, 1.05, sb.d0 + 0.8, sb.d1 - 0.8); // its counter
   for (let k = 0; k < 6; k++) box(k % 2 ? 0xf4ecd8 : 0xd8282a, sb.x0 - 1.2, sb.x0, 2.55 - 0.04 * k, 2.6 - 0.04 * k, sb.d0 + 0.6 + (k * (sb.d1 - sb.d0 - 1.2)) / 6, sb.d0 + 0.6 + ((k + 1) * (sb.d1 - sb.d0 - 1.2)) / 6); // awning stripes
   block(sb.x0 - 0.5, sb.x1, Z(sb.d0), Z(sb.d1));
   const snacks = neonTexture('SNACKS', BRAND.yellow, { font: FONT.bungee, size: 120 });
   const sh = 0.7;
-  group.add(signPlane(snacks, sh * snacks.userData.aspect, sh, sb.x0 - 0.03, 3.75, Z((sb.d0 + sb.d1) / 2), -Math.PI / 2, { additive: true }));
+  group.add(signPlane(snacks, sh * snacks.userData.aspect, sh, sb.x0 - 0.06, 3.75, Z((sb.d0 + sb.d1) / 2), -Math.PI / 2, { additive: true }));
   box(0x3a3c44, sb.x0 - 0.01, sb.x0 + 0.05, 3.3, 4.2, sb.d0 + 1.5, sb.d0 + 1.6); // (the sign's supports)
   box(0x3a3c44, sb.x0 - 0.01, sb.x0 + 0.05, 3.3, 4.2, sb.d1 - 1.6, sb.d1 - 1.5);
 
   // the marquee, out front by the sidewalk, facing the street: tonight's feature in black letters
   const mq = { x: D.marquee.x, d: D.d0 - 1.6, w: 6.4, h: 3.6, y: 5.4 };
   for (const dx of [-mq.w / 2 + 0.4, mq.w / 2 - 0.4]) {
-    box(0x3a3c44, mq.x + dx - 0.15, mq.x + dx + 0.15, g, mq.y, mq.d - 0.15, mq.d + 0.15);
+    // (thinner than the sign's box, so their faces aren't in the plane of its)
+    box(0x3a3c44, mq.x + dx - 0.15, mq.x + dx + 0.15, g, mq.y, mq.d - 0.11, mq.d + 0.11);
     post(mq.x + dx, Z(mq.d), 0.2);
   }
   box(0x1d1f2a, mq.x - mq.w / 2 - 0.2, mq.x + mq.w / 2 + 0.2, mq.y - mq.h / 2 - 0.2, mq.y + mq.h / 2 + 0.2, mq.d - 0.15, mq.d + 0.15);
   const marquee = new Marquee(storeName);
   const sign = new THREE.Mesh(tiledPlane(mq.w, mq.h, 1), marquee.material);
-  sign.position.set(mq.x, mq.y, Z(mq.d) - 0.17);
+  sign.position.set(mq.x, mq.y, Z(mq.d) - 0.18);
   sign.rotation.y = Math.PI;
   group.add(sign);
 
@@ -150,6 +151,7 @@ class Marquee {
     this.canvas = makeCanvas(1024, 576);
     this.texture = toTexture(this.canvas);
     this.material = new THREE.MeshBasicMaterial({ map: this.texture, toneMapped: false });
+    this.material.userData.decal = true; // (3 cm in front of its box: see ps1.js)
     this.key = '';
   }
 

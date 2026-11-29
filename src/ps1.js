@@ -9,6 +9,10 @@
 // Snapping shifts each polygon by up to half a pixel, which is enough for a sign to
 // sink into the board a few mm behind it. Materials flagged `userData.decal = true`
 // (and the thumbnails, which are decals too) get a small depth offset while it's on.
+// A decal laid on another decal (a poster on its lit panel) sets `userData.decal = 2`,
+// for twice the offset. The offset grows with how steeply a surface is seen, so paint on
+// the ground isn't a decal: it's drawn straight after the ground, without a depth test
+// (the road paint in outside.js).
 //
 // The video thumbnails are the exception. Materials flagged
 // `userData.thumbnail = true` (box covers, posters, the standee, the counter TV, the
@@ -194,9 +198,10 @@ function lift(mat) {
   if (lifted.has(mat) || !(mat.userData.decal || mat.userData.thumbnail)) return;
   lifted.set(mat, { polygonOffset: mat.polygonOffset, polygonOffsetFactor: mat.polygonOffsetFactor, polygonOffsetUnits: mat.polygonOffsetUnits });
   mat.addEventListener('dispose', unlist);
+  const layer = Math.max(1, Number(mat.userData.decal) || 1);
   mat.polygonOffset = true;
-  mat.polygonOffsetFactor = -2; // in low-res pixels' worth of depth slope: covers the snap
-  mat.polygonOffsetUnits = -2;
+  mat.polygonOffsetFactor = -2 * layer; // in low-res pixels' worth of depth slope: covers the snap
+  mat.polygonOffsetUnits = -2 * layer;
 }
 
 function unliftAll() {
@@ -343,8 +348,10 @@ export class PS1Mode {
   _sweep(scene) {
     const list = this.materials;
     list.length = 0;
+    // (sprites too, like the Moose Droppings ball's glow: anything not on this list is
+    // drawn again in the thumbnail pass, over everything, walls included)
     scene.traverseVisible((o) => {
-      if (!o.isMesh) return;
+      if (!o.material) return;
       for (const m of Array.isArray(o.material) ? o.material : [o.material]) {
         patchMaterial(m);
         lift(m);
