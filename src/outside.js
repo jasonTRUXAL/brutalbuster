@@ -479,8 +479,13 @@ export function buildOutside(root, plan, store = {}, feature = null, { catalog =
       const u = from * (len / 2 - uw * (i + 0.5));
       const lit = i !== empty && i !== empty + 2;
       const k = (i + k0) % SIGNS.length;
-      put(lit ? glow : paint, flat(lit ? WINDOWS[k % WINDOWS.length] : 0x1a1a22, uw - 1.6, 2.4, 0, 0, 0).rotateX(Math.PI / 2).translate(u, 1.4, 0.03));
-      put(paint, shaded(0x222228, 0.9, 2.2, 0.12, u + uw / 2 - 0.7, 1.1, 0.06)); // door
+      // the window, from 0.8 in from the unit's left edge to 0.1 short of the door: not
+      // behind it, where (a decal, pulled forward more the lower it's seen) it showed
+      // through the door in PS1 Mode as you walked off along the shop fronts
+      const door = { x0: u + uw / 2 - 1.15, x1: u + uw / 2 - 0.25 };
+      const win = { x0: u - uw / 2 + 0.8, x1: door.x0 - 0.1 };
+      put(lit ? glow : paint, flat(lit ? WINDOWS[k % WINDOWS.length] : 0x1a1a22, win.x1 - win.x0, 2.4, 0, 0, 0).rotateX(Math.PI / 2).translate((win.x0 + win.x1) / 2, 1.4, 0.03));
+      put(paint, shaded(0x222228, door.x1 - door.x0, 2.2, 0.12, (door.x0 + door.x1) / 2, 1.1, 0.06)); // door
       if (lit) put(glow, flat(SIGNS[k], uw * 0.62, 0.5, 0, 0, 0).rotateX(Math.PI / 2).translate(u, MALL.h - 0.25, 0.53));
     }
   };
