@@ -169,7 +169,6 @@ async function main() {
     // the sound's in your car (the speaker on the post): full there, fading across the lot
     level: (p) => THREE.MathUtils.clamp(1 - (Math.hypot(p.x - dc.x, p.z - dc.z) - 3) / 22, 0, 1),
   });
-  if (!isTouch) theater.prepare(); // its YouTube player, now, before the mouse is captured (see prepare())
   // The prize corner's machines: a play costs tokens (rewards.js PRICES), and every play
   // wins a prize from that machine's pool (your own from custom.json, or the built-in
   // ones), kept in your collection. Each win is announced as a `bb:prize` event too.
@@ -1020,6 +1019,9 @@ async function main() {
   let loaded = 0;
   if (withThumbs.length) ui.splashProgress(0, withThumbs.length);
   else ui.splashStatus('ALL TAPES SHELVED', `${catalog.videos.length} IN STOCK`);
+  // The lounge's YouTube player, empty, now: before the mouse is captured (see prepare()),
+  // but not while the store's being built (it's a whole page, loading YouTube's player).
+  if (!isTouch) theater.prepare();
   ui.splashReady();
   mark('ready to enter');
   const painted = new Set(); // (tapes whose thumbnail is on their cover now)
@@ -1105,6 +1107,7 @@ async function main() {
       waiting = [];
     }
     const end = performance.now() + 5;
+    const boxesLeft = boxSets.paintSome(end); // (Streams' box sets first)
     while (unpainted.length && performance.now() < end) {
       const v = unpainted.shift();
       if (covered.has(v.id)) continue;
@@ -1112,7 +1115,7 @@ async function main() {
       else paintCover(v);
     }
     waiting = waiting.filter((v) => !covered.has(v.id));
-    if (unpainted.length) setTimeout(paintAreas, 20);
+    if (unpainted.length || boxesLeft) setTimeout(paintAreas, 20);
     else if (waiting.length) setTimeout(paintAreas, 250);
     else mark(`other rooms' covers painted (${areaVideos.length})`);
   }

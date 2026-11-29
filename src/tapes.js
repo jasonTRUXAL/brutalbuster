@@ -227,8 +227,9 @@ export class BoxSetShelves {
       }
       this.cells.set(b.boxSet.id, { page, x, y, uvRect: [(x + 1) / ART_PAGE, 1 - (y + ART_H - 1) / ART_PAGE, (ART_W - 2) / ART_PAGE, (ART_H - 2) / ART_PAGE], set: b.boxSet, color: b.section.color });
     }
-    for (const id of this.cells.keys()) this.paint(id);
-    this.flush();
+    // (painted after the store's on screen, a few at a time: paintSome(); Streams is out of
+    // sight from the door)
+    this.unpainted = [...this.cells.keys()];
 
     // slipcases: dark card, the art on the front
     const bodyGeo = new THREE.BoxGeometry(BOX.W, BOX.H, BOX.D);
@@ -266,7 +267,15 @@ export class BoxSetShelves {
     for (const c of this.cells.values()) for (const v of c.set.videos.slice(0, 3)) this.setsOf.set(v.id, [...(this.setsOf.get(v.id) || []), c.set.id]);
   }
 
+  /** Paint box art not yet painted until `deadline` (performance.now()); true if any's left. */
+  paintSome(deadline) {
+    while (this.unpainted?.length && performance.now() < deadline) this.paint(this.unpainted[0]);
+    return Boolean(this.unpainted?.length);
+  }
+
   paint(id) {
+    const i = this.unpainted.indexOf(id);
+    if (i >= 0) this.unpainted.splice(i, 1);
     const c = this.cells.get(id);
     const pg = this.pages[c.page];
     pg.ctx.save();
