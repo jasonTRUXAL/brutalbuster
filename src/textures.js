@@ -2,7 +2,7 @@
 // Nothing is downloaded — every surface is painted here.
 import * as THREE from 'three';
 import { FONT } from './fonts.js';
-import { makeCanvas, rng, shade, hexToRgb } from './util.js';
+import { makeCanvas, rng, hash, shade, hexToRgb } from './util.js';
 import { BRAND } from './config.js';
 
 let maxAniso = 4;
@@ -206,62 +206,169 @@ export function asphaltTexture() {
   return toTexture(c);
 }
 
-/** The sky behind the parking lot: 'night' (the default), 'dawn', 'day' or 'dusk'. */
-export function nightSkyTexture(phase = 'night') {
-  return toTexture(skyCanvas(phase));
-}
-
+// Each time of day's sky (skyDomeTexture()): its gradient from the top to the horizon, the
+// distant towns' colour, and how many of their windows are lit
 const SKIES = {
-  night: { stops: ['#05040f', '#1b1240', '#4a1d52', '#ff7a59'], stars: 160, city: '#0a0818', lit: 0.4 },
-  dawn: { stops: ['#1d2b63', '#5b4f8f', '#e58a7d', '#ffd29a'], stars: 30, city: '#1a1830', lit: 0.18 },
-  day: { stops: ['#2f7fd6', '#63a9ea', '#a9d4f5', '#e2f2fb'], stars: 0, city: '#5f6f91', lit: 0, clouds: 9 },
-  dusk: { stops: ['#141238', '#4c2462', '#c2456a', '#ffa25c'], stars: 50, city: '#120d26', lit: 0.3, clouds: 4 },
+  night: { stops: ['#03030c', '#0e0d30', '#251a48', '#5a2c52'], city: '#08071a', lit: 0.4 },
+  dawn: { stops: ['#1d2b63', '#5b4f8f', '#e58a7d', '#ffd29a'], city: '#1a1830', lit: 0.18 },
+  day: { stops: ['#2f7fd6', '#63a9ea', '#a9d4f5', '#e2f2fb'], city: '#6f7fa0', lit: 0 },
+  dusk: { stops: ['#141238', '#4c2462', '#c2456a', '#ffa25c'], city: '#120d26', lit: 0.3 },
 };
 
 /** The sky's colour well above the horizon, for the scene's background. */
 export const skyColor = (phase = 'night') => (SKIES[phase] || SKIES.night).stops[0];
 
-export function skyCanvas(phase = 'night') {
+
+/**
+ * The whole sky, for the dome over the outside (outside.js): an equirectangular picture,
+ * all the way round (u, 360°) and from straight up (the top) to a little below the
+ * horizon (the bottom, SKY_DIP degrees under it). Its gradient, stars, the moon, a sunset
+ * glow, clouds, and a distant skyline of hills and lit towers round the horizon. Things
+ * are drawn wider the higher they are, so they're round once wrapped on the dome.
+ */
+export const SKY_DIP = 8;
+export function skyDomeTexture(phase = 'night') {
+  const tex = toTexture(skyDomeCanvas(phase));
+  tex.wrapS = THREE.RepeatWrapping; // (so the seam blends)
+  return tex;
+}
+const DOME = {
+  night: { stars: 1100, moon: true, glow: null, clouds: 7, cloud: 'rgba(120,110,170,.10)' },
+  dawn: { stars: 140, moon: false, glow: { u: 0.25, color: '#ffc08a', size: 0.3 }, clouds: 12, cloud: 'rgba(255,200,190,.30)' },
+  day: { stars: 0, moon: false, glow: { u: 0.55, color: '#ffffff', size: 0.18 }, clouds: 26, cloud: 'rgba(255,255,255,.62)' },
+  dusk: { stars: 320, moon: false, glow: { u: 0.75, color: '#ff9a5c', size: 0.34 }, clouds: 14, cloud: 'rgba(255,170,150,.30)' },
+};
+export function skyDomeCanvas(phase = 'night') {
   const sky = SKIES[phase] || SKIES.night;
-  const c = makeCanvas(1024, 512);
+  const dome = DOME[phase] || DOME.night;
+  const W = 2048;
+  const H = 512;
+  const c = makeCanvas(W, H);
   const ctx = c.getContext('2d');
-  const g = ctx.createLinearGradient(0, 0, 0, 512);
-  [0, 0.55, 0.8, 1].forEach((t, i) => g.addColorStop(t, sky.stops[i]));
+  const span = 90 + SKY_DIP;
+  const yAt = (elev) => ((90 - elev) / span) * H; // elevation (degrees) to canvas y
+  const horizon = yAt(0);
+  const stretch = (elev) => Math.min(6, 1 / Math.cos((Math.min(elev, 80) * Math.PI) / 180)); // (how much wider, up there)
+  // the gradient, top to horizon, then the haze under it
+  const g = ctx.createLinearGradient(0, 0, 0, horizon);
+  [[0, 0], [yAt(35) / horizon, 1], [yAt(9) / horizon, 2], [1, 3]].forEach(([t, i]) => g.addColorStop(t, sky.stops[i]));
   ctx.fillStyle = g;
-  ctx.fillRect(0, 0, 1024, 512);
-  const r = rng(99);
-  for (let i = 0; i < sky.stars; i++) {
-    ctx.fillStyle = `rgba(255,255,255,${r() * 0.8})`;
-    ctx.fillRect(r() * 1024, r() * 300, 1.5, 1.5);
+  ctx.fillRect(0, 0, W, horizon + 1);
+  ctx.fillStyle = sky.city;
+  ctx.fillRect(0, horizon, W, H - horizon);
+  // the sun's glow low on one side (dawn and dusk; a soft brightening by day)
+  if (dome.glow) {
+    const gx = dome.glow.u * W;
+    for (const dx of [-W, 0, W]) {
+      const rg = ctx.createRadialGradient(gx + dx, horizon, 0, gx + dx, horizon, dome.glow.size * W);
+      rg.addColorStop(0, dome.glow.color);
+      rg.addColorStop(1, 'rgba(0,0,0,0)');
+      ctx.globalAlpha = phase === 'day' ? 0.35 : 0.75;
+      ctx.fillStyle = rg;
+      ctx.fillRect(0, 0, W, horizon);
+    }
+    ctx.globalAlpha = 1;
   }
-  // soft clouds
-  const cr = rng(7);
-  for (let i = 0; i < (sky.clouds || 0); i++) {
-    const cx = cr() * 1024;
-    const cy = 60 + cr() * 220;
-    ctx.fillStyle = phase === 'day' ? 'rgba(255,255,255,.55)' : 'rgba(255,190,170,.25)';
-    for (let k = 0; k < 6; k++) {
+  // stars: even over the sky (fewer near the horizon, where the haze is)
+  const r = rng(hash('stars'));
+  for (let i = 0; i < dome.stars; i++) {
+    const elev = (Math.asin(Math.sin(0.09) + r() * (1 - Math.sin(0.09))) * 180) / Math.PI;
+    const a = r() * (elev < 20 ? elev / 20 : 1);
+    const s = r() < 0.08 ? 2.2 : 1.3;
+    ctx.fillStyle = `rgba(255,${235 + Math.floor(r() * 20)},${210 + Math.floor(r() * 45)},${(0.25 + a * 0.75).toFixed(2)})`;
+    ctx.fillRect(r() * W, yAt(elev), s * stretch(elev), s);
+  }
+  // the moon, at night: a lit disc with a halo and a few maria
+  if (dome.moon) {
+    const mx = 0.62 * W;
+    const elev = 38;
+    const my = yAt(elev);
+    const k = stretch(elev);
+    const rad = 13;
+    ctx.save();
+    ctx.translate(mx, my);
+    ctx.scale(k, 1);
+    const halo = ctx.createRadialGradient(0, 0, rad, 0, 0, rad * 6);
+    halo.addColorStop(0, 'rgba(220,225,255,.35)');
+    halo.addColorStop(1, 'rgba(220,225,255,0)');
+    ctx.fillStyle = halo;
+    ctx.fillRect(-rad * 6, -rad * 6, rad * 12, rad * 12);
+    ctx.fillStyle = '#eef0ff';
+    ctx.beginPath();
+    ctx.arc(0, 0, rad, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = 'rgba(150,160,190,.45)';
+    for (const [x, y, s] of [[-4, -3, 4], [4, 2, 3], [-1, 6, 2.5], [5, -6, 2]]) {
       ctx.beginPath();
-      ctx.ellipse(cx + (cr() - 0.5) * 120, cy + (cr() - 0.5) * 18, 40 + cr() * 50, 12 + cr() * 10, 0, 0, Math.PI * 2);
+      ctx.arc(x, y, s, 0, Math.PI * 2);
       ctx.fill();
     }
+    ctx.restore();
   }
-  // distant skyline (the same buildings whatever the time; windows lit after dark)
-  ctx.fillStyle = sky.city;
-  let x = 0;
-  const rr = rng(99 * 7);
-  while (x < 1024) {
-    const w = 30 + rr() * 70;
-    const h = 40 + rr() * 120;
-    ctx.fillRect(x, 512 - h, w, h);
-    for (let k = 0; k < (w * h) / 500; k++) {
-      if (rr() < sky.lit) {
-        ctx.fillStyle = rr() < 0.7 ? 'rgba(255,214,120,.8)' : 'rgba(120,220,255,.7)';
-        ctx.fillRect(x + 4 + Math.floor(rr() * (w - 8) / 7) * 7, 512 - h + 6 + Math.floor(rr() * (h - 10) / 9) * 9, 3, 4);
-        ctx.fillStyle = sky.city;
+  // clouds: soft puffs, flatter and smaller toward the horizon
+  const cr = rng(hash('clouds ' + phase));
+  ctx.fillStyle = dome.cloud;
+  for (let i = 0; i < dome.clouds; i++) {
+    const cx = cr() * W;
+    const elev = 7 + cr() * 38;
+    const cy = yAt(elev);
+    const k = stretch(elev);
+    const size = 0.5 + elev / 45;
+    for (let p = 0; p < 7; p++) {
+      for (const dx of [-W, 0, W]) {
+        ctx.beginPath();
+        ctx.ellipse(cx + dx + (cr() - 0.5) * 70 * size * k, cy + (cr() - 0.5) * 8 * size, (26 + cr() * 34) * size * k, (5 + cr() * 6) * size, 0, 0, Math.PI * 2);
+        ctx.fill();
       }
     }
-    x += w + 4;
+  }
+  // far hills, then the towns and towers in front of them, all round the horizon
+  const rh = rng(hash('hills'));
+  const hill = mixHex(sky.city, sky.stops[3], 0.25);
+  ctx.fillStyle = hill;
+  ctx.beginPath();
+  ctx.moveTo(0, H);
+  const p1 = rh() * 6;
+  const p2 = rh() * 6;
+  for (let x = 0; x <= W; x += 8) {
+    const t = (x / W) * Math.PI * 2;
+    const h = 1.2 + 0.9 * Math.sin(t * 3 + p1) + 0.6 * Math.sin(t * 7 + p2) + 0.3 * Math.sin(t * 17); // (it wraps: whole waves round)
+    ctx.lineTo(x, yAt(Math.max(0.2, h)));
+  }
+  ctx.lineTo(W, H);
+  ctx.fill();
+  const rb = rng(hash('skyline'));
+  let x = 4;
+  while (x < W - 40) {
+    const t = (x / W) * Math.PI * 2;
+    const dense = 0.5 + 0.5 * Math.sin(t * 2 + 1.3); // (towns and gaps)
+    if (rb() > 0.25 + dense * 0.75) {
+      x += 6 + rb() * 30;
+      continue;
+    }
+    const w = 8 + rb() * 22;
+    const tall = rb() < 0.12 * dense;
+    const hDeg = (tall ? 4 + rb() * 4 : 0.8 + rb() * 2.6) * (0.6 + dense * 0.6);
+    const top = yAt(hDeg);
+    ctx.fillStyle = sky.city;
+    ctx.fillRect(x, top, w, H - top);
+    if (tall && rb() < 0.6) ctx.fillRect(x + w / 2 - 0.5, top - 6, 1, 6); // (an antenna)
+    // lit windows, after dark
+    if (sky.lit) {
+      for (let wy = top + 2; wy < horizon - 1; wy += 3) {
+        for (let wx = x + 2; wx < x + w - 2; wx += 3) {
+          if (rb() < sky.lit * 0.35) {
+            ctx.fillStyle = rb() < 0.75 ? 'rgba(255,214,120,.85)' : 'rgba(150,220,255,.75)';
+            ctx.fillRect(wx, wy, 1, 1);
+          }
+        }
+      }
+    }
+    if (tall && sky.lit) {
+      ctx.fillStyle = '#ff3030'; // (its aircraft light)
+      ctx.fillRect(x + w / 2 - 1, top - (rb() < 0.6 ? 7 : 1), 2, 2);
+    }
+    x += w + (rb() < 0.3 ? 0 : 1 + rb() * 4);
   }
   return c;
 }

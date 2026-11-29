@@ -228,8 +228,8 @@ kbd {
   align-items: center;
   gap: 0.05em;
   opacity: var(--words, 0);
-  font-family: "Permanent Marker", cursive;
-  font-size: clamp(42px, 10vw, 132px);
+  font-family: Creepster, "Permanent Marker", cursive;
+  font-size: clamp(46px, 11vw, 150px);
   line-height: 1;
   letter-spacing: 0.04em;
   color: #a10d12;

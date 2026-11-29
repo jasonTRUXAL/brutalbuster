@@ -14,7 +14,7 @@
 // setPhase() follows the sky: dim at night with the lamps and headlights on, bright by day.
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { asphaltTexture, nightSkyTexture, toTexture, neonTexture } from './textures.js';
+import { asphaltTexture, skyDomeTexture, SKY_DIP, toTexture, neonTexture } from './textures.js';
 import { Batcher, tiledPlane, signPlane } from './fixtures.js';
 import { makeCanvas, rng, hash, shuffle } from './util.js';
 import { coverCanvas, coverData } from './covers.js';
@@ -328,11 +328,17 @@ export function buildOutside(root, plan, store = {}, feature = null, { catalog =
   const centres = stallXs.slice(0, -1).map((x) => x + LOT.stallW / 2);
   const mine = centres.reduce((a, b) => (Math.abs(b - door.x - 5.6) < Math.abs(a - door.x - 5.6) ? b : a));
   const yourCar = { x: mine, z: Z(ROW1 + 0.55 + 0.35 + CAR_SIZE.L / 2), yaw: Math.PI / 2 };
-  for (const [d0, head] of [[ROW1, ROW1], [ROW2, ROW2 + LOT.stall]]) {
+  // the second row leaves the driveway clear: its stalls run out either side of it instead
+  const out = (from, to, step) => {
+    const xs = [];
+    for (let x = from; step > 0 ? x <= to + 1e-6 : x >= to - 1e-6; x += step) xs.push(x);
+    return xs;
+  };
+  const row2 = [out(DRIVEWAY.x0, -LOT.span - 1, -LOT.stallW).reverse(), out(DRIVEWAY.x1, LOT.span + 1, LOT.stallW)];
+  for (const [d0, head, groups] of [[ROW1, ROW1, [stallXs]], [ROW2, ROW2 + LOT.stall, row2]]) {
     const mid = d0 + LOT.stall / 2;
-    for (const x of stallXs) B.add(marks, flat(LINE, 0.12, LOT.stall, x, g + 0.006, Z(mid)));
-    for (let i = 0; i < stallXs.length - 1; i++) {
-      const x = stallXs[i] + LOT.stallW / 2;
+    for (const xs of groups) for (const x of xs) B.add(marks, flat(LINE, 0.12, LOT.stall, x, g + 0.006, Z(mid)));
+    for (const x of groups.flatMap((xs) => xs.slice(0, -1).map((x0) => x0 + LOT.stallW / 2))) {
       const stop = head === ROW1 ? head + 0.55 : head - 0.55;
       B.add(paint, shaded(0xa7a49c, 1.7, 0.12, 0.2, x, g + 0.06, Z(stop)));
       // about a third of the stalls are taken (none right in front of the door: the view out)
@@ -492,25 +498,14 @@ export function buildOutside(root, plan, store = {}, feature = null, { catalog =
 
   B.build(group);
 
-  // ---- the sky, far behind everything (the skyline's painted along its bottom): four
-  // walls of it round the whole place, one mesh, so there's sky whichever way you look
-  const skyMat = new THREE.MeshBasicMaterial({ map: nightSkyTexture(), fog: false });
-  const SKY = { x: 130, front: Z(groundD + 2), back: z0 - 70, h: 80 };
-  const skyLen = SKY.front - SKY.back;
-  const skyMid = (SKY.front + SKY.back) / 2;
-  const walls = [
-    [2 * SKY.x, Math.PI, 0, SKY.front], // beyond the street (facing the store)
-    [2 * SKY.x, 0, 0, SKY.back], // behind the store
-    [skyLen, Math.PI / 2, -SKY.x, skyMid], // the sides
-    [skyLen, -Math.PI / 2, SKY.x, skyMid],
-  ].map(([w, rot, x, z]) => tiledPlane(w, SKY.h, 8).rotateY(rot).translate(x, SKY.h / 2 - 2, z));
-  // and a lid over them, all in the colour at the top of the sky (its texture's top row)
-  const lid = new THREE.PlaneGeometry(2 * SKY.x, skyLen, 8, 8).rotateX(Math.PI / 2).translate(0, SKY.h - 2.5, skyMid);
-  const uv = lid.attributes.uv;
-  for (let i = 0; i < uv.count; i++) uv.setXY(i, 0.5, 0.995);
-  walls.push(lid);
-  const sky = new THREE.Mesh(mergeGeometries(walls), skyMat);
-  sky.frustumCulled = false; // (it's all round you)
+  // ---- the sky: a dome, painted all the way round (skyDomeTexture()), that goes where you
+  // go (update()), so it's always the same distance away, and is drawn behind everything
+  // (first, and without depth), so it never cuts into anything far off
+  const skyMat = new THREE.MeshBasicMaterial({ map: skyDomeTexture(), fog: false, side: THREE.BackSide, depthTest: false, depthWrite: false });
+  const sky = new THREE.Mesh(new THREE.SphereGeometry(110, 64, 24, 0, Math.PI * 2, 0, ((90 + SKY_DIP) * Math.PI) / 180), skyMat);
+  sky.rotation.y = Math.PI / 2; // (turns the sunset out over the street, at dusk)
+  sky.renderOrder = -1000;
+  sky.frustumCulled = false;
   group.add(sky);
 
   // ---- cars: the parked ones, then the traffic (a lane each way per side of the line)
@@ -608,7 +603,7 @@ export function buildOutside(root, plan, store = {}, feature = null, { catalog =
       const P = PHASES[phase];
       if (!P || phase === outside.phase) return;
       outside.phase = phase;
-      if (!skies.has(phase)) skies.set(phase, nightSkyTexture(phase));
+      if (!skies.has(phase)) skies.set(phase, skyDomeTexture(phase));
       skyMat.map = skies.get(phase);
       lotMat.color.setHex(P.lot);
       lotMat.emissive.setHex(P.lotGlow);
@@ -625,6 +620,7 @@ export function buildOutside(root, plan, store = {}, feature = null, { catalog =
     },
     update(dt, t, camera) {
       const p = camera?.position;
+      if (p) sky.position.copy(p);
       const waiting = onCrosswalk(p);
       for (let left = Math.min(dt, 0.5); left > 1e-6; left -= 0.05) drive(Math.min(left, 0.05), waiting);
       place();

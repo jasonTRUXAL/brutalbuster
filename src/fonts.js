@@ -10,6 +10,7 @@ import '@fontsource/vt323/400.css';
 import '@fontsource/press-start-2p/400.css';
 import '@fontsource/archivo-narrow/400.css';
 import '@fontsource/archivo-narrow/700.css';
+import '@fontsource/creepster/400.css';
 
 export const FONT = {
   bebas: '"Bebas Neue", Impact, sans-serif',
@@ -21,6 +22,7 @@ export const FONT = {
   vt: 'VT323, monospace',
   pixel: '"Press Start 2P", monospace',
   narrow: '"Archivo Narrow", "Arial Narrow", sans-serif',
+  creepster: 'Creepster, "Permanent Marker", cursive', // (MUST KEEP WATCHING: style.css)
 };
 
 export async function loadFonts() {
@@ -35,6 +37,7 @@ export async function loadFonts() {
     `48px ${FONT.pixel}`,
     `48px ${FONT.narrow}`,
     `700 48px ${FONT.narrow}`,
+    `48px ${FONT.creepster}`, // (so it's ready before you ever see it)
   ];
   await Promise.all(specs.map((s) => document.fonts.load(s, 'AZaz09').catch(() => null)));
 }
