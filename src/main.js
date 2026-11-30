@@ -1042,7 +1042,9 @@ async function main() {
   });
 
   window.addEventListener('keydown', (e) => {
-    if (e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement || e.target instanceof HTMLTextAreaElement) {
+    // Fields you type in keep their keys. A slider (Moose Droppings' aim) isn't one: Space still drops.
+    const typing = e.target instanceof HTMLInputElement ? e.target.type !== 'range' : e.target instanceof HTMLSelectElement || e.target instanceof HTMLTextAreaElement;
+    if (typing) {
       if (e.key === 'Escape') (mode === 'admin' ? closeAdmin() : closeDirectory()); // (the directory's search box, admin's fields)
       return;
     }

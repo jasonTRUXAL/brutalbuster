@@ -1290,6 +1290,7 @@ test('Moose Droppings: step up, aim, drop, the ball drifts down and wins a prize
     window.__tinks = 0;
     window.addEventListener('bb:sound', (e) => e.detail?.name === 'nail' && window.__tinks++);
   });
+  await page.locator('#play .pp-aim input').focus(); // Space still drops after you've used the slider
   await page.keyboard.press('Space');
   const landed = await page.evaluate(() => {
     const g = window.__bb.arcade.active;
