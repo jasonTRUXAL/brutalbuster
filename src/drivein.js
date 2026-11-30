@@ -248,6 +248,9 @@ export class DriveInScreen {
         blending: THREE.NoBlending,
       }),
     };
+    // 5 cm in front of its frame: from 30 m or more, PS1 Mode's snapping would push the
+    // dark frame through the picture in patches (see ps1.js)
+    for (const m of Object.values(this.materials)) m.userData.decal = true;
     this.mesh = new THREE.Mesh(tiledPlane(s.w, s.h, 2), this.materials.card);
     this.mesh.name = 'drive-in-screen';
     this.mesh.position.set(s.x, s.y, s.z);
