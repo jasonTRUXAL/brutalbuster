@@ -173,7 +173,7 @@ export function buildStore(scene, plan, catalog, { season = null, phase = 'night
     colliders: [...plan.colliders, ...extraColliders],
     prizes,
     annex,
-    register, // { x, z, front, show(lines) }: the checkout's register and its screen
+    register, // { x, z, front, show(lines, alarm) }: the checkout's register and its screen
     car, // your car (car.js), parked out front
     driveIn: outside.driveIn, // { screen, car, carAt, feature }: the drive-in (drivein.js)
     outside: outside.group,
@@ -334,15 +334,16 @@ function buildCounter(root, B, mat, plan, catalog, animated) {
   const scr = makeCanvas(256, 192);
   const sctx = scr.getContext('2d');
   const scrTex = toTexture(scr);
-  const showOnRegister = (lines) => {
-    sctx.fillStyle = '#031a07';
+  // (`alarm`: red, for an overdue rental)
+  const showOnRegister = (lines, alarm = false) => {
+    sctx.fillStyle = alarm ? '#1f0303' : '#031a07';
     sctx.fillRect(0, 0, 256, 192);
-    sctx.fillStyle = '#39ff6a';
+    sctx.fillStyle = alarm ? '#ff4a3a' : '#39ff6a';
     sctx.font = `34px ${FONT.vt}`;
     lines.slice(0, 4).forEach((l, i) => sctx.fillText(String(l).slice(0, 15), 14, 40 + i * 40));
     scrTex.needsUpdate = true;
   };
-  showOnRegister(['MEMBER #____', 'RENTAL: 2 NIGHTS', 'TOTAL  $ 0.00', '> READY_']);
+  showOnRegister(['MEMBER #____', 'RENTAL: 2 DAYS', 'TOTAL  $ 0.00', '> READY_']);
   const screen = signPlane(scrTex, 0.3, 0.22, counter.x + 0.045, 1.35, rz, -Math.PI / 2);
   root.add(screen);
 

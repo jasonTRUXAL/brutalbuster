@@ -223,6 +223,18 @@ export class Inspector {
     return true;
   }
 
+  /**
+   * Carry a tape that wasn't in your hands (out of the VCR, or your rental, on the way
+   * in): it comes up into view from below.
+   */
+  take(video, slotIndex) {
+    if (this.state !== 'idle') return false; // (not while one's in your hands)
+    this._build(video, slotIndex);
+    const pose = this.carryPose(new THREE.Vector3());
+    this.mesh.position.set(pose.x, pose.y - 0.32, pose.z - 0.12);
+    return this.grab();
+  }
+
   /** True while you're carrying a tape. */
   get carrying() {
     return Boolean(this.carry && this.carry.state !== 'out');

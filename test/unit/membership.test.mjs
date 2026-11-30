@@ -2,7 +2,7 @@
 // watching, and that it's all kept between visits.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { Membership, REWARDS, streakBonus, dayKey, daysBetween } from '../../src/membership.js';
+import { Membership, REWARDS, dueFor, streakBonus, dayKey, daysBetween } from '../../src/membership.js';
 
 const memoryStorage = () => {
   const m = new Map();
@@ -59,8 +59,44 @@ test('finishing tapes and drop-box returns pay a little, a few times a day', () 
   const finishes = [1, 2, 3, 4].map(() => m.finish(v, at('2026-11-01'))?.amount || 0);
   assert.deepEqual(finishes, [5, 5, 5, 0]);
   assert.equal(m.state.history[0].finished, true);
-  const returns = Array.from({ length: 7 }, () => m.returned(v, at('2026-11-01'))?.amount || 0);
+  const returns = Array.from({ length: 7 }, () => {
+    m.checkout(v, 3, at('2026-11-01'));
+    return m.returned(v, at('2026-11-01')).event?.amount || 0;
+  });
   assert.equal(returns.reduce((a, b) => a + b, 0), REWARDS.RETURN * REWARDS.RETURN_DAILY_CAP);
+});
+
+test('rentals: due by the end of the next day; returning one you never rented pays nothing', () => {
+  const m = member();
+  const v = { id: 'a', title: 'A' };
+  const monday8pm = new Date(2026, 10, 30, 20, 0).getTime();
+  assert.equal(dueFor(monday8pm), new Date(2026, 11, 1, 23, 59, 59, 999).getTime());
+  assert.equal(m.returned(v, monday8pm).rented, false, 'not rented: no tokens');
+  assert.equal(m.state.tokens, 0);
+  const r = m.checkout(v, 7, monday8pm);
+  assert.deepEqual([r.id, r.slot], ['a', 7]);
+  assert.equal(m.rental.id, 'a');
+  assert.equal(m.returned({ id: 'b', title: 'B' }, monday8pm).rented, false, 'another tape');
+  assert.equal(m.overdue(new Date(2026, 11, 1, 23, 59, 59).getTime()), false, 'Tuesday 11:59:59 PM: still on time');
+  const back = m.returned(v, new Date(2026, 11, 1, 23, 0).getTime());
+  assert.deepEqual([back.rented, back.late, back.event.amount], [true, false, REWARDS.RETURN]);
+  assert.equal(m.rental, null);
+});
+
+test('rentals: a late return pays nothing and is noted on the card', () => {
+  const storage = memoryStorage();
+  const m = member(storage);
+  const v = { id: 'a', title: 'A' };
+  m.checkout(v, 2, new Date(2026, 10, 30, 9, 0).getTime());
+  const again = new Membership({ storage }).load(); // (kept between visits)
+  assert.equal(again.rental.id, 'a');
+  const wednesday = new Date(2026, 11, 2, 0, 0, 1).getTime();
+  assert.equal(again.overdue(wednesday), true);
+  const back = again.returned(v, wednesday);
+  assert.deepEqual([back.rented, back.late, back.event.amount], [true, true, 0]);
+  assert.equal(again.state.tokens, 0);
+  assert.equal(again.state.history[0].late, true);
+  assert.equal(again.state.late, 1);
 });
 
 test('the card is kept between visits, and a broken or missing store is survivable', () => {

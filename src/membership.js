@@ -16,7 +16,7 @@ export const REWARDS = {
   WATCH_DAILY_CAP: 12, // …up to an hour's worth a day
   FINISH: 5, // watching a tape to the end
   FINISH_DAILY_CAP: 3,
-  RETURN: 1, // returning a tape through the drop box
+  RETURN: 1, // returning a rented tape through the drop box, on time (one you didn't rent pays nothing)
   RETURN_DAILY_CAP: 5,
 };
 
@@ -40,6 +40,15 @@ export function daysBetween(a, b) {
   return Math.round(n(b) - n(a));
 }
 
+/**
+ * When a tape rented at `now` is due back: the end of the next day, 11:59:59 PM, the
+ * visitor's own time (rent it at 8 PM Monday, it's due by midnight Tuesday).
+ */
+export function dueFor(now) {
+  const d = new Date(now);
+  return new Date(d.getFullYear(), d.getMonth(), d.getDate() + 1, 23, 59, 59, 999).getTime();
+}
+
 /** What a day's visit adds for the streak (on top of REWARDS.VISIT). */
 export const streakBonus = (streak) => Math.min(REWARDS.STREAK_CAP, Math.max(0, streak - 1) * REWARDS.STREAK_STEP);
 
@@ -56,6 +65,7 @@ function fresh(now, random) {
     lastDay: null,
     stamps: [], // the days you came in (the latest STAMPS)
     today: null, // { day, watchSec, watchTokens, finishes, returns }
+    rental: null, // the tape you have out: { id, title, slot, at, due (ms) }. One at a time.
     watchSec: 0, // all time
     finished: 0,
     history: [], // { id, title, area, at, watchSec, finished } newest first
@@ -155,13 +165,29 @@ export class Membership {
     this.save();
   }
 
-  /** Checked out at the counter: on the rental history, with a slip. */
-  checkout(video, now = Date.now()) {
+  /**
+   * Checked out at the counter: it's yours until it's back in the drop box (`slot` is
+   * where it came from, so it can be put in your hands on your next visit). It goes on
+   * the rental history, with a slip. Returns the rental.
+   */
+  checkout(video, slot = -1, now = Date.now()) {
     const s = this.state;
     s.checkouts = (s.checkouts || 0) + 1;
+    s.rental = { id: video.id, title: video.title, slot, at: new Date(now).toISOString(), due: dueFor(now) };
     s.history.unshift({ id: video.id, title: video.title, area: video.area || null, at: new Date(now).toISOString(), watchSec: 0, finished: false, checkedOut: true, watched: false });
     s.history.length = Math.min(s.history.length, HISTORY);
     this.save();
+    return s.rental;
+  }
+
+  /** The tape you have out (or null). */
+  get rental() {
+    return this.state.rental || null;
+  }
+
+  /** True if the tape you have out is past its due time. */
+  overdue(now = Date.now()) {
+    return Boolean(this.state.rental && now > this.state.rental.due);
   }
 
   /**
@@ -203,16 +229,38 @@ export class Membership {
     return event;
   }
 
-  /** A tape went back through the drop box. */
+  /**
+   * A tape went back through the drop box. Only the one you rented counts: on time, it
+   * pays REWARDS.RETURN (a few times a day); late, nothing, and it's noted on the card.
+   * Returns { rented, late, event }.
+   */
   returned(video, now = Date.now()) {
-    const t = this._today(now);
+    const s = this.state;
+    if (s.rental?.id !== video.id) return { rented: false, late: false, event: null };
+    const late = now > s.rental.due;
+    s.rental = null;
+    const h = s.history.find((e) => e.id === video.id && e.checkedOut);
+    if (h) h.late = late;
     let event = null;
-    if (t.returns < REWARDS.RETURN_DAILY_CAP) {
-      t.returns++;
-      event = this.earn(REWARDS.RETURN, 'return', 'Be kind, rewind', now);
-      this.save();
+    if (late) {
+      s.late = (s.late || 0) + 1;
+      event = this.earn(0, 'late', 'Late return', now);
+    } else {
+      const t = this._today(now);
+      if (t.returns < REWARDS.RETURN_DAILY_CAP) {
+        t.returns++;
+        event = this.earn(REWARDS.RETURN, 'return', 'Be kind, rewind', now);
+      }
     }
-    return event;
+    this.save();
+    return { rented: true, late, event };
+  }
+
+  /** Forget the rental without returning it (its tape isn't in the store any more). */
+  forgetRental() {
+    if (!this.state.rental) return;
+    this.state.rental = null;
+    this.save();
   }
 
   /** Spend tokens (the prize corner, later). False if there aren't enough. */

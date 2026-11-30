@@ -143,10 +143,10 @@ export class TapeShelves {
    * null. Only the tapes within reach are tried, so it costs the same however many the
    * store holds (three.js's own instanced raycast tries every one: milliseconds a frame).
    */
-  hit(ray, far) {
+  hit(ray, far, also = -1) {
     let best = null;
     for (const i of this._near(ray.origin, far)) {
-      if (this.hiddenSet?.has(i)) continue;
+      if (this.hiddenSet?.has(i) && i !== also) continue; // (`also`: an empty slot that counts, the carried tape's)
       // The hovered tape is slid forward: it counts where it's drawn and where it was.
       // Testing only the slid position made the very edge of a tape flicker on and off
       // (hit, slide out, miss, slide back, hit...).

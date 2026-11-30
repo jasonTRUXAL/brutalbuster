@@ -277,6 +277,8 @@ async function main() {
   let heldSlot = -1; // the tape in your hands (inspect)
   let carried = null; // the tape you've grabbed and are carrying round: { slot, video }
   let inVcr = null; // the tape in the lounge's VCR: { slot, video }
+  /** True if `tape` ({ slot, video }) is the one you've rented (membership.js keeps it). */
+  const isRented = (tape) => Boolean(tape && member.rental?.slot === tape.slot && member.rental.id === tape.video.id);
   let time = 0; // the simulation's clock (seconds)
   let lastActive = -Infinity; // when you last moved, looked round or turned the tape (see trackActivity)
   const setMode = (m) => {
@@ -312,7 +314,14 @@ async function main() {
     if (t.kind === 'door') return { aisle: 'Front door', title: 'Out to the parking lot', hint: doorState === 'keys' ? 'Unlock' : 'Open' };
     if (t.kind === 'return') return { aisle: 'Returns', title: carried.video.title, hint: 'Return' };
     if (t.kind === 'checkout') return { aisle: 'Checkout', title: carried.video.title, hint: 'Rent' };
-    if (t.kind === 'counter') return { aisle: 'Checkout', title: '“Got your membership card?”', hint: 'Show card' };
+    // (rentals: what you can't do, and where to go instead; a click does nothing)
+    if (t.kind === 'rented') return { aisle: member.overdue() ? 'Checkout · overdue' : 'Checkout · rented', title: carried.video.title, hint: 'Visit VCR or return box' };
+    if (t.kind === 'onerental') return { aisle: member.overdue() ? 'Checkout · overdue' : 'Checkout · one rental at a time', title: member.rental.title, hint: 'Return it first' };
+    if (t.kind === 'vcrlocked') return { aisle: 'VCR', title: carried.video.title, hint: 'Visit register' };
+    if (t.kind === 'vcrfull') return { aisle: 'VCR · tape inside', title: inVcr.video.title, hint: 'Shelve yours or return it' };
+    if (t.kind === 'eject') return { aisle: 'VCR', title: inVcr.video.title, hint: 'Eject' };
+    if (t.kind === 'shelve') return { aisle: shelfName(catalog.aisleById.get(carried.video.aisle)) || plan.slots[carried.slot].section.label, title: carried.video.title, hint: 'Put back' };
+    if (t.kind === 'counter') return { aisle: 'Checkout', title: member.overdue() ? '“That tape’s overdue, you know.”' : '“Got your membership card?”', hint: 'Show card' };
     if (t.kind === 'boxset') {
       const b = plan.boxes[t.box];
       return { aisle: `${b.boxSet.videos.length}-tape box set`, title: b.boxSet.title, hint: 'Open' };
@@ -392,9 +401,7 @@ async function main() {
     radio.enter(car, car === store.car); // (on in your own car; at the drive-in, off: the film's on)
     // the film, if it's showtime (and it isn't on already)
     if (car === store.driveIn.car && feature && showtime(store.phase) && !(theater.venue.id === 'drivein' && theater.video)) {
-      if (inVcr) tapes.show(inVcr.slot); // (the lounge's tape goes back on its shelf: one player)
-      inVcr = null;
-      theater.insert(feature, 'drivein');
+      theater.insert(feature, 'drivein'); // (one player: the lounge's tape stops, but stays in its VCR)
       holdTheMouse();
     }
   }
@@ -459,9 +466,10 @@ async function main() {
     const video = s.video;
     syncAddress();
     const aisle = catalog.aisleById.get(video.aisle);
+    const handsFull = isRented(carried); // (your rental stays in your hands until it's returned)
     ui.showInspect(video, aisle, {
-      canGrab: Boolean(video.youtubeId),
-      note: video.youtubeId ? '' : 'Display copy — this sample tape isn’t linked to a video yet.',
+      canGrab: Boolean(video.youtubeId) && !handsFull,
+      note: !video.youtubeId ? 'Display copy — this sample tape isn’t linked to a video yet.' : handsFull ? 'Your hands are full: return your rental first.' : '',
       set: s.box ? { title: s.box.boxSet.title, part: s.part, count: s.box.parts.length } : null,
       swapped,
     });
@@ -514,7 +522,7 @@ async function main() {
 
   /** Keep the tape in your hands and walk off with it (it plays in the lounge's VCR). */
   function grab(viaGesture) {
-    if (mode !== 'inspect' || heldSlot < 0 || !plan.slots[heldSlot].video.youtubeId) return;
+    if (mode !== 'inspect' || heldSlot < 0 || !plan.slots[heldSlot].video.youtubeId || isRented(carried)) return;
     if (!inspector.grab()) return;
     if (carried) tapes.show(carried.slot); // the one you had goes back on its shelf
     carried = { slot: heldSlot, video: plan.slots[heldSlot].video };
@@ -522,10 +530,12 @@ async function main() {
     resumeWalking(viaGesture);
   }
 
-  /** Put the tape you're carrying in the VCR: it plays on the lounge screen. */
+  /**
+   * Put the tape you're carrying in the VCR: it plays on the lounge screen. Only a tape
+   * you've rented at the register, and only into an empty VCR.
+   */
   function insertTape() {
-    if (!carried) return;
-    if (inVcr) tapes.show(inVcr.slot); // the tape that was in goes back on its shelf
+    if (!carried || inVcr || !isRented(carried)) return;
     inVcr = carried;
     carried = null;
     syncAddress();
@@ -537,6 +547,30 @@ async function main() {
     holdTheMouse();
   }
 
+  /** Empty-handed at the VCR: take the tape out (it stops), and you're carrying it. */
+  function ejectTape() {
+    if (carried || !inVcr || mode !== 'walk') return;
+    if (theater.venue.id === 'lounge' && theater.video) theater.eject();
+    carried = inVcr;
+    inVcr = null;
+    inspector.take(carried.video, carried.slot);
+    sharpen(carried.video);
+    syncAddress();
+    sound('vcr');
+    setTarget(null);
+  }
+
+  /** Put the tape you're carrying (one you haven't rented) back where it came from. */
+  function shelveTape() {
+    if (!carried || isRented(carried)) return;
+    tapes.show(carried.slot);
+    carried = null;
+    inspector.release();
+    syncAddress();
+    sound('putback');
+    setTarget(null);
+  }
+
   // Loading the YouTube player can take the browser's focus, and with it the mouse (a
   // "Click to look around" nobody asked for). The player can't take focus (theater.js),
   // but just in case: if the mouse is let go of while walking, just after a tape goes in
@@ -546,35 +580,95 @@ async function main() {
     if (!isTouch && !controls.dragLook) relockUntil = performance.now() + 4000;
   };
   theater.onPicture = holdTheMouse;
-  // at the end of the tape, it's put back on its shelf
+  // at the end of the tape it stays in the VCR, for you to take out and return
   theater.onEnded = (video) => {
-    if (inVcr) tapes.show(inVcr.slot);
-    inVcr = null;
     if (video) member.finish(video);
   };
 
-  /** Drop the tape you're carrying through the returns slot: back on its shelf, +1 token. */
+  /**
+   * Drop the tape you're carrying through the returns slot: back on its shelf. Your
+   * rental, on time, pays a token; late, nothing, and a notice. One you never rented,
+   * nothing.
+   */
   function returnTape() {
     if (!carried) return;
     const video = carried.video;
+    const rented = isRented(carried);
     tapes.show(carried.slot);
     carried = null;
     syncAddress();
     inspector.release();
     setTarget(null);
-    member.returned(video);
+    const due = member.rental?.due;
+    if (rented && member.returned(video).late) ui.notice(`Due back ${dueText(due)}. No tokens this time.`, 'LATE RETURN');
+    if (rented) overdueReminders(0, true);
     window.dispatchEvent(new CustomEvent('bb:sound', { detail: { name: 'dropbox' } }));
+  }
+
+  /** "Mon 11/30, 11:59 PM" */
+  const dueText = (ms) => {
+    const d = new Date(ms);
+    return `${d.toLocaleDateString(undefined, { weekday: 'short', month: 'numeric', day: 'numeric' })}, ${d.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })}`;
+  };
+
+  // ------------------------------------------------------------ overdue reminders
+  // The register's screen shows your rental (red, OVERDUE, once it's late); the clerk
+  // says so when you come up to the counter; and if it goes overdue while you're in the
+  // store (midnight), a notice. Checked every few seconds, repainted only on a change.
+  let registerKey = null;
+  let wasOverdue = null;
+  let remindedAtCounter = false;
+  let overdueCheck = 0;
+  function overdueReminders(dt, force = false) {
+    if (!force && (overdueCheck -= dt) > 0) return;
+    overdueCheck = 5;
+    const r = member.rental;
+    const late = member.overdue();
+    if (wasOverdue === false && late) ui.notice('It’s overdue now: drop it in the returns box by the door.', 'YOUR RENTAL');
+    wasOverdue = late;
+    const key = r ? `${r.id}|${late}` : '';
+    if (key === registerKey) return;
+    registerKey = key;
+    const d = r && new Date(r.due);
+    if (!r) store.register.show([`MEMBER #${member.state.memberNo.slice(-4)}`, 'RENTAL: 2 DAYS', 'TOTAL  $ 0.00', '> READY_']);
+    else if (late) store.register.show(['** OVERDUE **', r.title.toUpperCase(), `DUE ${d.getMonth() + 1}/${d.getDate()}`, '> RETURN IT_'], true);
+    else store.register.show([`MEMBER #${member.state.memberNo.slice(-4)}`, r.title.toUpperCase(), `DUE ${d.getMonth() + 1}/${d.getDate()}`, 'TOTAL  $ 0.00']);
+  }
+  /** The clerk, the first time you come up to the counter with a tape overdue. */
+  function clerkReminder() {
+    if (remindedAtCounter || !member.overdue() || !near(registerSpot, 1.5)) return;
+    remindedAtCounter = true;
+    ui.notice('“That tape’s overdue. The returns box is by the door.”', 'CLERK');
+  }
+
+  /** Coming back with a tape out: it's in your hands, to take back (or watch). */
+  function restoreRental() {
+    const r = member.rental;
+    if (!r || carried || inVcr) return;
+    // (where it came from, or another copy if the shelves have changed since)
+    let slot = plan.slots[r.slot]?.video.id === r.id ? r.slot : plan.slots.findIndex((s) => s.video.id === r.id && !s.box);
+    if (slot < 0) slot = plan.slots.findIndex((s) => s.video.id === r.id);
+    if (slot < 0) return member.forgetRental(); // (it's gone from the store)
+    if (slot !== r.slot) {
+      r.slot = slot;
+      member.save();
+    }
+    tapes.hide(slot);
+    carried = { slot, video: plan.slots[slot].video };
+    inspector.take(carried.video, slot);
+    sharpen(carried.video);
+    syncAddress();
+    ui.notice(member.overdue() ? 'It’s overdue: drop it in the returns box.' : `Due back ${dueText(r.due)}.`, 'YOUR RENTAL');
   }
 
   /** Rent the tape you're carrying at the register: a rental slip, and it's still yours. */
   function checkOut() {
-    if (!carried) return;
+    if (!carried || member.rental) return; // (one at a time)
     const video = carried.video;
     const now = new Date();
-    const due = new Date(now.getTime() + 2 * 86400000);
     const no = member.state.memberNo;
-    member.checkout(video);
-    store.register.show([`MEMBER #${no.slice(-4)}`, video.title.toUpperCase(), `DUE ${due.getMonth() + 1}/${due.getDate()}`, 'TOTAL $ 0.00']);
+    const due = new Date(member.checkout(video, carried.slot, now.getTime()).due);
+    overdueReminders(0, true); // (the register's screen: your rental, and when it's due)
     window.dispatchEvent(new CustomEvent('bb:sound', { detail: { name: 'register' } }));
     setMode('receipt');
     controls.unlock();
@@ -692,6 +786,8 @@ async function main() {
     audio.start(); // (the click lets the page make sound)
     sound('chime');
     member.visit(); // (the day's visit and streak; nothing if you've been in today)
+    restoreRental();
+    overdueReminders(0, true);
     if (pendingTape) {
       // straight to the shared tape, in your hands (the mouse is captured when you put it back)
       const id = pendingTape;
@@ -747,6 +843,8 @@ async function main() {
 
   function activate(t) {
     if (t?.kind === 'vcr') insertTape();
+    else if (t?.kind === 'eject') ejectTape();
+    else if (t?.kind === 'shelve') shelveTape();
     else if (t?.kind === 'return') returnTape();
     else if (t?.kind === 'checkout') checkOut();
     else if (t?.kind === 'counter') openCard();
@@ -957,7 +1055,7 @@ async function main() {
 
   // ------------------------------------------------------------ the counter and the drop box
   // Close to it and looking its way (no need to aim at a particular spot).
-  const PROMPTS = new Set(['vcr', 'return', 'checkout', 'counter']); // (what a touchscreen gets told about)
+  const PROMPTS = new Set(['vcr', 'eject', 'vcrlocked', 'vcrfull', 'return', 'checkout', 'rented', 'onerental', 'counter']); // (what a touchscreen gets told about)
   const registerSpot = { x: store.register.front - 0.1, z: store.register.z };
   const look = new THREE.Vector3();
   function near(spot, dist) {
@@ -1036,11 +1134,11 @@ async function main() {
   const FAN = [[0, 0], [0, -0.03], [0, 0.03], [-0.018, 0], [0.018, 0], [0, -0.06], [0, 0.06], [0, -0.09], [0, 0.09]];
   const probe = new THREE.Vector2();
   let slotDistance = Infinity; // distance to the tape raySlot() last found
-  function raySlot(ndc) {
+  function raySlot(ndc, also = -1) {
     for (const [dx, dy] of FAN) {
       probe.set(ndc.x + dx / camera.aspect, ndc.y + dy);
       raycaster.setFromCamera(probe, camera);
-      const h = tapes.hit(raycaster.ray, raycaster.far);
+      const h = tapes.hit(raycaster.ray, raycaster.far, also);
       if (!h) continue;
       // ignore tapes on the far side of a shelf (their face points away from us)
       const s = plan.slots[h.index];
@@ -1060,12 +1158,25 @@ async function main() {
    */
   function aim(ndc) {
     camera.updateMatrixWorld(); // aim from where the camera is now, not where it was last drawn
-    if (carried && theater.nearVcr(camera.position)) return { kind: 'vcr', key: `vcr:${carried.slot}` };
+    // the VCR: your rental goes in (if it's empty); empty-handed, the tape in it comes out
+    if (theater.nearVcr(camera.position)) {
+      if (carried) {
+        const kind = inVcr ? 'vcrfull' : isRented(carried) ? 'vcr' : 'vcrlocked';
+        return { kind, key: `${kind}:${carried.slot}` };
+      }
+      if (inVcr) return { kind: 'eject', key: `eject:${inVcr.slot}` };
+    }
     // the drop box by the door, and the register (with a tape: rent it; without: your card)
     if (carried && near(store.dropBox, 1.3)) return { kind: 'return', key: `return:${carried.slot}` };
-    if (near(registerSpot, 1.5)) return carried ? { kind: 'checkout', key: `checkout:${carried.slot}` } : { kind: 'counter', key: 'counter' };
-    const slot = raySlot(ndc);
-    let best = slot >= 0 ? { kind: 'tape', key: `tape:${slot}`, slot, distance: slotDistance } : null;
+    if (near(registerSpot, 1.5)) {
+      if (!carried) return { kind: 'counter', key: 'counter' };
+      const kind = isRented(carried) ? 'rented' : member.rental ? 'onerental' : 'checkout';
+      return { kind, key: `${kind}:${carried.slot}` };
+    }
+    // (a tape you're carrying, not rented, can go back in its gap on the shelf)
+    const home = carried && !isRented(carried) ? carried.slot : -1;
+    const slot = raySlot(ndc, home);
+    let best = slot === home && slot >= 0 ? { kind: 'shelve', key: `shelve:${slot}`, distance: slotDistance } : slot >= 0 ? { kind: 'tape', key: `tape:${slot}`, slot, distance: slotDistance } : null;
     raycaster.setFromCamera(ndc, camera);
     const far = DIM.REACH + 0.4;
     const game = arcade.pick(raycaster.ray, far);
@@ -1314,6 +1425,8 @@ async function main() {
     updateRemote();
     trackActivity(dt);
     if (mode === 'walk') doorChime();
+    if (mode !== 'splash') overdueReminders(dt);
+    if (mode === 'walk') clerkReminder();
     // the store's sound: which room, the lounge's tape, the shop window, footsteps
     const here = camera.position;
     const room = roomAt(plan, here);
@@ -1432,7 +1545,7 @@ async function main() {
   if (import.meta.env.DEV) {
     // test hooks: inspect state and step the simulation deterministically
     window.__bb = {
-      plan, catalog, controls, camera, scene, renderer, tapes, boxSets, atlas, openBox, swapTape, member, openCard, returnTape, checkOut, audio, inspector, store, arcade, ps1, culling, theater, setPS1, setGraphics, goToVideo, pickUp, putBack, grab, insertTape, sitDown, standUp, setMode, raySlot, aim, enterPlay, exitPlay,
+      plan, catalog, controls, camera, scene, renderer, tapes, boxSets, atlas, openBox, swapTape, member, openCard, returnTape, checkOut, ejectTape, shelveTape, restoreRental, audio, inspector, store, arcade, ps1, culling, theater, setPS1, setGraphics, goToVideo, pickUp, putBack, grab, insertTape, sitDown, standUp, setMode, raySlot, aim, enterPlay, exitPlay,
       carSeat, decor, collection, dresser, enterCar, carView, leaveCar, radio, keys, takeKeys, tryDoor, setDoor,
       get doorState() { return doorState; },
       get mode() { return mode; },
@@ -1447,6 +1560,7 @@ async function main() {
         if (carried) tapes.show(carried.slot);
         if (inVcr) tapes.show(inVcr.slot);
         carried = inVcr = null;
+        member.forgetRental();
         syncAddress();
         inspector.dropCarry();
         theater.eject();

@@ -517,7 +517,7 @@ export class UI {
     ].map(([what, how, n]) => `<li><span>${what}<small>${how}</small></span>${coin(n)}</li>`).join('');
     const list = $('.cp-history', c);
     list.innerHTML = s.history.length
-      ? s.history.map((h) => `<li><span class="t">${escapeHtml(h.title)}</span><span class="m${h.finished ? ' done' : ''}">${h.finished ? '✓ ' : ''}${hoursMinutes(h.watchSec)}</span></li>`).join('')
+      ? s.history.map((h) => `<li><span class="t">${escapeHtml(h.title)}</span><span class="m${h.finished ? ' done' : ''}">${h.late ? '<b class="late">LATE</b> ' : ''}${h.finished ? '✓ ' : ''}${hoursMinutes(h.watchSec)}</span></li>`).join('')
       : '<li class="empty">Nothing yet.</li>';
   }
 
@@ -554,10 +554,11 @@ export class UI {
       <hr>
       <div class="title">${escapeHtml(video.title)}</div>
       <div>${escapeHtml(aisle || '')}${video.duration ? ` · ${escapeHtml(video.duration)}` : ''}</div>
-      <div class="row"><span>RENTAL</span><span>2 NIGHTS</span></div>
+      <div class="row"><span>RENTAL</span><span>2 DAYS</span></div>
       <hr>
       <div class="row big"><span>DUE BACK</span><span>${date(due)}</span></div>
-      <div class="row"><span>LATE FEES</span><span>NONE</span></div>
+      <div class="row"><span>BY</span><span>11:59 PM</span></div>
+      <div class="row"><span>LATE RETURNS</span><span>NO TOKENS</span></div>
       <div class="row big"><span>TOTAL</span><span>$0.00</span></div>
       <hr>
       <div class="c">BE KIND, PLEASE REWIND</div>
