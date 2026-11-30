@@ -315,13 +315,13 @@ async function main() {
     if (t.kind === 'return') return { aisle: 'Returns', title: carried.video.title, hint: 'Return' };
     if (t.kind === 'checkout') return { aisle: 'Checkout', title: carried.video.title, hint: 'Rent' };
     // (rentals: what you can't do, and where to go instead; a click does nothing)
-    if (t.kind === 'rented') return { aisle: 'Checkout · rented', title: carried.video.title, hint: 'Visit VCR or return box' };
-    if (t.kind === 'onerental') return { aisle: 'Checkout · one rental at a time', title: member.rental.title, hint: 'Return it first' };
+    if (t.kind === 'rented') return { aisle: member.overdue() ? 'Checkout · overdue' : 'Checkout · rented', title: carried.video.title, hint: 'Visit VCR or return box' };
+    if (t.kind === 'onerental') return { aisle: member.overdue() ? 'Checkout · overdue' : 'Checkout · one rental at a time', title: member.rental.title, hint: 'Return it first' };
     if (t.kind === 'vcrlocked') return { aisle: 'VCR', title: carried.video.title, hint: 'Visit register' };
     if (t.kind === 'vcrfull') return { aisle: 'VCR · tape inside', title: inVcr.video.title, hint: 'Shelve yours or return it' };
     if (t.kind === 'eject') return { aisle: 'VCR', title: inVcr.video.title, hint: 'Eject' };
     if (t.kind === 'shelve') return { aisle: shelfName(catalog.aisleById.get(carried.video.aisle)) || plan.slots[carried.slot].section.label, title: carried.video.title, hint: 'Put back' };
-    if (t.kind === 'counter') return { aisle: 'Checkout', title: '“Got your membership card?”', hint: 'Show card' };
+    if (t.kind === 'counter') return { aisle: 'Checkout', title: member.overdue() ? '“That tape’s overdue, you know.”' : '“Got your membership card?”', hint: 'Show card' };
     if (t.kind === 'boxset') {
       const b = plan.boxes[t.box];
       return { aisle: `${b.boxSet.videos.length}-tape box set`, title: b.boxSet.title, hint: 'Open' };
@@ -601,6 +601,7 @@ async function main() {
     setTarget(null);
     const due = member.rental?.due;
     if (rented && member.returned(video).late) ui.notice(`Due back ${dueText(due)}. No tokens this time.`, 'LATE RETURN');
+    if (rented) overdueReminders(0, true);
     window.dispatchEvent(new CustomEvent('bb:sound', { detail: { name: 'dropbox' } }));
   }
 
@@ -609,6 +610,36 @@ async function main() {
     const d = new Date(ms);
     return `${d.toLocaleDateString(undefined, { weekday: 'short', month: 'numeric', day: 'numeric' })}, ${d.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })}`;
   };
+
+  // ------------------------------------------------------------ overdue reminders
+  // The register's screen shows your rental (red, OVERDUE, once it's late); the clerk
+  // says so when you come up to the counter; and if it goes overdue while you're in the
+  // store (midnight), a notice. Checked every few seconds, repainted only on a change.
+  let registerKey = null;
+  let wasOverdue = null;
+  let remindedAtCounter = false;
+  let overdueCheck = 0;
+  function overdueReminders(dt, force = false) {
+    if (!force && (overdueCheck -= dt) > 0) return;
+    overdueCheck = 5;
+    const r = member.rental;
+    const late = member.overdue();
+    if (wasOverdue === false && late) ui.notice('It’s overdue now: drop it in the returns box by the door.', 'YOUR RENTAL');
+    wasOverdue = late;
+    const key = r ? `${r.id}|${late}` : '';
+    if (key === registerKey) return;
+    registerKey = key;
+    const d = r && new Date(r.due);
+    if (!r) store.register.show([`MEMBER #${member.state.memberNo.slice(-4)}`, 'RENTAL: 2 DAYS', 'TOTAL  $ 0.00', '> READY_']);
+    else if (late) store.register.show(['** OVERDUE **', r.title.toUpperCase(), `DUE ${d.getMonth() + 1}/${d.getDate()}`, '> RETURN IT_'], true);
+    else store.register.show([`MEMBER #${member.state.memberNo.slice(-4)}`, r.title.toUpperCase(), `DUE ${d.getMonth() + 1}/${d.getDate()}`, 'TOTAL  $ 0.00']);
+  }
+  /** The clerk, the first time you come up to the counter with a tape overdue. */
+  function clerkReminder() {
+    if (remindedAtCounter || !member.overdue() || !near(registerSpot, 1.5)) return;
+    remindedAtCounter = true;
+    ui.notice('“That tape’s overdue. The returns box is by the door.”', 'CLERK');
+  }
 
   /** Coming back with a tape out: it's in your hands, to take back (or watch). */
   function restoreRental() {
@@ -637,7 +668,7 @@ async function main() {
     const now = new Date();
     const no = member.state.memberNo;
     const due = new Date(member.checkout(video, carried.slot, now.getTime()).due);
-    store.register.show([`MEMBER #${no.slice(-4)}`, video.title.toUpperCase(), `DUE ${due.getMonth() + 1}/${due.getDate()}`, 'TOTAL $ 0.00']);
+    overdueReminders(0, true); // (the register's screen: your rental, and when it's due)
     window.dispatchEvent(new CustomEvent('bb:sound', { detail: { name: 'register' } }));
     setMode('receipt');
     controls.unlock();
@@ -756,6 +787,7 @@ async function main() {
     sound('chime');
     member.visit(); // (the day's visit and streak; nothing if you've been in today)
     restoreRental();
+    overdueReminders(0, true);
     if (pendingTape) {
       // straight to the shared tape, in your hands (the mouse is captured when you put it back)
       const id = pendingTape;
@@ -1393,6 +1425,8 @@ async function main() {
     updateRemote();
     trackActivity(dt);
     if (mode === 'walk') doorChime();
+    if (mode !== 'splash') overdueReminders(dt);
+    if (mode === 'walk') clerkReminder();
     // the store's sound: which room, the lounge's tape, the shop window, footsteps
     const here = camera.position;
     const room = roomAt(plan, here);

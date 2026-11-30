@@ -835,11 +835,18 @@ test('rentals: the drop box, checking out at the counter, on time and late', asy
     bb.member.checkout(bb.plan.slots[slot].video, slot);
     bb.member.state.rental.due = Date.now() - 1000;
     bb.restoreRental();
+    // overdue: the register's screen says so, and the clerk, when you come up to the counter
+    const r = bb.store.register;
+    bb.controls.teleport(r.front - 0.9, r.z, -Math.PI / 2, -0.15);
+    bb.advance(6);
+    const reminded = { aisle: document.querySelector('.ht-aisle').textContent, clerk: [...document.querySelectorAll('.toast')].some((t) => t.textContent.startsWith('CLERK')) };
+    bb.controls.teleport(d.x, d.z - 0.9, Math.PI, -0.3);
+    bb.advance(0.1);
     tokens = bb.member.state.tokens;
     bb.returnTape();
-    return { atCounter, restored, onTime, late: bb.member.state.tokens - tokens, rental: bb.member.rental, onShelf: !bb.tapes.hiddenSet.has(slot) };
+    return { atCounter, restored, onTime, reminded, late: bb.member.state.tokens - tokens, rental: bb.member.rental, onShelf: !bb.tapes.hiddenSet.has(slot) };
   });
-  expect(later).toEqual({ atCounter: 'rented', restored: true, onTime: 1, late: 0, rental: null, onShelf: true });
+  expect(later).toEqual({ atCounter: 'rented', restored: true, onTime: 1, reminded: { aisle: 'CHECKOUT · OVERDUE', clerk: true }, late: 0, rental: null, onShelf: true });
   await expect(page.locator('.toast', { hasText: 'LATE RETURN' })).toBeVisible();
 });
 
