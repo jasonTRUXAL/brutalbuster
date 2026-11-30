@@ -26,6 +26,11 @@ export const DIM = {
   BACK_AISLE: 2.4,
   CEILING: 3.4,
 
+  // An upright arcade cabinet (the switched-off row at the back of Streams)
+  CAB_W: 0.68,
+  CAB_D: 0.8,
+  CAB_H: 1.86,
+
   // Annex rooms (docs/roadmap.md). A hallway off the left wall leads to a wing that's a
   // lounge (front third) and Streams (back two-thirds). A door in the back wall's
   // right-hand corner leads to the Extras back room.
