@@ -1,7 +1,7 @@
-// A row of arcade cabinets at the back of Streams, switched off: dark screens with a
-// paper note taped over each (OUT OF ORDER, BROKEN, …) and their plugs lying on the
-// floor behind them. Props only, for now. The footprints are planned in layout.js
-// (plan.streams.cabinets); everything here is batched into the room's draw calls: one
+// Two arcade cabinets, switched off and dumped in Extras at odd angles: dark screens
+// with a paper note taped over each (BROKEN, OUT OF SERVICE) and their plugs lying on
+// the floor beside them. Props only, for now. The footprints are planned in layout.js
+// (plan.extras.cabinets); everything here is batched into the room's draw calls: one
 // vertex-coloured material, one for the screens' glass and one for the printed art.
 import * as THREE from 'three';
 import { mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
@@ -122,10 +122,9 @@ export function buildCabinets(B, cabinets) {
     marquee.translate(0, P.marquee[1] + mh / 2, P.top[0] + 0.02);
     B.geomAt(art, marquee, m.clone());
 
-    // the plug, pulled out and lying on the floor behind it
-    const x0 = (r() - 0.5) * 0.3;
-    let at = new THREE.Vector2(x0, BACK - 0.02);
-    let dir = Math.PI + (r() - 0.5) * 0.9;
+    // the plug, pulled out and lying on the floor beside it
+    let at = new THREE.Vector2(DIM.CAB_W / 2 + 0.01, BACK + 0.1);
+    let dir = Math.PI / 2 + (r() - 0.5) * 0.5;
     for (let i = 0; i < 4; i++) {
       const l = 0.16 + r() * 0.12;
       const next = new THREE.Vector2(at.x + Math.sin(dir) * l, at.y + Math.cos(dir) * l);
@@ -134,7 +133,7 @@ export function buildCabinets(B, cabinets) {
       seg.translate((at.x + next.x) / 2, 0.007, (at.y + next.y) / 2);
       B.geomAt(c.cord, seg, m.clone());
       at = next;
-      dir += (r() - 0.5) * 1.1;
+      dir += (r() - 0.5) * 0.8;
     }
     const plug = new THREE.BoxGeometry(0.04, 0.03, 0.05);
     plug.rotateY(dir);

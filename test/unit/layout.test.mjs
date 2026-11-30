@@ -71,7 +71,11 @@ for (const n of SIZES) {
         'Streams, far corner': { x: streams.x0 + 1.5, z: streams.z0 + 1.5 },
         Extras: mid(extras),
         'Extras, far corner': { x: extras.x0 + 1.2, z: extras.z0 + 1.4 },
+        'Extras, between the dumped arcade cabinets': { x: extras.x0 + 1.3, z: (extras.z0 + extras.z1) / 2 },
+        'Extras, behind the back cabinet': { x: extras.x0 + 2.9, z: extras.z0 + DIM.WALL_UNIT + 0.35 },
       };
+      assert.equal(extras.cabinets.length, 2, 'the arcade cabinets are dumped in Extras');
+      for (const c of extras.cabinets) assert.ok(c.x > extras.x0 + 1 && c.x < extras.x1 - 1 && c.z > extras.z0 + 1 && c.z < extras.z1 - 1, 'a cabinet is clear of the shelves');
       for (const [name, p] of Object.entries(spots)) assert.ok(walk.reaches(p), `can't walk to the ${name}`);
       const outside = {
         'between the buildings, by the street': { x: -plan.W / 2 - DIM.HALL_LEN / 2, z: plan.D / 2 - DIM.HALL_FRONT / 2 },

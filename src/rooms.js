@@ -127,8 +127,8 @@ export function buildAnnex({ scene, root, mat, plan, catalog, trackArt, animated
   // (Streams' sign lines up with the archway, so it shows through it from the lounge)
   fitRoom('streams', streams, 'STREAMS', '#b388ff', streams.stocked ? 'LIVE ARCHIVE' : 'LIVE ARCHIVE · COMING SOON', ax);
   fitRoom('extras', extras, 'EXTRAS', BRAND.cyan, 'COMING SOON', (extras.x0 + extras.x1) / 2);
-  // the arcade cabinets at the back of Streams, switched off
-  buildCabinets(batch.streams, streams.cabinets);
+  // two arcade cabinets, switched off, dumped in Extras
+  buildCabinets(batch.extras, extras.cabinets);
 
   // ---- the lounge's furniture, projector and VCR
   const loungeParts = buildLounge({ group: group.lounge, B: batch.lounge, mat, plan, animated, scene });
