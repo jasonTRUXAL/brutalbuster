@@ -20,8 +20,11 @@
 // time at full resolution, depth-tested against the low-res picture, so the tapes
 // stay recognisable while the store around them goes polygonal.
 //
-// Materials are patched the first time PS1 Mode turns on. Shared uniforms switch the
-// effects, so turning it off again runs the same shaders with everything disabled.
+// Every material has the PS1 shader from the start, and shared uniforms switch the
+// effects, so HD and SD run the same shaders with everything disabled. The fog stays set
+// too (out of reach outside PS1 Mode), because adding or removing it changes every
+// shader. Only the low-res pass's versions (three builds others for a render target) are
+// left, and main.js compiles those in the background after the load.
 import * as THREE from 'three';
 import { makeCanvas } from './util.js';
 
@@ -72,6 +75,9 @@ const FRAG_DECL = /* glsl */ `
 uniform float uPsOut;
 uniform float uPsExposure;
 #if defined( USE_MAP ) && ! defined( PS1_THUMB )
+uniform float uPsAffine;
+#endif
+#if defined( USE_MAP ) && ! defined( PS1_THUMB )
 varying float vPsW;
 #endif
 #ifdef PS1_THUMB
@@ -108,7 +114,8 @@ if ( uPsDepthOn > 0.5 && psSelf > psViewDepth( texture2D( uPsDepth, gl_FragCoord
 
 const FRAG_MAP = /* glsl */ `
 #if defined( USE_MAP ) && ! defined( PS1_THUMB )
-	diffuseColor *= texture2D( map, vMapUv / vPsW );
+	// (vPsW is 1 when affine mapping is off, but interpolated it can be a hair off: skip it)
+	diffuseColor *= texture2D( map, uPsAffine > 0.5 ? vMapUv / vPsW : vMapUv );
 #else
 	#include <map_fragment>
 #endif`;
@@ -157,29 +164,38 @@ export function injectPS1(shader, { thumb = false, tone = true } = {}) {
   return missing;
 }
 
-const PATCHABLE = new Set(['MeshBasicMaterial', 'MeshStandardMaterial', 'MeshPhysicalMaterial', 'MeshLambertMaterial', 'MeshPhongMaterial']);
-const patched = new WeakSet();
+// Every built-in material is compiled with the PS1 effects in it from the start, so
+// switching PS1 Mode on or off never needs a new shader (it used to freeze the store for
+// over a second each way). Outside PS1 Mode the uniforms are all off and the shaders
+// draw exactly what three's own do. It's done on the material classes, not per material,
+// so materials made at any time are covered, the held tape's included. A material's own
+// onBeforeCompile (the tapes' atlas cells) still runs, first: assigning one stores it.
+// (Custom ShaderMaterials, sprites and points draw as they are.)
+const own = new WeakMap(); // material -> its own onBeforeCompile
+const none = THREE.Material.prototype.onBeforeCompile;
 let warned = false;
 
-function patchMaterial(mat) {
-  if (patched.has(mat)) return;
-  patched.add(mat);
-  if (!PATCHABLE.has(mat.type)) return; // custom ShaderMaterials draw as they are
-  const thumb = Boolean(mat.userData.thumbnail);
-  const tone = mat.toneMapped;
-  const prev = mat.onBeforeCompile;
-  // Read the key before replacing onBeforeCompile: three's default key is its source text.
-  const key = `${mat.customProgramCacheKey()}|ps1:${thumb ? 'thumb' : 'world'}:${tone ? 1 : 0}`;
-  mat.onBeforeCompile = function (shader, renderer) {
-    prev.call(this, shader, renderer);
-    const missing = injectPS1(shader, { thumb, tone });
-    if (missing.length && !warned) {
-      warned = true;
-      console.warn(`PS1 Mode: three.js shader chunks changed; missing ${missing.join(', ')}`);
-    }
+function compilePS1(shader, renderer) {
+  (own.get(this) ?? none).call(this, shader, renderer);
+  const missing = injectPS1(shader, { thumb: Boolean(this.userData.thumbnail), tone: this.toneMapped });
+  if (missing.length && !warned) {
+    warned = true;
+    console.warn(`PS1 Mode: three.js shader chunks changed; missing ${missing.join(', ')}`);
+  }
+}
+
+for (const Mat of [THREE.MeshBasicMaterial, THREE.MeshStandardMaterial, THREE.MeshLambertMaterial, THREE.MeshPhongMaterial]) {
+  Object.defineProperty(Mat.prototype, 'onBeforeCompile', {
+    configurable: true,
+    get: () => compilePS1,
+    set(fn) {
+      own.set(this, fn);
+    },
+  });
+  // (three's default key is the onBeforeCompile's source text: the material's own)
+  Mat.prototype.customProgramCacheKey = function () {
+    return `${(own.get(this) ?? none).toString()}|ps1:${this.userData.thumbnail ? 'thumb' : 'world'}:${this.toneMapped ? 1 : 0}`;
   };
-  mat.customProgramCacheKey = () => key;
-  mat.needsUpdate = true;
 }
 
 // ------------------------------------------------------------ textures
@@ -211,38 +227,56 @@ function unliftAll() {
 
 const unlist = (e) => lifted.delete(e.target);
 
-const crunched = new Map(); // texture -> its original settings
-const forget = (e) => crunched.delete(e.target);
+// A texture's shrunk copy is made once and kept (on the graphics card too), and a
+// material's map is swapped to it while PS1 Mode is on, so switching back and forth
+// doesn't send any texture again. A texture repainted since gets a new copy.
+const copies = new WeakMap(); // texture -> { copy, version }
+const swapped = new Map(); // material -> its own map, while it shows the copy
 
-function crunch(tex) {
-  if (!tex || crunched.has(tex) || tex.isRenderTargetTexture) return; // (a CanvasTarget: thumbnails only)
+function shrunk(tex) {
+  const had = copies.get(tex);
+  if (had && had.version === tex.version) return had.copy;
   const img = tex.image;
-  if (!img?.width || !img.height) return; // not loaded yet; try again next frame
-  crunched.set(tex, { image: img, minFilter: tex.minFilter, magFilter: tex.magFilter, generateMipmaps: tex.generateMipmaps, anisotropy: tex.anisotropy });
-  tex.addEventListener('dispose', forget);
+  if (!img?.width || !img.height) return null; // not loaded yet; try again next frame
   const [w, h] = crunchSize(img.width, img.height);
+  let pic = img;
   if (w !== img.width || h !== img.height) {
-    const c = makeCanvas(w, h);
-    const ctx = c.getContext('2d');
+    pic = makeCanvas(w, h);
+    const ctx = pic.getContext('2d');
     ctx.imageSmoothingQuality = 'high';
     ctx.drawImage(img, 0, 0, w, h);
-    tex.image = c;
   }
+  const copy = had?.copy ?? tex.clone();
+  if (!had) tex.addEventListener('dispose', () => copy.dispose());
+  copy.source = new THREE.TextureSource(pic); // (a clone shares the original's picture)
   // Point-sampled. The PS1 had no mipmaps either, but without them distant signs
   // dissolve into noise, so keep (point-sampled) mip levels.
-  tex.magFilter = THREE.NearestFilter;
-  tex.minFilter = THREE.NearestMipmapNearestFilter;
-  tex.generateMipmaps = true;
-  tex.anisotropy = 1;
-  tex.needsUpdate = true;
+  copy.magFilter = THREE.NearestFilter;
+  copy.minFilter = THREE.NearestMipmapNearestFilter;
+  copy.generateMipmaps = true;
+  copy.anisotropy = 1;
+  copy.needsUpdate = true;
+  copies.set(tex, { copy, version: tex.version });
+  return copy;
+}
+
+function crunch(mat) {
+  let tex = mat.map;
+  if (!tex || tex.isRenderTargetTexture) return; // (a CanvasTarget: thumbnails only)
+  const orig = swapped.get(mat);
+  if (orig && tex === copies.get(orig)?.copy) {
+    if (copies.get(orig).version === orig.version) return; // (showing its copy)
+    tex = orig; // (repainted since)
+  }
+  const copy = shrunk(tex); // (given a new map meanwhile, it's that one's copy)
+  if (!copy) return;
+  swapped.set(mat, tex);
+  mat.map = copy;
 }
 
 function uncrunchAll() {
-  for (const [tex, orig] of crunched) {
-    Object.assign(tex, orig);
-    tex.needsUpdate = true;
-  }
-  crunched.clear();
+  for (const [mat, orig] of swapped) if (mat.map === copies.get(orig)?.copy) mat.map = orig;
+  swapped.clear();
 }
 
 // ------------------------------------------------------------ the renderer
@@ -257,6 +291,7 @@ const BLIT_VERT = 'varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4(
 const BLIT_FRAG = 'uniform sampler2D tLow; varying vec2 vUv; void main() { gl_FragColor = texture2D( tLow, vUv ); }';
 
 const _clear = new THREE.Color();
+const FOG_OFF = [1e9, 2e9]; // (nothing is that far: the fog's factor is exactly 0)
 
 export class PS1Mode {
   /** `scene` is the store: it gets the fog, and its textures are shrunk up front. */
@@ -285,7 +320,8 @@ export class PS1Mode {
     this.blitScene = new THREE.Scene();
     this.blitScene.add(this.blit);
     this.blitCamera = new THREE.Camera();
-    this.fog = new THREE.Fog(PS1.FOG.color, PS1.FOG.near, PS1.FOG.far);
+    this.fog = new THREE.Fog(PS1.FOG.color, ...FOG_OFF);
+    scene.fog = this.fog;
     this.materials = []; // everything drawn this frame (from the last sweep)
     this._buf = new THREE.Vector2();
   }
@@ -293,7 +329,7 @@ export class PS1Mode {
   setEnabled(on) {
     if (on === this.enabled) return;
     this.enabled = on;
-    this.scene.fog = on ? this.fog : null;
+    [this.fog.near, this.fog.far] = on ? [PS1.FOG.near, PS1.FOG.far] : FOG_OFF;
     if (on) {
       this._sweep(this.scene);
       U.uPsAffine.value = 1;
@@ -318,6 +354,49 @@ export class PS1Mode {
     const done = r.compileAsync(scene, camera); // (the programs are made now; the promise only waits)
     r.setRenderTarget(prev);
     return Promise.all([done, r.compileAsync(this.blitScene, this.blitCamera)]);
+  }
+
+  /**
+   * What compileAsync() does, plus making the shrunk textures and sending them to the
+   * graphics card, in the background: a few milliseconds at a time (all at once, the
+   * shaders alone held the page up for ~130 ms), one object's materials or one texture
+   * per step. `parts` is [[scene, camera], …]. Afterwards, the first switch to PS1 Mode
+   * has nothing left to do.
+   */
+  warmUp(parts) {
+    const r = this.renderer;
+    const jobs = [() => r.compile(this.blitScene, this.blitCamera)];
+    const mats = new Set();
+    const texs = new Set();
+    for (const [scene, camera] of parts) {
+      scene.traverse((o) => {
+        const fresh = [].concat(o.material || []).filter((m) => !mats.has(m));
+        if (!fresh.length) return;
+        jobs.push(() => {
+          const prev = r.getRenderTarget();
+          r.setRenderTarget(this.target);
+          r.compile(o, camera, scene); // (just this object, with the scene's lights and fog)
+          r.setRenderTarget(prev);
+        });
+        for (const m of fresh) {
+          mats.add(m);
+          const t = m.map;
+          if (!t || m.userData.thumbnail || t.isRenderTargetTexture || texs.has(t)) continue;
+          texs.add(t);
+          jobs.push(() => {
+            const copy = shrunk(t);
+            if (copy) r.initTexture(copy);
+          });
+        }
+      });
+    }
+    jobs.reverse();
+    const slice = () => {
+      const end = performance.now() + 4;
+      while (jobs.length && performance.now() < end) jobs.pop()();
+      if (jobs.length) setTimeout(slice, 30);
+    };
+    slice();
   }
 
   /** Draw the store: low-res world, blown up, then the thumbnails sharp on top. */
@@ -358,7 +437,7 @@ export class PS1Mode {
     U.uPsExposure.value = this.renderer.toneMappingExposure;
   }
 
-  /** Patch new materials, shrink new textures, and list what's drawn this frame. */
+  /** Lift new decals, shrink new textures, and list what's drawn this frame. */
   _sweep(scene) {
     const list = this.materials;
     list.length = 0;
@@ -367,9 +446,8 @@ export class PS1Mode {
     scene.traverseVisible((o) => {
       if (!o.material) return;
       for (const m of Array.isArray(o.material) ? o.material : [o.material]) {
-        patchMaterial(m);
         lift(m);
-        if (!m.userData.thumbnail) crunch(m.map);
+        if (!m.userData.thumbnail) crunch(m);
         list.push(m);
       }
     });

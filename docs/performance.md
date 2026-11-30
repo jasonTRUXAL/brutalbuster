@@ -94,10 +94,31 @@ sends them a few at a time, starting 1.5 s after the store appears.
   0.6 s now falls while the splash is still up, instead of as stalls while you walk.
 - WebP thumbnails: no smaller than YouTube's JPEGs.
 
+## Switching to and from PS1 Mode (later, 2026-11-29)
+The first switch into PS1 Mode froze the store for ~1.6 s, and the first switch back to
+HD or SD for another ~1.4 s, while shaders compiled. Every switch after that still cost
+~80–130 ms, re-sending textures. Measured on this PC (Edge, live catalog), on main and
+then on the branch:
+
+| | before | after |
+|---|---|---|
+| first switch into PS1 | 1.6–1.9 s | 28–31 ms |
+| first switch back to HD | 1.3–1.6 s | 6 ms |
+| any later switch | 80–130 ms | 5–9 ms |
+
+- Every material has PS1 Mode's shader from the start (`ps1.js` hooks the built-in
+  material classes), with its effects switched off through its uniforms. The fog stays
+  on, out of reach, outside PS1 Mode, since adding or removing fog changes every shader.
+- The low-res pass's own versions of the shaders (three builds others for a render
+  target) and the shrunk textures are made in the background 10 s after the load
+  (`ps1.warmUp()`), one object or texture at a time, about 4 ms per step: no long tasks
+  (all at once, the shaders alone held the page up for ~130 ms).
+- A texture's shrunk copy is kept beside it, and switching swaps which one a material
+  uses, so neither is sent to the graphics card again.
+- HD and PS1 render as before: frames compared at six spots differ from main's by no more
+  than run-to-run noise (a few hundred pixels at most, by 1 or 2 levels out of 255).
+
 ## Not done (ideas for later)
-- **Turning PS1 Mode on or off still freezes for about a second** the first time, while
-  its shaders compile. Compiling them in the background would need copies of every
-  material.
 - **Graphics memory is about 385 MB of textures**, most of it the 12 cover pages and 2
   box-art pages (21 MB each). Halving the cover resolution would halve it, but covers
   would look softer up close. The last, part-full pages could be made shorter (~14 MB).

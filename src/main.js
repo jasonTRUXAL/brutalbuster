@@ -1325,6 +1325,15 @@ async function main() {
     }
   }
 
+  // PS1 Mode's low-res pass draws into a render target, and three builds other versions
+  // of the shaders for that. They're compiled in the background a while after the load
+  // (the graphics driver does it off the page's thread), so the first switch to PS1
+  // doesn't freeze the store waiting for them. Its shrunk textures are made then too.
+  // (A load in PS1 Mode did both already.)
+  setTimeout(() => {
+    if (!ps1.enabled) ps1.warmUp([[scene, camera], [inspector.scene, inspector.camera]]);
+  }, 10000);
+
   // Dev-only `?manual`: no render loop; frames happen only via __bb.advance(). The smoke
   // tests use it so software-rendered CI machines aren't drawing frames nobody looks at.
   const manualClock = import.meta.env.DEV && new URLSearchParams(location.search).has('manual');
