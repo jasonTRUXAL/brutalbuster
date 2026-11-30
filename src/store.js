@@ -97,7 +97,8 @@ export function buildStore(scene, plan, catalog, { season = null, phase = 'night
   // ---- walls, with the openings to the hallway and the Extras room
   for (const w of plan.walls) if (w.room === 'main') batchWall(B, mat.wall, w);
 
-  animated.push(buildFrontWall(root, B, mat, plan)); // (its doors open as you come up to them)
+  const doors = buildFrontWall(root, B, mat, plan); // (its doors open as you come up to them, once unlocked)
+  animated.push(doors);
   const outside = buildOutside(root, plan, catalog.store, feature, { catalog, trackArt });
   animated.push(outside); // (the traffic)
   extraColliders.push(...outside.colliders);
@@ -178,6 +179,7 @@ export function buildStore(scene, plan, catalog, { season = null, phase = 'night
     outside: outside.group,
     traffic: outside.traffic, // the cars on the street: { x, v, lane } each
     dropBox, // { x, z }: the returns box by the door (its slot faces into the store)
+    doors, // the front doors: { locked, rattle() } (main.js locks them till you've found the keys)
     season,
     get phase() {
       return outside.phase;
@@ -236,7 +238,8 @@ function buildFrontWall(root, B, mat, plan) {
   B.box(mat.frame, (dx1 + W / 2) / 2, sill, z + 0.04, W / 2 - dx1, 0.05, 0.1);
 
   // door: frame and transom, and two glass leaves with push bars, hung on the frame's
-  // sides; they swing out as you come up to them (from either side) and close behind you
+  // sides; they swing out as you come up to them (from either side) and close behind you,
+  // unless they're locked
   const dh = door.height;
   glass(dx0, dx1, dh, head - 0.06);
   B.box(mat.frame, door.x, dh, z + 0.04, door.width, 0.07, 0.1);
@@ -259,13 +262,20 @@ function buildFrontWall(root, B, mat, plan) {
     return { leaf, s };
   });
   let open = 0;
+  let shake = 0; // (a locked door rattling in its frame when you try it)
   const doors = {
+    locked: false,
+    rattle() {
+      shake = 0.35;
+    },
     update(dt, t, camera) {
       const p = camera?.position;
-      const near = p && Math.abs(p.x - door.x) < door.width / 2 + 0.6 && Math.abs(p.z - z) < 1.8;
+      const near = !this.locked && p && Math.abs(p.x - door.x) < door.width / 2 + 0.6 && Math.abs(p.z - z) < 1.8;
       open += ((near ? 1 : 0) - open) * Math.min(1, dt * (near ? 6 : 2.5));
       const k = open * open * (3 - 2 * open);
-      for (const { leaf, s } of leaves) leaf.rotation.y = s * -1.35 * k;
+      shake = Math.max(0, shake - dt);
+      const jiggle = shake > 0 ? Math.sin(shake * 90) * 0.012 * (shake / 0.35) : 0;
+      for (const { leaf, s } of leaves) leaf.rotation.y = s * (jiggle - 1.35 * k);
     },
   };
   // doormat

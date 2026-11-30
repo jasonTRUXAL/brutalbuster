@@ -308,6 +308,8 @@ async function main() {
       const on = showtime(store.phase);
       return { aisle: on ? 'Drive-in · now showing' : 'Drive-in · showtime at dusk', title: feature?.title || 'Your car', hint: on ? 'Watch' : 'Get in' };
     }
+    if (t.kind === 'keys') return { aisle: 'Lounge', title: 'The store’s keys', hint: 'Take' };
+    if (t.kind === 'door') return { aisle: 'Front door', title: 'Out to the parking lot', hint: doorState === 'keys' ? 'Unlock' : 'Open' };
     if (t.kind === 'return') return { aisle: 'Returns', title: carried.video.title, hint: 'Return' };
     if (t.kind === 'checkout') return { aisle: 'Checkout', title: carried.video.title, hint: 'Rent' };
     if (t.kind === 'counter') return { aisle: 'Checkout', title: '“Got your membership card?”', hint: 'Show card' };
@@ -754,6 +756,8 @@ async function main() {
     else if (t?.kind === 'drivein') enterCar(store.driveIn.car);
     else if (t?.kind === 'tape') pickUp(t.slot);
     else if (t?.kind === 'boxset') openBox(t.box);
+    else if (t?.kind === 'keys') takeKeys();
+    else if (t?.kind === 'door') tryDoor();
   }
 
   /** Act on whatever the crosshair (or the drag-look cursor) is on. */
@@ -965,6 +969,64 @@ async function main() {
     return d < 0.35 || (dx * look.x + dz * look.z) / d > 0.55;
   }
 
+  // ------------------------------------------------------------ the front door's keys
+  // The front door starts out locked, so you see the store before the lot: the keys are on
+  // the lounge's cabinet, beside the VCR. Take them, click the door, and it's open from then
+  // on (kept in this browser as `bb.frontDoor`: '' locked, 'keys' in your pocket, 'open').
+  const keys = store.annex.lounge.keys;
+  const { door } = plan;
+  const doorBox = new THREE.Box3(new THREE.Vector3(door.x - door.width / 2, 0, plan.D / 2 - 0.1), new THREE.Vector3(door.x + door.width / 2, door.height, plan.D / 2 + 0.1));
+  const keysAt = new THREE.Sphere(keys.group.position.clone().setY(keys.group.position.y + 0.01), 0.12);
+  // while it's locked, a bar across the doorway (the leaves stay shut)
+  const doorBar = { minX: doorBox.min.x, maxX: doorBox.max.x, minZ: plan.D / 2 - 0.06, maxZ: plan.D / 2 + 0.06 };
+  let doorState = '';
+  try {
+    doorState = storage?.getItem('bb.frontDoor') || '';
+  } catch {
+    // (storage blocked: locked each visit)
+  }
+  function setDoor(state) {
+    doorState = state;
+    try {
+      if (state) storage?.setItem('bb.frontDoor', state);
+      else storage?.removeItem('bb.frontDoor');
+    } catch {
+      // (storage blocked)
+    }
+    keys.taken = state !== '';
+    store.doors.locked = state !== 'open';
+    const i = controls.colliders.indexOf(doorBar);
+    if (store.doors.locked && i < 0) controls.colliders.push(doorBar);
+    else if (!store.doors.locked && i >= 0) controls.colliders.splice(i, 1);
+  }
+  setDoor(doorState);
+  function takeKeys() {
+    if (keys.taken) return;
+    setDoor('keys');
+    sound('keys');
+    ui.notice('', 'KEYS ACQUIRED');
+  }
+  let lockedNote = null;
+  function tryDoor() {
+    if (!store.doors.locked) return;
+    if (doorState === 'keys') {
+      setDoor('open'); // (and they swing open: you're right there)
+      sound('unlock');
+      return;
+    }
+    store.doors.rattle();
+    sound('locked');
+    lockedNote?.remove();
+    lockedNote = ui.notice('It’s locked.');
+  }
+  const hitAt = new THREE.Vector3();
+  /** How far along `ray` it meets `shape` (a Box3 or a Sphere), if within `far`. */
+  function rayHits(ray, shape, far) {
+    const p = shape.isBox3 ? ray.intersectBox(shape, hitAt) : ray.intersectSphere(shape, hitAt);
+    const d = p ? p.distanceTo(ray.origin) : Infinity;
+    return d <= far ? d : null;
+  }
+
   // ------------------------------------------------------------ picking
   const raycaster = new THREE.Raycaster();
   raycaster.far = DIM.REACH;
@@ -1016,6 +1078,11 @@ async function main() {
     }
     const seat = theater.pickSeat(raycaster.ray, far);
     if (seat && (!best || seat.distance < best.distance)) best = { kind: 'seat', key: `seat:${seat.index}`, seat: seat.seat, distance: seat.distance };
+    // the keys by the VCR, and the front door while it's locked (once it's open, it's automatic)
+    const kd = keys.taken ? null : rayHits(raycaster.ray, keysAt, far);
+    if (kd !== null && (!best || kd < best.distance)) best = { kind: 'keys', key: 'keys', distance: kd };
+    const dd = store.doors.locked ? rayHits(raycaster.ray, doorBox, far) : null;
+    if (dd !== null && (!best || dd < best.distance)) best = { kind: 'door', key: `door:${doorState}`, distance: dd }; // (the key changes once you've the keys: the hint says so)
     // (your car: only once you're outside, and it's a big thing to click on, so a bit further)
     if (camera.position.z > plan.D / 2) {
       const car = CarSeat.pick(store.car, raycaster.ray, far + 1.2);
@@ -1176,6 +1243,7 @@ async function main() {
   // (Enter rang it), so it waits until you've left once.
   let byDoor = true;
   function doorChime() {
+    if (store.doors.locked) return; // (it rings as the door opens)
     const { door, D } = plan;
     const out = Math.abs(D / 2 - camera.position.z); // how far from the front wall (in or out)
     const side = Math.abs(camera.position.x - door.x) - door.width / 2;
@@ -1365,7 +1433,8 @@ async function main() {
     // test hooks: inspect state and step the simulation deterministically
     window.__bb = {
       plan, catalog, controls, camera, scene, renderer, tapes, boxSets, atlas, openBox, swapTape, member, openCard, returnTape, checkOut, audio, inspector, store, arcade, ps1, culling, theater, setPS1, setGraphics, goToVideo, pickUp, putBack, grab, insertTape, sitDown, standUp, setMode, raySlot, aim, enterPlay, exitPlay,
-      carSeat, decor, collection, dresser, enterCar, carView, leaveCar, radio,
+      carSeat, decor, collection, dresser, enterCar, carView, leaveCar, radio, keys, takeKeys, tryDoor, setDoor,
+      get doorState() { return doorState; },
       get mode() { return mode; },
       get graphics() { return graphics; },
       get hovered() { return hovered; },

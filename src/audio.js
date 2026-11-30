@@ -384,6 +384,25 @@ const SOUNDS = {
     a._kick(t + 0.3, a.sfx, 0.5);
     a._burst(t + 0.3, 0.14, { type: 'lowpass', freq: 600, gain: 0.3, out: a.sfx });
   },
+  /** the store's keys off the cabinet: a jingle of little metal tinks */
+  keys(a, t) {
+    [3100, 4300, 3600, 5000, 3900, 4600].forEach((f, i) => {
+      const at = t + i * 0.045 + (i % 2) * 0.012;
+      a._tone(at, 0.004, f, { type: 'sine', gain: 0.05, attack: 0.001, release: 0.12, out: a.sfx });
+      a._burst(at, 0.01, { type: 'highpass', freq: 6000, gain: 0.04, out: a.sfx });
+    });
+  },
+  /** the key turning in the front door's lock: two clicks and the bolt going back */
+  unlock(a, t) {
+    a._burst(t, 0.025, { freq: 2600, q: 3, gain: 0.14, out: a.sfx });
+    a._burst(t + 0.12, 0.03, { freq: 1700, q: 2.5, gain: 0.16, out: a.sfx });
+    a._kick(t + 0.13, a.sfx, 0.25);
+  },
+  /** a locked door: it rattles in its frame, and a low "nuh-uh" buzz */
+  locked(a, t) {
+    for (let k = 0; k < 3; k++) a._burst(t + k * 0.07, 0.05, { type: 'lowpass', freq: 700, gain: 0.25, out: a.sfx });
+    for (const [at, len] of [[0.05, 0.13], [0.24, 0.22]]) a._tone(t + at, len, 98, { type: 'square', gain: 0.05, release: 0.04, cutoff: 900, out: a.sfx });
+  },
   /** a horn, going by: a car honks at you for being in the road */
   honk(a, t) {
     for (const f of [392, 494]) a._tone(t, 0.35, f, { type: 'sawtooth', gain: 0.03, release: 0.08, cutoff: 1400, out: a.sfx });

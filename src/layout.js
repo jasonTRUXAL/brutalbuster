@@ -558,6 +558,8 @@ function planAnnex(d, streamsArea) {
     // (where the tape goes in) facing the room
     cabinet: { x: wx0 + 0.22, z: zc, w: 1.3, d: 0.44, h: 0.5 },
     vcr: { x: wx0 + 0.27, y: 0.5, z: zc, w: 0.43, d: 0.3, h: 0.09, n: { x: 1, z: 0 } },
+    // the store's keys, on the cabinet beside the VCR: the front door's locked till you take them
+    keys: { x: wx0 + 0.3, y: 0.5, z: zc + 0.42 },
   };
   // three seats per couch, where your eyes are once you've sat down
   lounge.seats = lounge.sofas.flatMap((s, sofa) => [-1, 0, 1].map((k) => ({ sofa, x: s.x + 0.06, y: DIM.SEATED_EYE, z: s.z + (k * (s.len - 0.36)) / 3 })));

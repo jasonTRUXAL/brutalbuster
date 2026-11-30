@@ -415,12 +415,58 @@ test('the hint bar: at the bottom, once you have been still for two seconds', as
   await expect(page.locator('#btn-find')).toBeHidden();
 });
 
+test('the front door is locked till you take the keys from beside the VCR', async ({ store: page }) => {
+  const r = await page.evaluate(() => {
+    const bb = window.__bb;
+    const heard = [];
+    const play = bb.audio.play;
+    bb.audio.play = (name) => heard.push(name);
+    const toasts = () => [...document.querySelectorAll('.toast')].map((t) => t.textContent);
+    const { door, D, lounge } = bb.plan;
+    bb.setDoor('');
+    bb.setMode('walk');
+    // walking at it: it stays shut and you stay in
+    bb.controls.teleport(door.x, D / 2 - 1.5, Math.PI, 0);
+    bb.advance(0.1);
+    window.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyW' }));
+    for (let i = 0; i < 20; i++) bb.advance(0.1);
+    window.dispatchEvent(new KeyboardEvent('keyup', { code: 'KeyW' }));
+    bb.advance(0.1);
+    const stayedIn = bb.camera.position.z < D / 2;
+    const aimed = bb.aim({ x: 0, y: 0 })?.kind;
+    bb.tryDoor();
+    const denied = { sound: heard.includes('locked'), toast: toasts().some((t) => t.includes('locked')), state: bb.doorState };
+    // over to the lounge's cabinet, looking down at the keys
+    const k = lounge.keys;
+    bb.controls.teleport(k.x + 1.0, k.z, Math.PI / 2, -Math.atan2(bb.camera.position.y - k.y, 1.0));
+    bb.advance(0.1);
+    const atKeys = bb.aim({ x: 0, y: 0 })?.kind;
+    bb.takeKeys();
+    bb.advance(0.1);
+    const took = { sound: heard.includes('keys'), toast: toasts().some((t) => t.includes('KEYS ACQUIRED')), gone: bb.keys.taken, state: bb.doorState };
+    // back to the door: unlock it, and it opens by itself from then on
+    bb.controls.teleport(door.x, D / 2 - 1.5, Math.PI, 0);
+    bb.advance(0.1);
+    bb.tryDoor();
+    const unlocked = { sound: heard.includes('unlock'), state: bb.doorState, locked: bb.store.doors.locked };
+    bb.audio.play = play;
+    return { stayedIn, aimed, denied, atKeys, took, unlocked };
+  });
+  expect(r.stayedIn, 'walked through the locked door').toBe(true);
+  expect(r.aimed, 'the locked door is something to click').toBe('door');
+  expect(r.denied).toEqual({ sound: true, toast: true, state: '' });
+  expect(r.atKeys, 'aiming at the keys').toBe('keys');
+  expect(r.took).toEqual({ sound: true, toast: true, gone: true, state: 'keys' });
+  expect(r.unlocked).toEqual({ sound: true, state: 'open', locked: false });
+});
+
 test('out of the front door to your car: get in, put a prize on the dash, get out with Q', async ({ store: page }, testInfo) => {
   test.skip(isPhone(testInfo), 'same on phone');
   // walk straight out of the door (the doors swing open)
   const out = await page.evaluate(() => {
     const bb = window.__bb;
     const { door, D } = bb.plan;
+    bb.setDoor('open');
     bb.setMode('walk');
     bb.controls.teleport(door.x, D / 2 - 1.5, Math.PI, 0);
     bb.advance(0.1);
@@ -590,6 +636,7 @@ test('the door chime rings when you come up to the front door', async ({ store: 
     const play = bb.audio.play;
     bb.audio.play = (name) => heard.push(name);
     const { door, D } = bb.plan;
+    bb.setDoor('open');
     bb.setMode('walk');
     bb.controls.teleport(door.x, D / 2 - 4, 0, 0); // well into the store
     bb.advance(0.1);

@@ -62,6 +62,7 @@ export function buildLounge({ group, B, mat, plan, animated, scene }) {
   mediaCabinet(B, m, mat, L.cabinet);
   const vcr = buildVcr(B, m, mat, L.vcr, group);
   animated.push(vcr);
+  const keys = buildKeys(solid, L.keys, group);
 
   // ---- couches, coffee table, rug
   for (const so of L.sofas) sofa(B, m, new THREE.Matrix4().makeRotationY(-Math.PI / 2).setPosition(so.x, 0, so.z), so.len, so.depth);
@@ -95,7 +96,7 @@ export function buildLounge({ group, B, mat, plan, animated, scene }) {
   light.position.set(lp.x, 1.5, lp.z - 0.1);
   scene.add(light);
 
-  return { screen: projection.mesh, projection, vcr };
+  return { screen: projection.mesh, projection, vcr, keys };
 }
 
 // ------------------------------------------------------------------ furniture
@@ -209,6 +210,43 @@ function buildVcr(B, m, mat, v, group) {
   B.box(m.dark, front + 0.004, v.y + 0.047, v.z - 0.075, 0.004, 0.003, 0.17);
   for (let i = 0; i < 5; i++) B.box(mat.chrome, front + 0.004, v.y + 0.022, v.z + 0.06 + i * 0.026, 0.006, 0.01, 0.018);
   return new VcrDisplay(group, front + 0.0035, v.y + 0.052, v.z + 0.115);
+}
+
+/**
+ * The store's keys on their ring, with a red fob, lying on the cabinet: one draw call, in
+ * a group of its own so it can go when you pick them up (`keys.taken = true`).
+ */
+function buildKeys(solid, k, group) {
+  const brass = Batcher.paint(solid, 0xc9a441);
+  const steel = Batcher.paint(solid, 0xb4b4be);
+  const red = Batcher.paint(solid, 0xc8202e);
+  const KB = new Batcher();
+  const flat = () => new THREE.Matrix4().makeRotationX(Math.PI / 2);
+  KB.geomAt(steel, new THREE.TorusGeometry(0.019, 0.0022, 6, 18), flat().setPosition(0, 0.003, 0));
+  // two keys fanned out from the ring: a bow, a blade and its teeth
+  for (const [ang, mat, len] of [[0.35, brass, 0.058], [-0.5, steel, 0.05]]) {
+    const m = new THREE.Matrix4().makeRotationY(ang).setPosition(0, 0.002, 0);
+    KB.geomAt(mat, new THREE.CylinderGeometry(0.012, 0.012, 0.003, 12).translate(0.03, 0, 0), m.clone());
+    KB.boxAt(mat, m, 0.042 + len / 2, 0, 0, len, 0.0025, 0.008);
+    for (let i = 0; i < 4; i++) KB.boxAt(mat, m, 0.05 + i * (len / 5), 0, 0.005, 0.006, 0.0025, 0.004 + (i % 2) * 0.002);
+  }
+  // the fob, on the other side of the ring
+  KB.box(red, -0.045, 0.004, 0.004, 0.05, 0.006, 0.024);
+  KB.geomAt(steel, new THREE.TorusGeometry(0.004, 0.0012, 4, 10), flat().setPosition(-0.021, 0.004, 0.004));
+  const g = new THREE.Group();
+  KB.build(g);
+  g.position.set(k.x, k.y, k.z);
+  g.rotation.y = 0.6;
+  group.add(g);
+  return {
+    group: g,
+    get taken() {
+      return !g.visible;
+    },
+    set taken(v) {
+      g.visible = !v;
+    },
+  };
 }
 
 const DW = 192;

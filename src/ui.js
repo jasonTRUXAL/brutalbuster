@@ -443,13 +443,14 @@ export class UI {
     $('#btn-admin').hidden = !on;
   }
 
-  /** A pop-up with just a line of text ("Admin mode on"). */
-  notice(text) {
+  /** A pop-up with just a line of text ("Admin mode on"), after a highlighted part ("KEYS ACQUIRED") if there's one. */
+  notice(text, bold = '') {
     const t = document.createElement('div');
     t.className = 'toast';
-    t.textContent = text;
+    t.innerHTML = `${bold ? `<b>${escapeHtml(bold)}</b>` : ''}${escapeHtml(text)}`;
     this.toasts.appendChild(t);
     setTimeout(() => t.remove(), 4000);
+    return t;
   }
 
   /**
