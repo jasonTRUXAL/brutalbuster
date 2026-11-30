@@ -26,14 +26,15 @@ const P = {
 };
 const PROFILE = [[BACK, 0], P.foot, P.knee, P.lip, P.deck, P.deckBack, P.screenTop, P.marquee, P.top, [BACK, DIM.CAB_H]];
 
-// What's on each, in order along the row: its colours, the marquee and the note
+// What's on each, in order along the row: its colours, the marquee and the note. The
+// marquees carry no game names (the user's call: a name would read as a promise).
 const GAMES = [
-  { side: 0x23257a, trim: 0xf2c230, title: 'ANTLER ATTACK', sub: '2 PLAYER', bg: ['#1b1650', '#5a1f6e'], ink: '#ffd23d', edge: '#ff4fa3',
+  { side: 0x23257a, trim: 0xf2c230, bg: ['#1b1650', '#5a1f6e'], ink: '#ffd23d', edge: '#ff4fa3',
     note: ['OUT OF', 'ORDER', 'sorry!! - mgmt'] },
-  { side: 0x8c1d27, trim: 0xe9e4da, title: 'TURBO GOBLIN', sub: 'DELUXE', bg: ['#3d0c10', '#a3261a'], ink: '#7cff6b', edge: '#ffe14d',
+  { side: 0x8c1d27, trim: 0xe9e4da, bg: ['#3d0c10', '#a3261a'], ink: '#7cff6b', edge: '#ffe14d',
     note: ['BROKEN', 'ate my quarters', 'DO NOT KICK'] },
-  { side: 0x1d1d22, trim: 0x31d6e8, title: 'NEON PATROL', sub: 'NIGHT MISSION', bg: ['#081a2a', '#0f4a60'], ink: '#4ff2ff', edge: '#ff6a3d',
-    note: ['OUT OF', 'SERVICE', 'tech coming TUES?'] },
+  { side: 0x1d1d22, trim: 0x31d6e8, bg: ['#081a2a', '#0f4a60'], ink: '#4ff2ff', edge: '#ff6a3d',
+    note: ['OUT OF', 'SERVICE', 'tech coming'] },
 ];
 
 export function buildCabinets(B, cabinets) {
@@ -208,7 +209,7 @@ function marqueeArt(ctx, g, x, y, w, h) {
   bg.addColorStop(1, g.bg[1]);
   ctx.fillStyle = bg;
   ctx.fillRect(0, 0, w, h);
-  // a starburst behind the title
+  // a starburst
   ctx.globalAlpha = 0.18;
   ctx.fillStyle = g.edge;
   for (let k = 0; k < 18; k++) {
@@ -220,22 +221,12 @@ function marqueeArt(ctx, g, x, y, w, h) {
     ctx.fill();
   }
   ctx.globalAlpha = 1;
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  ctx.font = `92px ${FONT.bungee}`;
-  let s = Math.min(1, (w - 40) / ctx.measureText(g.title).width);
-  ctx.font = `${Math.floor(92 * s)}px ${FONT.bungee}`;
-  ctx.lineJoin = 'round';
-  ctx.lineWidth = 10 * s;
-  ctx.strokeStyle = g.edge;
-  ctx.strokeText(g.title, w / 2, h * 0.44);
-  ctx.fillStyle = g.ink;
-  ctx.fillText(g.title, w / 2, h * 0.44);
-  ctx.font = `28px ${FONT.pixel}`;
-  s = Math.min(1, (w - 60) / ctx.measureText(g.sub).width);
-  ctx.font = `${Math.floor(22 * s)}px ${FONT.pixel}`;
-  ctx.fillStyle = '#f4f0e6';
-  ctx.fillText(g.sub, w / 2, h * 0.8);
+  // and a band of stripes across the middle where a title would be: no name
+  const band = [g.ink, g.edge, g.ink];
+  band.forEach((col, k) => {
+    ctx.fillStyle = col;
+    ctx.fillRect(0, h * (0.4 + k * 0.08), w, h * 0.045);
+  });
   ctx.strokeStyle = '#000';
   ctx.lineWidth = 6;
   ctx.strokeRect(3, 3, w - 6, h - 6);
