@@ -7,7 +7,7 @@ Brutalbuster is a walk-in home for brutalmoose's video library. It's planned as 
 | 1 | **The store** (main sales floor) | brutalmoose main channel ([youtube.com/brutalmoose](https://www.youtube.com/brutalmoose)) | ✅ Live: https://jasontruxal.github.io/brutalbuster/ |
 | 2 | **The lounge** (the theater room) | Plays whatever tape you bring it | Working: carry a tape to the VCR and it plays on the big screen |
 | 3 | **Streams** (the streaming archive) | [moose2](https://www.youtube.com/moose2), 742 videos | Stocked: every stream on the shelves, by year (restocked daily into `public/streams.json`) |
-| 4 | **Extras** | To decide (the user is compiling the list) | Room built with empty "Coming Soon" shelves and boxes, kept as is for now |
+| 4 | **Extras** | To decide (the user is compiling the list) | Room built with empty "Coming Soon" shelves and boxes, kept as is for now (plus two dumped arcade cabinets) |
 | 5 | **VHS backup vault** | His VHS backup channel, possibly plus other websites for the full list | Later (it could live in Extras) |
 
 **Proof-of-concept scope:** the store plus areas 2 and 3.
@@ -107,6 +107,12 @@ Box covers, posters, the standee, the counter TV and the held tape are redrawn s
 
 ## Area notes
 
+### Extras: the dumped arcade cabinets (2026-11-29)
+- Two upright arcade cabinets, switched off, stand at odd angles in Extras (`src/cabinets.js`, placed by `dumpedCabinets()` in `layout.js`). Each has a paper note taped over its dark screen (BROKEN – ate my quarters – DO NOT KICK; OUT OF SERVICE – tech coming) and its plug on the floor.
+- The marquees have no game names, so they don't read as a promise of what they'll be (the user's call).
+- They were tried at the back of Streams first (three in a row facing the gondola, then two back to back on its line), but felt out of place and in the way there. The back of Streams is empty again. A streamer's desk was considered and set aside (his setup is two desks).
+- Props only for now; they could be switched on later.
+
 ### 2. Theater room (the lounge)
 - **Working** (pass 4 above). The screen is at `plan.lounge.screen`, the VCR and its cabinet at `plan.lounge.vcr` / `cabinet`, and the seats at `plan.lounge.seats`.
 - **Technical note:** a YouTube player can't be drawn inside the 3D scene as a texture (browser security rules). The real player sits behind the canvas, lined up by three.js `CSS3DRenderer`, and the screen leaves the canvas see-through over it (see CLAUDE.md). It works the same on phones.
@@ -117,7 +123,6 @@ Box covers, posters, the standee, the counter TV and the held tape are redrawn s
 - **Source:** [moose2](https://www.youtube.com/moose2) (channel id `UCd6Tp3QcHhagsbSpyxmlzpg`), about 744 videos as of 2026-11-21. They're mostly stream recordings: full playthroughs and multi-part games ("Myst IV [Part One]" … "[Finale]"), plus shows like Play or Pass and Wiingo. Most games have their own playlist.
 - **Box sets** (built 2026-11-23, branch `feature/box-sets`, the user's idea): a multi-night game, or a show that ran for weeks, is one box set on the shelf instead of a row of tapes. They're found from the titles (`src/boxsets.js`): 110 sets holding 364 of 742 streams as of 2026-11-23. A break of over 120 days, or the parts restarting at Part 1, starts a new set (Shenmue 2018 and 2025 are separate). Picking one up hands you Tape 1, with ◀ ▶ for the rest. Since 2026-11-27 (the user's ask) every stream is also shelved as a single tape, the box standing just before its first one: take the box or one night. Streams grew from about 8.5 m to 14.4 m deep for it. Titles that only say "PART 2" (Sonic '06) aren't caught; moose2's per-game playlists would make it exact, which needs a sync change. Next for box sets: the VCR offering the next tape when one ends.
 - **Shelving:** by year (decided 2026-11-21). Parts of a game were streamed back to back, so they still sit together. One section per game was considered and set aside: 30+ games plus one-offs would need about 3 times the shelf space and dozens more signs. Within a year the tapes are in upload order (oldest first), so a game's parts read in order. The years themselves run newest first.
-- **Arcade cabinets** (2026-11-29, branch `feature/streams-arcades`, the user's idea for the empty back end): two upright cabinets back to back behind the gondola, on its line and facing the side aisles like its shelves (three in a row facing the gondola were in the way), switched off, with a paper note taped over each screen (BROKEN, OUT OF SERVICE) and their plugs on the floor beside them. The marquees are plain art with no game names, so they don't read as a promise (the user's call). Props only for now; they could be switched on later. They're only put in once the room is deep enough (the full catalog), so the small sample store has none. The streamer's desk was set aside (his setup is two desks).
 - **As of 2026-11-21:** 742 streams, 2017–2026. 2026 has 137, 2025 has 128 and 2021 has 17.
 
 ### 4. VHS backup vault

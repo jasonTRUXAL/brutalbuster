@@ -618,21 +618,7 @@ function planAnnex(d, streamsArea) {
         { x: wx0 + WU + 0.36, z: sz0 + WU + 0.36, seed: 11 },
         { x: g.x, z: g.zBack - 0.55, seed: 23 },
       ],
-    cabinets: brokenCabinets(g.x, g.zBack, sz0 + WU),
   };
-  for (const c of streams.cabinets) {
-    // its footprint (the control panel juts out 0.1 m at the front), turned to face its way
-    const fx = Math.sin(c.rotY);
-    const fz = Math.cos(c.rotY);
-    const along = [-DIM.CAB_D / 2, DIM.CAB_D / 2 + 0.1].map((d) => [c.x + fx * d, c.z + fz * d]);
-    const across = DIM.CAB_W / 2;
-    colliders.push({
-      minX: Math.min(...along.map((p) => p[0])) - Math.abs(fz) * across,
-      maxX: Math.max(...along.map((p) => p[0])) + Math.abs(fz) * across,
-      minZ: Math.min(...along.map((p) => p[1])) - Math.abs(fx) * across,
-      maxZ: Math.max(...along.map((p) => p[1])) + Math.abs(fx) * across,
-    });
-  }
 
   // ---- Extras: shelving round the walls
   const eSoon = soon('extras-soon', '#2ee6ff');
@@ -650,7 +636,9 @@ function planAnnex(d, streamsArea) {
       { x: ex0 + WU + 0.36, z: ez0 + WU + 0.36, seed: 37 },
       { x: ex1 - WU - 0.4, z: ez0 + 1.7, seed: 41 },
     ],
+    cabinets: dumpedCabinets(ex0, ez0),
   };
+  for (const c of extras.cabinets) colliders.push(cabinetCollider(c));
 
   for (const room of [streams, extras]) {
     for (const f of room.faces) if (f.kind === 'wall') colliders.push(runCollider(f));
@@ -724,21 +712,32 @@ export function visibleRooms(plan, at, sees) {
 }
 
 /**
- * Streams' back end, between the gondola and the back wall's shelves: two arcade
- * cabinets back to back on the gondola's line, switched off, facing the side aisles the
- * way its shelves do (cabinets.js builds them). There's room for them only once the room
- * has grown deep enough; until then it's left as it was.
+ * Two arcade cabinets, switched off, dumped in Extras (the back room) at odd angles:
+ * one towards the back, one on the left nearer the front, clear of the way in
+ * from the door (cabinets.js builds them; they tried the back of Streams and were in the
+ * way). The angles are picked by hand: odd, but not the same twice.
  */
-function brokenCabinets(x, zGondola, zShelves) {
-  const CLEAR = 1.4; // a way across between them and the gondola, and the back wall
-  const gap = zGondola - zShelves;
-  if (gap < 2 * CLEAR + DIM.CAB_W) return [];
-  const z = (zGondola + zShelves) / 2;
-  const off = DIM.CAB_D / 2 + 0.02; // (back to back, 4 cm apart)
+function dumpedCabinets(x0, z0) {
+  const deg = Math.PI / 180;
   return [
-    { x: x - off, z, rotY: -Math.PI / 2, game: 1 }, // facing west
-    { x: x + off, z, rotY: Math.PI / 2, game: 2 }, // facing east
+    { x: x0 + 2.9, z: z0 + 1.6, rotY: 75 * deg, game: 1 },
+    { x: x0 + 1.5, z: z0 + 4.0, rotY: -105 * deg, game: 2 },
   ];
+}
+
+/** A cabinet's footprint as a collider (the control panel juts out 0.1 m at the front). */
+function cabinetCollider(c) {
+  const sin = Math.sin(c.rotY);
+  const cos = Math.cos(c.rotY);
+  const xs = [];
+  const zs = [];
+  for (const u of [-DIM.CAB_W / 2, DIM.CAB_W / 2]) {
+    for (const v of [-DIM.CAB_D / 2, DIM.CAB_D / 2 + 0.1]) {
+      xs.push(c.x + u * cos + v * sin);
+      zs.push(c.z - u * sin + v * cos);
+    }
+  }
+  return { minX: Math.min(...xs), maxX: Math.max(...xs), minZ: Math.min(...zs), maxZ: Math.max(...zs) };
 }
 
 const MAX_STREAMS_GROWTH = 25; // bays' worth (30 m): past that, the oldest tapes don't fit

@@ -1,7 +1,7 @@
-// Two arcade cabinets at the back of Streams, back to back and switched off: dark
-// screens with a paper note taped over each (BROKEN, OUT OF SERVICE) and their plugs
-// lying on the floor beside them. Props only, for now. The footprints are planned in layout.js
-// (plan.streams.cabinets); everything here is batched into the room's draw calls: one
+// Two arcade cabinets, switched off and dumped in Extras at odd angles: dark screens
+// with a paper note taped over each (BROKEN, OUT OF SERVICE) and their plugs lying on
+// the floor beside them. Props only, for now. The footprints are planned in layout.js
+// (plan.extras.cabinets); everything here is batched into the room's draw calls: one
 // vertex-coloured material, one for the screens' glass and one for the printed art.
 import * as THREE from 'three';
 import { mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
@@ -122,7 +122,7 @@ export function buildCabinets(B, cabinets) {
     marquee.translate(0, P.marquee[1] + mh / 2, P.top[0] + 0.02);
     B.geomAt(art, marquee, m.clone());
 
-    // the plug, pulled out and lying on the floor beside it (another cabinet's behind it)
+    // the plug, pulled out and lying on the floor beside it
     let at = new THREE.Vector2(DIM.CAB_W / 2 + 0.01, BACK + 0.1);
     let dir = Math.PI / 2 + (r() - 0.5) * 0.5;
     for (let i = 0; i < 4; i++) {

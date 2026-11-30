@@ -109,20 +109,6 @@ for (const n of [1, 15, 742, 1500]) {
         { x: (streams.x0 + streams.x1) / 2, z: streams.gondolas[0].zBack - 1.0 },
       ]) assert.ok(walk.reaches(p), `can't walk to ${p.x.toFixed(1)},${p.z.toFixed(1)} in Streams`);
     });
-
-    await t.test('the arcade cabinets at the back stand clear, with a way round them', () => {
-      // (only once the room has grown well past the gondola: the live one has, with its box sets)
-      if (n >= 1500) assert.equal(streams.cabinets.length, 2, 'a deep room gets its cabinets');
-      const walk = walkFrom(plan.colliders, plan.bounds, plan.spawn);
-      const g = streams.gondolas[0];
-      for (const c of streams.cabinets) {
-        assert.ok(c.z + DIM.CAB_W / 2 < g.zBack - 1, 'clear of the gondola');
-        assert.ok(c.z - DIM.CAB_W / 2 > streams.z0 + DIM.WALL_UNIT + 1, 'clear of the back wall shelves');
-        const out = DIM.CAB_D / 2 + 0.7; // in front of it, facing the side aisle
-        assert.ok(walk.reaches({ x: c.x + Math.sin(c.rotY) * out, z: c.z + Math.cos(c.rotY) * out }), 'you can walk up to its front');
-        for (const s of [-1, 1]) assert.ok(walk.reaches({ x: c.x, z: c.z + s * (DIM.CAB_W / 2 + 0.6) }), 'and past both ends of the pair');
-      }
-    });
   });
 }
 
