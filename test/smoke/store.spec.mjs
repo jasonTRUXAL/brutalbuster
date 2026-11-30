@@ -774,7 +774,7 @@ test('the membership card: tokens for the visit, opened with M, closed with Q', 
   await expect(page.locator('#card')).toBeHidden();
 });
 
-test('return a tape through the drop box; check one out at the counter', async ({ store: page }, testInfo) => {
+test('rentals: the drop box, checking out at the counter, on time and late', async ({ store: page }, testInfo) => {
   test.skip(isPhone(testInfo), 'same prompts on a phone');
   const result = await page.evaluate(() => {
     const bb = window.__bb;
@@ -802,16 +802,45 @@ test('return a tape through the drop box; check one out at the counter', async (
     bb.advance(0.1);
     const atCounter = bb.target?.kind;
     bb.checkOut();
-    return { atBox, returned, atCounter, mode: bb.mode, carrying: Boolean(bb.carried) };
+    return { atBox, returned, atCounter, mode: bb.mode, carrying: Boolean(bb.carried), rental: bb.member.rental?.slot === bb.carried?.slot };
   });
   expect(result.atBox).toBe('return');
-  expect(result.returned).toEqual({ carried: false, onShelf: true, tokens: 1 });
+  expect(result.returned, 'not rented: no tokens').toEqual({ carried: false, onShelf: true, tokens: 0 });
   expect(result.atCounter).toBe('checkout');
   expect(result.mode).toBe('receipt');
   expect(result.carrying).toBe(true); // (you rented it: it's still yours)
+  expect(result.rental).toBe(true);
   await expect(page.locator('#receipt .slip-body')).toContainText('DUE BACK');
   await page.keyboard.press('Escape'); // (Esc still closes things, mouse-free)
   await expect(page.locator('#receipt')).toBeHidden();
+
+  const later = await page.evaluate(() => {
+    const bb = window.__bb;
+    bb.setMode('walk');
+    bb.advance(0.1);
+    const atCounter = bb.target?.kind; // (rented already: off to the VCR or the drop box)
+    const slot = bb.carried.slot;
+    // the next visit: it's in your hands
+    bb.emptyHands(); // (drops the rental too: rent it again, as if from last visit)
+    bb.member.checkout(bb.plan.slots[slot].video, slot);
+    bb.restoreRental();
+    const restored = bb.carried?.slot === slot && bb.tapes.hiddenSet.has(slot);
+    const d = bb.store.dropBox;
+    bb.controls.teleport(d.x, d.z - 0.9, Math.PI, -0.3);
+    bb.advance(0.1);
+    let tokens = bb.member.state.tokens;
+    bb.returnTape();
+    const onTime = bb.member.state.tokens - tokens;
+    // late: past 11:59:59 PM the day after
+    bb.member.checkout(bb.plan.slots[slot].video, slot);
+    bb.member.state.rental.due = Date.now() - 1000;
+    bb.restoreRental();
+    tokens = bb.member.state.tokens;
+    bb.returnTape();
+    return { atCounter, restored, onTime, late: bb.member.state.tokens - tokens, rental: bb.member.rental, onShelf: !bb.tapes.hiddenSet.has(slot) };
+  });
+  expect(later).toEqual({ atCounter: 'rented', restored: true, onTime: 1, late: 0, rental: null, onShelf: true });
+  await expect(page.locator('.toast', { hasText: 'LATE RETURN' })).toBeVisible();
 });
 
 test('sound: starts with the click on Enter; N turns it off and on', async ({ store: page }, testInfo) => {
@@ -881,6 +910,20 @@ test('Grab a tape, carry it to the lounge VCR, and it plays on the big screen', 
   }, slot);
   expect(carrying).toEqual({ carried: slot, offShelf: true, inspecting: false, shown: true });
 
+  // not rented yet: the VCR sends you to the register
+  const unrented = await page.evaluate(() => {
+    const bb = window.__bb;
+    const L = bb.plan.lounge;
+    bb.controls.teleport(L.cabinet.x + L.cabinet.d / 2 + 0.55, L.vcr.z, Math.PI / 2, -0.3);
+    bb.advance(0.1);
+    const kind = bb.target?.kind;
+    const act = document.querySelector('.ht-act').textContent;
+    bb.insertTape();
+    bb.member.checkout(bb.carried.video, bb.carried.slot); // (rented: the counter's tested on its own)
+    return { kind, act, inVcr: bb.inVcr };
+  });
+  expect(unrented).toEqual({ kind: 'vcrlocked', act: 'Visit register', inVcr: null });
+
   // walk into the lounge: nothing's said until you're close to the VCR
   const stand = (where) =>
     page.evaluate((w) => {
@@ -925,7 +968,7 @@ test('Grab a tape, carry it to the lounge VCR, and it plays on the big screen', 
   await expect(player).toHaveAttribute('src', new RegExp(`youtube-nocookie\\.com/embed/${linked}\\?autoplay=1`));
   await advance(page, 3.5);
   expect(await screen()).toEqual({ mode: 'video', vcr: expect.stringMatching(/^0:00:0\d$/), player: '' }); // (the counter's running)
-  expect(await page.evaluate(() => document.querySelector('#hints').dataset.show), 'empty-handed at the VCR, nothing is said').not.toBe('target');
+  expect(await page.evaluate(() => window.__bb.target?.kind), 'empty-handed at the VCR, the tape can come out').toBe('eject');
   await page.evaluate(() => {
     const L = window.__bb.plan.lounge;
     window.__bb.controls.teleport(L.x1 - 0.8, L.screen.z, Math.PI / 2, -0.05);
@@ -934,6 +977,34 @@ test('Grab a tape, carry it to the lounge VCR, and it plays on the big screen', 
   await page.evaluate(() => window.__bb.setPS1(true, false));
   expect(await screenAlpha(page), 'in PS1 Mode too').toBe(0);
   await page.evaluate(() => window.__bb.setPS1(false, false));
+
+  // empty-handed at the VCR: eject it, and you're carrying it; with another tape in your
+  // hands, a full VCR takes nothing (that one goes back on its shelf, or in the drop box)
+  const ejected = await page.evaluate((i) => {
+    const bb = window.__bb;
+    const L = bb.plan.lounge;
+    const vcr = () => {
+      bb.controls.teleport(L.cabinet.x + L.cabinet.d / 2 + 0.55, L.vcr.z, Math.PI / 2, -0.3);
+      bb.advance(0.1);
+    };
+    vcr();
+    bb.ejectTape();
+    bb.advance(0.6);
+    const out = { carried: bb.carried?.slot, inVcr: bb.inVcr, screen: bb.store.annex.lounge.projection.mode };
+    bb.insertTape(); // (back in)
+    const other = bb.plan.slots.findIndex((s, j) => j !== i && s.section.kind === 'genre' && s.video.youtubeId);
+    bb.pickUp(other);
+    bb.advance(0.8);
+    bb.grab();
+    bb.setMode('walk');
+    vcr();
+    const full = bb.target?.kind;
+    bb.insertTape();
+    const holding = bb.carried?.slot === other;
+    bb.shelveTape();
+    return { ...out, full, stillIn: bb.inVcr?.slot, holding, shelved: !bb.carried && !bb.tapes.hiddenSet.has(other) };
+  }, slot);
+  expect(ejected).toEqual({ carried: slot, inVcr: null, screen: 'logo', full: 'vcrfull', stillIn: slot, holding: true, shelved: true });
 
   // an unlinked tape can't be grabbed
   await page.evaluate(() => window.__bb.setMode('walk'));

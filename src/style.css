@@ -835,6 +835,7 @@ body.drag-look #crosshair { display: none; }
 .cp-history .t { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .cp-history .m { flex: none; color: var(--muted); font-family: var(--mono); font-size: 1.05rem; }
 .cp-history .m.done { color: #3ddc84; }
+.cp-history .late { color: #ff5a5a; font-weight: 700; }
 .cp-history .empty { color: var(--muted); }
 .card-panel > [data-act='close'] { margin-top: 16px; }
 @media (max-width: 720px) {

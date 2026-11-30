@@ -40,8 +40,9 @@ The work is split into passes, each finished and approved before the next:
 
 The user's picks from the ideas list:
 
-- **Drop box:** carry a tape to the RETURNS box by the door and drop it in (1 token, five a day). Tapes still go back on their own.
-- **Checkout counter:** take a tape to the register to rent it: a printed rental slip (due back in 2 nights, no late fees), the register's screen shows it, and it goes on the card's rental history. Empty-handed, the counter opens your membership card.
+- **Drop box:** carry a tape to the RETURNS box by the door and drop it in. Your rental, on time, is 1 token (five a day); late, nothing and a LATE RETURN notice; a tape you didn't rent, nothing.
+- **Checkout counter:** take a tape to the register to rent it: a printed rental slip, the register's screen shows it, and it goes on the card's rental history. Empty-handed, the counter opens your membership card.
+- **Rentals** (user, 2026-11-29; branch `feature/rentals`): only a rented tape goes in the lounge's VCR (otherwise it says **Visit register**). One rental at a time, due back by 11:59:59 PM the day after it's rented (`dueFor()` in `membership.js`, the visitor's clock), kept as `bb.member`'s `rental`. A tape stays in the VCR after it ends or when the drive-in starts; walk up empty-handed to eject it. With a tape in hand and one in the VCR, it takes nothing: the one in hand goes back in its gap on the shelf (if not rented) or the drop box. Your rental is in your hands when you come back. At the register with it: **Visit VCR or return box**. While carrying your rental you can't grab another tape.
 - **OPEN 24 HOURS:** an LED sign facing the street, so it's backwards from inside (the user's idea). It replaced the OPEN neon. No closing time anywhere. (Made neon on 2026-11-26: see HUD and polish.)
 - **Time of day:** the sky, the lot and the street lamps follow the visitor's clock (dawn 5–7, day 7–17, dusk 17–20, night).
 - **Seasons:** Halloween (Oct), winter holidays (1 Dec–6 Jan), Valentine's (1–14 Feb). The floor by the front is full (Moose Droppings, drop box, gates, gacha row), so the props go on the counter, the drop box and the window.
