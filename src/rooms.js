@@ -12,6 +12,7 @@ import { neonTexture, panelTexture, cardboardTexture } from './textures.js';
 import { rng, shuffle } from './util.js';
 import { Batcher, signPlane, batchWall, flatGeometry, buildGondolaShell, buildFace, addPoster } from './fixtures.js';
 import { buildLounge } from './lounge.js';
+import { buildCabinets } from './cabinets.js';
 import { visibleRooms } from './layout.js';
 
 const ROOMS = ['hall', 'lounge', 'streams', 'extras'];
@@ -126,6 +127,8 @@ export function buildAnnex({ scene, root, mat, plan, catalog, trackArt, animated
   // (Streams' sign lines up with the archway, so it shows through it from the lounge)
   fitRoom('streams', streams, 'STREAMS', '#b388ff', streams.stocked ? 'LIVE ARCHIVE' : 'LIVE ARCHIVE · COMING SOON', ax);
   fitRoom('extras', extras, 'EXTRAS', BRAND.cyan, 'COMING SOON', (extras.x0 + extras.x1) / 2);
+  // the arcade cabinets at the back of Streams, switched off
+  buildCabinets(batch.streams, streams.cabinets);
 
   // ---- the lounge's furniture, projector and VCR
   const loungeParts = buildLounge({ group: group.lounge, B: batch.lounge, mat, plan, animated, scene });
