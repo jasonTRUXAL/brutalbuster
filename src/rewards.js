@@ -107,12 +107,22 @@ export class Collection {
     it.count++;
     it.name = prize.name;
     it.type = prize.type;
+    this._save();
+    return it.count;
+  }
+
+  /** Forget every prize (admin mode's Testing tab). */
+  clear() {
+    this.items = {};
+    this._save();
+  }
+
+  _save() {
     try {
       this.storage?.setItem(KEY, JSON.stringify({ items: this.items }));
     } catch {
       // (storage full or blocked: it lasts this visit)
     }
-    return it.count;
   }
 
   count(id) {

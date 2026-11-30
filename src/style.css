@@ -926,6 +926,13 @@ body.drag-look #crosshair { display: none; }
 .ab-result i { font-style: normal; margin-right: 6px; white-space: nowrap; }
 .ab-out { min-height: 90px; font: 0.8rem/1.3 ui-monospace, Consolas, monospace; }
 .ab-trying { margin: 0; color: var(--yellow); }
+.admin-body[data-page='testing'] { flex-direction: column; }
+.tt-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(420px, 100%), 1fr)); gap: 14px; }
+.tt-grid section { padding: 12px 14px; border: 1px solid var(--line); border-radius: 12px; background: rgba(255, 255, 255, 0.03); display: flex; flex-direction: column; gap: 8px; }
+.tt-grid h3 { margin: 0; font: 400 1.15rem/1 var(--display); letter-spacing: 0.06em; }
+.tt-now { margin: 0; color: var(--muted); font-size: 0.9rem; min-height: 1.3em; }
+.tt-now .bad { color: #ff6b6b; }
+.tt-grid .ab-row .btn { font-size: 0.95rem; padding: 0.5em 0.8em 0.42em; }
 .at-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 14px; }
 .at-item { display: flex; flex-direction: column; gap: 4px; color: var(--text); text-decoration: none; font-size: 0.9rem; }
 .at-item img { width: 100%; border-radius: 6px; box-shadow: 0 6px 18px rgba(0, 0, 0, 0.5); }

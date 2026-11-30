@@ -5,6 +5,9 @@
 //   - Moose Droppings board editor: place nails, check the board the way the daily ones
 //     are checked, drop test balls, try it at the stall, copy it for custom.json.
 //   - Templates: the filler art at the right sizes, to paint over.
+//   - Testing: set this browser's own state for trying things by hand (the front door,
+//     tokens, prizes, the rental's due time, the visit streak, the sky). It changes only
+//     what's kept in this browser, through the `testing` hooks main.js hands the panel.
 import { BOARD, MIN_GAP, cleanPins, createWorld, dateOf, dayNumber, drop, generateBoard, makeCustomBoard, step, PATTERNS } from './droppings-physics.js';
 import { fillerArt, ART_SIZES } from './prizes.js';
 import { MACHINES } from './rewards.js';
@@ -15,6 +18,7 @@ const MACHINE_NAMES = { 'gacha-1': 'Capsule machine 1', 'gacha-2': 'Capsule mach
 
 const KEY = 'bb.admin';
 const TRY = 'bb.tryBoard';
+const TAB = 'bb.adminTab'; // (the panel opens on the tab you last had)
 /** Read (no `v`), set, or (null) clear a remembered setting. */
 const store = (k, v) => {
   try {
@@ -54,11 +58,13 @@ const BOTTOM = BOARD.slots.y0 - 0.02;
 
 export class AdminPanel {
   /** `renderer`: for prize previews; `pools`: what each machine gives now (rewards.js prizePools). */
-  constructor({ onClose, onOff, renderer, pools }) {
+  /** `testing`: { status(), run(action, arg) } from main.js, for the Testing tab. */
+  constructor({ onClose, onOff, renderer, pools, testing }) {
     this.onClose = onClose;
     this.onOff = onOff;
     this.renderer = renderer;
     this.pools = pools;
+    this.testing = testing;
     this.el = document.createElement('section');
     this.el.id = 'admin';
     this.el.className = 'overlay';
@@ -71,6 +77,7 @@ export class AdminPanel {
             <button type="button" data-tab="board" aria-pressed="true">Moose Droppings board</button>
             <button type="button" data-tab="prizes" aria-pressed="false">Prizes</button>
             <button type="button" data-tab="templates" aria-pressed="false">Art templates</button>
+            <button type="button" data-tab="testing" aria-pressed="false">Testing</button>
           </nav>
           <button class="btn ghost" data-act="off" type="button">Turn admin mode off</button>
           <button class="btn ghost" data-act="close" type="button">Close <kbd>Q</kbd></button>
@@ -114,6 +121,66 @@ export class AdminPanel {
           <p>The store's filler art at the sizes custom.json expects (docs/custom.md). Paint over one, upload it to <b>public/custom/</b>, and name it in <b>custom.json</b>.</p>
           <div class="at-list"></div>
         </div>
+        <div class="admin-body" data-page="testing" hidden>
+          <p class="ab-help">For trying things by hand. Everything here changes only this browser's own card, prizes and door.</p>
+          <div class="tt-grid">
+            <section><h3>Front door</h3><p class="tt-now" data-now="door"></p>
+              <div class="ab-row" data-group="door">
+                <button class="btn" data-test="door" data-arg="" type="button">Locked</button>
+                <button class="btn" data-test="door" data-arg="keys" type="button">Keys in pocket</button>
+                <button class="btn" data-test="door" data-arg="open" type="button">Open</button>
+              </div></section>
+            <section><h3>Tokens</h3><p class="tt-now" data-now="tokens"></p>
+              <div class="ab-row">
+                <button class="btn" data-test="tokens" data-arg="10" type="button">+10</button>
+                <button class="btn" data-test="tokens" data-arg="100" type="button">+100</button>
+                <button class="btn" data-test="tokens" data-arg="1000" type="button">+1000</button>
+                <button class="btn" data-test="tokens" data-arg="-10" type="button">−10</button>
+                <button class="btn" data-test="zero" type="button">Zero</button>
+              </div></section>
+            <section><h3>Prizes</h3><p class="tt-now" data-now="prizes"></p>
+              <div class="ab-row">
+                <button class="btn" data-test="prizes" data-arg="1" type="button">+1 random</button>
+                <button class="btn" data-test="prizes" data-arg="5" type="button">+5 random</button>
+                <button class="btn" data-test="prizes" data-arg="20" type="button">+20 random</button>
+                <button class="btn" data-test="allPrizes" type="button">One of each</button>
+                <button class="btn" data-test="clearPrizes" type="button">Clear</button>
+              </div></section>
+            <section><h3>Rental</h3><p class="tt-now" data-now="rental"></p>
+              <div class="ab-row">
+                <button class="btn" data-test="rent" type="button">Rent a random tape</button>
+                <button class="btn" data-test="due" data-arg="ontime" type="button">On time</button>
+                <button class="btn" data-test="due" data-arg="soon" type="button">Overdue in 1 min</button>
+                <button class="btn" data-test="due" data-arg="overdue" type="button">Overdue</button>
+                <button class="btn" data-test="unrent" type="button">Clear</button>
+              </div></section>
+            <section><h3>Visits and streak</h3><p class="tt-now" data-now="visits"></p>
+              <div class="ab-row">
+                <button class="btn" data-test="nextDay" type="button">Come back tomorrow</button>
+                <button class="btn" data-test="missDay" type="button">Miss a day</button>
+                <button class="btn" data-test="streakDay" data-arg="7" type="button">Day 7</button>
+                <button class="btn" data-test="streakDay" data-arg="30" type="button">Day 30</button>
+                <button class="btn" data-test="resetToday" type="button">Reset today's caps</button>
+                <button class="btn" data-test="resetCard" type="button">New card</button>
+              </div></section>
+            <section><h3>Sky</h3><p class="tt-now" data-now="phase"></p>
+              <div class="ab-row" data-group="phase">
+                <button class="btn" data-test="phase" data-arg="clock" type="button">Clock</button>
+                <button class="btn" data-test="phase" data-arg="dawn" type="button">Dawn</button>
+                <button class="btn" data-test="phase" data-arg="day" type="button">Day</button>
+                <button class="btn" data-test="phase" data-arg="dusk" type="button">Dusk</button>
+                <button class="btn" data-test="phase" data-arg="night" type="button">Night</button>
+              </div></section>
+            <section><h3>Season</h3><p class="tt-now" data-now="season"></p>
+              <div class="ab-row" data-group="season">
+                <button class="btn" data-test="season" data-arg="auto" type="button">Calendar</button>
+                <button class="btn" data-test="season" data-arg="halloween" type="button">Halloween</button>
+                <button class="btn" data-test="season" data-arg="winter" type="button">Winter</button>
+                <button class="btn" data-test="season" data-arg="valentine" type="button">Valentine</button>
+                <button class="btn" data-test="season" data-arg="none" type="button">None</button>
+              </div></section>
+          </div>
+        </div>
       </div>`;
     document.body.appendChild(this.el);
     this.canvas = this.el.querySelector('.ab-canvas');
@@ -127,12 +194,14 @@ export class AdminPanel {
     this.flash = null;
     this._wire();
     this._load('today');
+    this._tab(store(TAB) || 'board');
   }
 
   open() {
     this.el.hidden = false;
     this.el.querySelector('.ab-trying').hidden = !tryBoard();
     this._draw();
+    this._status();
   }
 
   close() {
@@ -158,6 +227,11 @@ export class AdminPanel {
       const act = e.target.closest('[data-act]')?.dataset.act;
       const tab = e.target.closest('[data-tab]')?.dataset.tab;
       if (tab) this._tab(tab);
+      const test = e.target.closest('[data-test]');
+      if (test) {
+        this.testing?.run(test.dataset.test, test.dataset.arg);
+        this._status();
+      }
       if (act === 'close') this.onClose?.();
       else if (act === 'off') this.onOff?.();
       else if (act === 'mirror') this._mirror();
@@ -182,6 +256,32 @@ export class AdminPanel {
     this.el.querySelectorAll('.admin-body').forEach((p) => (p.hidden = p.dataset.page !== name));
     if (name === 'templates') this._templates();
     if (name === 'prizes') this._prizes();
+    if (name === 'testing') this._status();
+    store(TAB, name);
+  }
+
+  // ------------------------------------------------------------ testing
+
+  /** What the Testing tab's settings are now (and which button of each set is on). */
+  _status() {
+    const s = this.testing?.status();
+    if (!s) return;
+    const when = (ms) => new Date(ms).toLocaleString(undefined, { weekday: 'short', month: 'numeric', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+    const now = {
+      door: { '': 'Locked, keys by the lounge VCR', keys: 'Locked, keys in your pocket', open: 'Open' }[s.door] ?? s.door,
+      tokens: `${s.tokens} tokens`,
+      prizes: `${s.prizes.total} prizes, ${s.prizes.kinds} of ${s.prizes.all} kinds`,
+      rental: s.rental ? `${escapeHtml(s.rental.title)}: due ${when(s.rental.due)}${s.rental.late ? ' <b class="bad">OVERDUE</b>' : ''}` : 'Nothing out',
+      visits: `Day ${s.streak} in a row (best ${s.best}), ${s.visits} visits, last ${s.lastDay || 'never'}`,
+      phase: s.phase === 'clock' ? `Following the clock (${s.sky} now)` : `Fixed at ${s.phase} until you reload`,
+      season: `${s.season || 'none'}${s.seasonFixed ? '' : ' (from the calendar)'}. Changing it reloads the page.`,
+    };
+    for (const [k, v] of Object.entries(now)) this.el.querySelector(`[data-now="${k}"]`).innerHTML = v;
+    const on = { door: s.door, phase: s.phase, season: s.seasonFixed ? s.season || 'none' : 'auto' };
+    for (const [g, v] of Object.entries(on)) this.el.querySelectorAll(`[data-group="${g}"] [data-test]`).forEach((b) => b.classList.toggle('primary', b.dataset.arg === v));
+    const rented = Boolean(s.rental);
+    this.el.querySelectorAll('[data-test="due"], [data-test="unrent"]').forEach((b) => (b.disabled = !rented));
+    this.el.querySelector('[data-test="rent"]').disabled = rented;
   }
 
   // ------------------------------------------------------------ the board
