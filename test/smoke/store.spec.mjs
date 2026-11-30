@@ -844,10 +844,11 @@ test('rentals: the drop box, checking out at the counter, on time and late', asy
     bb.advance(0.1);
     tokens = bb.member.state.tokens;
     bb.returnTape();
-    return { atCounter, restored, onTime, reminded, late: bb.member.state.tokens - tokens, rental: bb.member.rental, onShelf: !bb.tapes.hiddenSet.has(slot) };
+    // (read here: a notice lasts 4 s of real time, and on a slow runner with software GL one frame can take that long)
+    const lateNote = [...document.querySelectorAll('.toast')].some((t) => t.textContent.startsWith('LATE RETURN'));
+    return { atCounter, restored, onTime, reminded, late: bb.member.state.tokens - tokens, lateNote, rental: bb.member.rental, onShelf: !bb.tapes.hiddenSet.has(slot) };
   });
-  expect(later).toEqual({ atCounter: 'rented', restored: true, onTime: 1, reminded: { aisle: 'CHECKOUT · OVERDUE', clerk: true }, late: 0, rental: null, onShelf: true });
-  await expect(page.locator('.toast', { hasText: 'LATE RETURN' })).toBeVisible();
+  expect(later).toEqual({ atCounter: 'rented', restored: true, onTime: 1, reminded: { aisle: 'CHECKOUT · OVERDUE', clerk: true }, late: 0, lateNote: true, rental: null, onShelf: true });
 });
 
 test('sound: starts with the click on Enter; N turns it off and on', async ({ store: page }, testInfo) => {
