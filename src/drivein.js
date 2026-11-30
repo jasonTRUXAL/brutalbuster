@@ -150,7 +150,8 @@ class Marquee {
     this.storeName = storeName || 'Brutalbuster';
     this.canvas = makeCanvas(1024, 576);
     this.texture = toTexture(this.canvas);
-    this.material = new THREE.MeshBasicMaterial({ map: this.texture, toneMapped: false });
+    // (fog: false: lit, so in PS1 Mode it shows through the fog from the store, like the screen)
+    this.material = new THREE.MeshBasicMaterial({ map: this.texture, toneMapped: false, fog: false });
     this.material.userData.decal = true; // (3 cm in front of its box: see ps1.js)
     this.key = '';
   }
@@ -233,11 +234,14 @@ export class DriveInScreen {
     this.cardTex = toTexture(this.card);
     this.leader = makeCanvas(LW, LH);
     this.leaderTex = toTexture(this.leader);
+    // (fog: false: in PS1 Mode the lit screen glows through the fog, like a landmark in
+    // the dark, while its frame fades with the rest; the film itself is never fogged)
+    const lit = { toneMapped: false, fog: false };
     this.materials = {
-      card: new THREE.MeshBasicMaterial({ map: this.cardTex, toneMapped: false }),
-      intro: new THREE.MeshBasicMaterial({ map: this.leaderTex, toneMapped: false }),
-      wait: new THREE.MeshBasicMaterial({ color: 0x000000, toneMapped: false }),
-      blip: new THREE.MeshBasicMaterial({ color: 0xffffff, toneMapped: false }),
+      card: new THREE.MeshBasicMaterial({ map: this.cardTex, ...lit }),
+      intro: new THREE.MeshBasicMaterial({ map: this.leaderTex, ...lit }),
+      wait: new THREE.MeshBasicMaterial({ color: 0x000000, ...lit }),
+      blip: new THREE.MeshBasicMaterial({ color: 0xffffff, ...lit }),
       video: new THREE.ShaderMaterial({
         vertexShader: 'void main() { gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
         fragmentShader: 'void main() { gl_FragColor = vec4(0.0); }',
