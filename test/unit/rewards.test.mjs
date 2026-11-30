@@ -64,4 +64,6 @@ test('your collection counts what you win, and keeps it', () => {
   const again = new Collection(storage);
   assert.equal(again.count(a.id), 2);
   assert.deepEqual(again.list().map((it) => it.id), [b.id, a.id], 'newest first');
+  again.clear();
+  assert.equal(new Collection(storage).list().length, 0, 'clear() is kept');
 });

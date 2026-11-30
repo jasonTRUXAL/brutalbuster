@@ -17,7 +17,7 @@ import { setMaxAnisotropy, setRenderer } from './textures.js';
 import { DIM } from './config.js';
 import { mapLimit } from './util.js';
 import { UI } from './ui.js';
-import { Membership, REWARDS } from './membership.js';
+import { Membership, REWARDS, dayKey, dueFor } from './membership.js';
 import { phaseFor, seasonFor, PHASES, SEASON_IDS, featureFor, showtime } from './calendar.js';
 import { StoreAudio } from './audio.js';
 import { DebugOverlay } from './debug.js';
@@ -690,10 +690,127 @@ async function main() {
   // ------------------------------------------------------------ admin mode
   ui.setAdmin(admin);
   let adminPanel = null;
+  let skyFixed = timeParam; // (?time, or the admin panel's Sky: the sky stops following the clock)
+
+  /** Put the tape you carry and the one in the VCR back on their shelves (and forget the rental, unless `keepRental`). */
+  function emptyHands(keepRental = false) {
+    if (carried) tapes.show(carried.slot);
+    if (inVcr) tapes.show(inVcr.slot);
+    carried = inVcr = null;
+    if (!keepRental) member.forgetRental();
+    syncAddress();
+    inspector.dropCarry();
+    theater.eject();
+  }
+
+  // The admin panel's Testing tab: this browser's own state, set by hand (admin.js).
+  const testing = {
+    status: () => {
+      const s = member.state;
+      const r = member.rental;
+      const owned = collection.list();
+      return {
+        door: doorState,
+        tokens: s.tokens,
+        prizes: { total: owned.reduce((n, p) => n + p.count, 0), kinds: owned.length, all: known.size },
+        rental: r && { title: r.title, due: r.due, late: member.overdue() },
+        streak: s.streak,
+        best: s.best,
+        visits: s.visits,
+        lastDay: s.lastDay,
+        phase: skyFixed || 'clock',
+        sky: phaseFor(new Date()),
+        season,
+        seasonFixed: params.has('season'),
+      };
+    },
+    run(action, arg) {
+      const s = member.state;
+      const now = Date.now();
+      const DAY = 86400000;
+      const visitAfter = (daysAgo, streak = s.streak) => {
+        s.lastDay = dayKey(now - daysAgo * DAY);
+        s.streak = streak;
+        member.visit(now);
+      };
+      const setDue = (due) => {
+        s.rental.due = due;
+        member.save();
+        remindedAtCounter = false; // (so the clerk says so again)
+        overdueReminders(0, true);
+      };
+      switch (action) {
+        case 'door':
+          return setDoor(arg || '');
+        case 'tokens':
+          member.earn(Number(arg), 'admin', 'Admin', now);
+          return member.save();
+        case 'zero':
+          s.tokens = 0;
+          return member.save();
+        case 'prizes': {
+          const all = [...known.values()];
+          for (let i = 0; i < Number(arg); i++) collection.add(all[Math.floor(Math.random() * all.length)]);
+          return ui.notice(`${arg} random prize${arg === '1' ? '' : 's'} added`);
+        }
+        case 'allPrizes':
+          for (const p of known.values()) collection.add(p);
+          return ui.notice('One of every prize added');
+        case 'clearPrizes':
+          return collection.clear();
+        case 'rent': {
+          if (member.rental) return;
+          const slots = plan.slots.map((sl, i) => (sl.video.youtubeId && !sl.box ? i : -1)).filter((i) => i >= 0);
+          if (!slots.length) return;
+          emptyHands();
+          const slot = slots[Math.floor(Math.random() * slots.length)];
+          member.checkout(plan.slots[slot].video, slot, now);
+          restoreRental(); // (it's in your hands, as on coming back with a tape out)
+          return overdueReminders(0, true);
+        }
+        case 'due':
+          if (!member.rental) return;
+          return setDue(arg === 'overdue' ? now - 3600000 : arg === 'soon' ? now + 60000 : dueFor(now));
+        case 'unrent':
+          emptyHands();
+          return overdueReminders(0, true);
+        case 'nextDay':
+          return visitAfter(1);
+        case 'missDay':
+          return visitAfter(2);
+        case 'streakDay':
+          return visitAfter(1, Number(arg) - 1);
+        case 'resetToday':
+          s.today = null;
+          return member.save();
+        case 'resetCard':
+          emptyHands();
+          try {
+            storage?.removeItem('bb.member');
+          } catch {
+            // (storage blocked)
+          }
+          member.load(now);
+          member.save();
+          member.visit(now); // (the welcome, as on a first visit)
+          return overdueReminders(0, true);
+        case 'phase':
+          skyFixed = arg === 'clock' ? null : arg;
+          return store.setPhase(skyFixed || phaseFor(new Date()));
+        case 'season': {
+          const url = new URL(location.href);
+          if (arg === 'auto') url.searchParams.delete('season');
+          else url.searchParams.set('season', arg);
+          return location.assign(url);
+        }
+      }
+    },
+  };
+
   function openAdmin() {
     if (!admin) return;
     if (mode === 'inspect') putBack(false);
-    adminPanel ??= new AdminPanel({ onClose: () => closeAdmin(true), onOff: adminOff, renderer, pools });
+    adminPanel ??= new AdminPanel({ onClose: () => closeAdmin(true), onOff: adminOff, renderer, pools, testing });
     setMode('admin');
     controls.unlock();
     adminPanel.open();
@@ -1450,7 +1567,7 @@ async function main() {
     if (mode !== 'splash' && (dayCheck += dt) > 30) {
       dayCheck = 0;
       member.visit();
-      if (!timeParam) store.setPhase(phaseFor(new Date())); // (the sky follows the clock)
+      if (!skyFixed) store.setPhase(phaseFor(new Date())); // (the sky follows the clock)
     }
     store.update(dt, time, camera);
     inspector.update(dt, mode === 'walk' ? Math.min(1, Math.hypot(controls.vel.x, controls.vel.z) / DIM.WALK) : 0);
@@ -1556,15 +1673,7 @@ async function main() {
       get remoteShown() { return remoteShown; },
       get inVcr() { return inVcr; },
       /** Let go of any tape you're carrying and empty the VCR (resets between tests). */
-      emptyHands() {
-        if (carried) tapes.show(carried.slot);
-        if (inVcr) tapes.show(inVcr.slot);
-        carried = inVcr = null;
-        member.forgetRental();
-        syncAddress();
-        inspector.dropCarry();
-        theater.eject();
-      },
+      emptyHands,
       advance(seconds, step = 1 / 60) {
         for (let t = 0; t < seconds; t += step) tick(step);
         draw();
