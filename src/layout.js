@@ -620,7 +620,19 @@ function planAnnex(d, streamsArea) {
       ],
     cabinets: brokenCabinets(g.x, g.zBack, sz0 + WU),
   };
-  for (const c of streams.cabinets) colliders.push({ minX: c.x - DIM.CAB_W / 2, maxX: c.x + DIM.CAB_W / 2, minZ: c.z - DIM.CAB_D / 2, maxZ: c.z + DIM.CAB_D / 2 + 0.14 });
+  for (const c of streams.cabinets) {
+    // its footprint (the control panel juts out 0.1 m at the front), turned to face its way
+    const fx = Math.sin(c.rotY);
+    const fz = Math.cos(c.rotY);
+    const along = [-DIM.CAB_D / 2, DIM.CAB_D / 2 + 0.1].map((d) => [c.x + fx * d, c.z + fz * d]);
+    const across = DIM.CAB_W / 2;
+    colliders.push({
+      minX: Math.min(...along.map((p) => p[0])) - Math.abs(fz) * across,
+      maxX: Math.max(...along.map((p) => p[0])) + Math.abs(fz) * across,
+      minZ: Math.min(...along.map((p) => p[1])) - Math.abs(fx) * across,
+      maxZ: Math.max(...along.map((p) => p[1])) + Math.abs(fx) * across,
+    });
+  }
 
   // ---- Extras: shelving round the walls
   const eSoon = soon('extras-soon', '#2ee6ff');
@@ -712,18 +724,21 @@ export function visibleRooms(plan, at, sees) {
 }
 
 /**
- * Streams' back end, between the gondola and the back wall's shelves: a row of arcade
- * cabinets, switched off, facing the gondola (cabinets.js builds them). There's room for
- * them only once the room has grown deep enough; until then it's left as it was.
+ * Streams' back end, between the gondola and the back wall's shelves: two arcade
+ * cabinets back to back on the gondola's line, switched off, facing the side aisles the
+ * way its shelves do (cabinets.js builds them). There's room for them only once the room
+ * has grown deep enough; until then it's left as it was.
  */
 function brokenCabinets(x, zGondola, zShelves) {
-  const BEHIND = 1.3; // the aisle in front of the back wall's shelves
-  const FRONT = 1.4; // and between the cabinets' fronts and the gondola
+  const CLEAR = 1.4; // a way across between them and the gondola, and the back wall
   const gap = zGondola - zShelves;
-  if (gap < BEHIND + DIM.CAB_D + FRONT) return [];
-  const z = zShelves + BEHIND + DIM.CAB_D / 2;
-  const step = DIM.CAB_W + 0.02;
-  return [-1, 0, 1].map((k, i) => ({ x: x + k * step, z, rotY: 0, game: i }));
+  if (gap < 2 * CLEAR + DIM.CAB_W) return [];
+  const z = (zGondola + zShelves) / 2;
+  const off = DIM.CAB_D / 2 + 0.02; // (back to back, 4 cm apart)
+  return [
+    { x: x - off, z, rotY: -Math.PI / 2, game: 1 }, // facing west
+    { x: x + off, z, rotY: Math.PI / 2, game: 2 }, // facing east
+  ];
 }
 
 const MAX_STREAMS_GROWTH = 25; // bays' worth (30 m): past that, the oldest tapes don't fit
