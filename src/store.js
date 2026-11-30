@@ -419,9 +419,11 @@ function buildEntrance(root, B, mat, plan, catalog, colliders, trackArt, animate
   const oh = 0.46;
   const ow = oh * 2.4;
   const ox = Math.min(door.x + door.width / 2 + 1.3, W / 2 - 1);
-  const openSign = signPlane(lit, ow, oh, ox, 1.95, z - 0.02, Math.PI, { additive: true });
+  const oy = 1.95;
+  // (double-sided: its back face is the texture un-mirrored, so it reads right from the lot)
+  const openSign = signPlane(lit, ow, oh, ox, oy, z - 0.02, Math.PI, { additive: true, doubleSided: true });
   root.add(openSign);
-  for (const dx of [-ow * 0.4, ow * 0.4]) B.box(mat.chrome, ox + dx, (1.95 + oh / 2 + 2.6) / 2, z - 0.02, 0.004, 2.6 - 1.95 - oh / 2, 0.004);
+  buildNeonMount(B, mat, ox, oy, z);
   const OFF = [[6.0, 6.07], [6.16, 6.21], [6.3, 6.36], [6.5, 6.53]]; // (seconds into each 9 s)
   animated.push({
     update(dt, t) {
@@ -461,6 +463,64 @@ function buildEntrance(root, B, mat, plan, catalog, colliders, trackArt, animate
     stand.updateMatrixWorld();
   }
   return dropBox;
+}
+
+/**
+ * What holds the window's neon up, so it isn't floating: the black steel frame the tubes
+ * are clipped to (round the whole sign, with a rail between the lines), two chains from hooks
+ * in the window head, the transformer on the frame and its cord, slack down to the sill
+ * and into an outlet under the window. All batched into the store's own materials.
+ */
+function buildNeonMount(B, mat, ox, oy, z) {
+  const fz = z + 0.01; // between the tubes (z - 0.02) and the glass (z + 0.04)
+  const bar = 0.014;
+  // The border tube (see neonSignTexture()) runs ±0.504 m across and ±0.182 m up and down
+  // the sign's middle; the frame goes round it a few cm out, so the whole sign is inside.
+  const bx = 0.504;
+  const by = 0.182;
+  const sx = 0.535;
+  const top = oy + 0.215;
+  const bottom = oy - 0.215;
+  const mid = oy - 0.068; // between the lines of lettering
+  for (const y of [top, mid, bottom]) B.box(mat.dark, ox, y, fz, sx * 2 + bar, bar, bar);
+  for (const s of [-1, 1]) B.box(mat.dark, ox + s * sx, (top + bottom - 0.1 * (s > 0)) / 2, fz, bar, top - bottom + 0.1 * (s > 0), bar);
+  // clips from the frame in to the border tube, and posts out from the middle rail to the letters
+  const tz = z - 0.005;
+  for (const dx of [-0.3, 0.3]) {
+    for (const s of [-1, 1]) B.box(mat.chrome, ox + dx, oy + s * (by + 0.215) / 2, tz, 0.008, 0.215 - by + 0.01, 0.006);
+  }
+  for (const s of [-1, 1]) B.box(mat.chrome, ox + s * (bx + sx) / 2, oy, tz, sx - bx + 0.01, 0.008, 0.006);
+  for (const dx of [-0.12, 0.12]) B.box(mat.chrome, ox + dx, mid, fz - 0.016, 0.006, 0.006, 0.02);
+
+  // chains, link by link (alternate links turned a quarter), up to eye hooks in the head
+  const head = 2.56; // (the underside of the window head's frame)
+  for (const s of [-1, 1]) {
+    const x = ox + s * (sx - 0.08);
+    const pitch = 0.021;
+    for (let y = top + bar / 2 + pitch / 2, i = 0; y < head - 0.012; y += pitch, i++) {
+      if (i % 2) B.box(mat.chrome, x, y, fz, 0.003, 0.027, 0.011);
+      else B.box(mat.chrome, x, y, fz, 0.011, 0.027, 0.003);
+    }
+    B.box(mat.chrome, x, head - 0.006, fz, 0.02, 0.012, 0.02);
+  }
+
+  // the transformer, hung off the right-hand stile below the sign
+  const tx = ox + sx;
+  const ty = bottom - 0.12;
+  B.box(mat.dark, tx, ty, fz, 0.07, 0.15, 0.05);
+  B.box(mat.chrome, tx, ty + 0.081, fz, 0.074, 0.012, 0.054); // its end caps
+  B.box(mat.chrome, tx, ty - 0.081, fz, 0.074, 0.012, 0.054);
+  // its cord: slack down to the sill rail, along it, over the edge and into the outlet
+  const sill = 0.525;
+  const P = (dx, y, dz) => new THREE.Vector3(tx + dx, y, z + dz);
+  const path = new THREE.CatmullRomCurve3([
+    P(0, ty - 0.087, 0.01), P(0.01, ty - 0.35, 0.005), P(0.04, 1.0, -0.005), P(0.09, 0.66, -0.01),
+    P(0.16, sill + 0.03, -0.006), P(0.3, sill + 0.007, 0.0), P(0.42, sill - 0.01, -0.02),
+    P(0.44, sill - 0.08, -0.023), P(0.44, 0.34, -0.019),
+  ]);
+  B.add(mat.dark, new THREE.TubeGeometry(path, 48, 0.004, 5, false));
+  B.box(mat.counterTop, tx + 0.44, 0.3, z - 0.01, 0.07, 0.115, 0.02); // the outlet's plate
+  B.box(mat.dark, tx + 0.44, 0.33, z - 0.03, 0.026, 0.03, 0.022); // the plug
 }
 
 // ------------------------------------------------------------- posters
