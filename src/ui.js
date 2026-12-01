@@ -134,11 +134,12 @@ export class UI {
     $('#splash-count').textContent = count;
   }
 
-  splashProgress(done, total) {
+  /** The sales floor's thumbnails coming in, as a percentage; then every room's tapes in stock. */
+  splashProgress(done, total, stock) {
     const pct = Math.round((done / total) * 100);
     $('#splash-bar').style.width = `${pct}%`;
-    const pad = String(total).length;
-    this.splashStatus(done < total ? 'RESTOCKING SHELVES' : 'ALL TAPES SHELVED', `${String(done).padStart(pad, '0')}/${total}`);
+    if (done < total) this.splashStatus('RESTOCKING SHELVES', `${pct}%`);
+    else this.splashStatus('ALL TAPES SHELVED', `${stock.toLocaleString('en-US')} IN STOCK`);
   }
 
   /** A shared link brought them here for a tape: say which, and that Enter goes to it. */

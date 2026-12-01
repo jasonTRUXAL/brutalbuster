@@ -88,12 +88,12 @@ test('splash names the store and counts the stock', async ({ store: page }) => {
   await expect(page.locator('#btn-enter')).toBeEnabled();
   const { name, count, withThumbs } = await page.evaluate(() => ({
     name: window.__bb.catalog.store.name,
-    count: window.__bb.catalog.videos.length,
+    count: window.__bb.catalog.videos.length + Object.values(window.__bb.catalog.areas).reduce((n, a) => n + a.videos.length, 0),
     withThumbs: window.__bb.catalog.videos.filter((v) => v.thumb).length,
   }));
   await expect(page.locator('#splash .brand-name')).toHaveText(name);
-  // counter reads "71 IN STOCK" for thumbnail-less catalogs, "x/y" while thumbnails load
-  await expect(page.locator('#splash-count')).toContainText(withThumbs ? `/${withThumbs}` : `${count}`);
+  // counter reads a percentage while the sales floor's thumbnails load, then every room's tapes in stock
+  await expect(page.locator('#splash-count')).toHaveText(withThumbs ? /^(\d+%|[\d,]+ IN STOCK)$/ : `${count.toLocaleString('en-US')} IN STOCK`);
 });
 
 test('entering the store', async ({ store: page }, testInfo) => {

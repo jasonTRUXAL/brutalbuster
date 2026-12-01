@@ -1327,8 +1327,9 @@ async function main() {
   // The sales floor's first (the splash counts them), then the other rooms' quietly.
   const withThumbs = catalog.videos.filter((v) => v.thumb);
   let loaded = 0;
-  if (withThumbs.length) ui.splashProgress(0, withThumbs.length);
-  else ui.splashStatus('ALL TAPES SHELVED', `${catalog.videos.length} IN STOCK`);
+  const stock = catalog.videos.length + areaVideos.length; // every room's, not just the sales floor's
+  if (withThumbs.length) ui.splashProgress(0, withThumbs.length, stock);
+  else ui.splashStatus('ALL TAPES SHELVED', `${stock.toLocaleString('en-US')} IN STOCK`);
   // The lounge's YouTube player, empty, now: before the mouse is captured (see prepare()),
   // but not while the store's being built (it's a whole page, loading YouTube's player).
   if (!isTouch) theater.prepare();
@@ -1391,7 +1392,7 @@ async function main() {
       mapLimit(withThumbs, 12, async (v) => {
         await thumbFor(v);
         loaded++;
-        ui.splashProgress(loaded, withThumbs.length);
+        ui.splashProgress(loaded, withThumbs.length, stock);
       }),
     )
     .then(() => {
