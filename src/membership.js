@@ -7,6 +7,9 @@
 
 export const REWARDS = {
   WELCOME: 25, // the first visit ever
+  // A head start on top of the welcome while the store's still being built, so early
+  // visitors can try the prize corner and the rest straight away. Set to 0 to retire it.
+  EXPLORER: 300,
   VISIT: 10, // the first visit each day (the visitor's own midnight)
   STREAK_STEP: 5, // + this for each day in a row after the first…
   STREAK_CAP: 25, // …up to this much (day 6 onwards: 10 + 25 = 35 a day)
@@ -133,7 +136,10 @@ export class Membership {
     const day = dayKey(now);
     if (s.lastDay === day) return [];
     const events = [];
-    if (s.visits === 0) events.push(this.earn(REWARDS.WELCOME, 'welcome', 'Welcome to the club', now));
+    if (s.visits === 0) {
+      events.push(this.earn(REWARDS.WELCOME, 'welcome', 'Welcome to the club', now));
+      if (REWARDS.EXPLORER) events.push(this.earn(REWARDS.EXPLORER, 'explorer', 'Explorer’s head start', now));
+    }
     const gap = s.lastDay ? daysBetween(s.lastDay, day) : null;
     s.streak = gap === 1 ? s.streak + 1 : 1;
     s.best = Math.max(s.best, s.streak);

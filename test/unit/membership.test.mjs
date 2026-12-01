@@ -11,6 +11,7 @@ const memoryStorage = () => {
 const at = (day, hour = 20) => new Date(`${day}T${String(hour).padStart(2, '0')}:00:00`).getTime(); // local time
 const member = (storage = memoryStorage()) => new Membership({ storage, random: () => 0.5 }).load(at('2026-11-01'));
 const total = (events) => events.reduce((n, e) => n + e.amount, 0);
+const FIRST = REWARDS.WELCOME + REWARDS.EXPLORER + REWARDS.VISIT; // what the first visit ever pays
 
 test('days are the visitor\'s own calendar days', () => {
   assert.equal(dayKey(at('2026-11-23', 0)), '2026-11-23');
@@ -25,9 +26,9 @@ test('the streak bonus grows by a step a day and tops out', () => {
 
 test('first visit: welcome plus the day\'s visit; again that day pays nothing', () => {
   const m = member();
-  assert.equal(total(m.visit(at('2026-11-01', 9))), REWARDS.WELCOME + REWARDS.VISIT);
+  assert.equal(total(m.visit(at('2026-11-01', 9))), FIRST);
   assert.deepEqual(m.visit(at('2026-11-01', 22)), []);
-  assert.equal(m.state.tokens, 35);
+  assert.equal(m.state.tokens, FIRST);
   assert.equal(m.state.streak, 1);
 });
 
@@ -35,7 +36,7 @@ test('coming back on consecutive days builds the streak; missing a day starts ag
   const m = member();
   const days = ['2026-11-01', '2026-11-02', '2026-11-03', '2026-11-04', '2026-11-05', '2026-11-06', '2026-11-07'];
   const paid = days.map((d) => total(m.visit(at(d))));
-  assert.deepEqual(paid, [35, 15, 20, 25, 30, 35, 35 + REWARDS.MILESTONES[7]]);
+  assert.deepEqual(paid, [FIRST, 15, 20, 25, 30, 35, 35 + REWARDS.MILESTONES[7]]);
   assert.equal(m.state.streak, 7);
   assert.equal(total(m.visit(at('2026-11-09'))), REWARDS.VISIT); // skipped the 8th
   assert.equal(m.state.streak, 1);
@@ -104,19 +105,19 @@ test('the card is kept between visits, and a broken or missing store is survivab
   const m = member(storage);
   m.visit(at('2026-11-01'));
   const again = new Membership({ storage }).load(at('2026-11-02'));
-  assert.equal(again.state.tokens, 35);
+  assert.equal(again.state.tokens, FIRST);
   assert.equal(again.state.memberNo, m.state.memberNo);
   storage.map.set('bb.member', '{not json');
   assert.equal(new Membership({ storage }).load().state.tokens, 0);
   const throwing = { getItem() { throw new Error('denied'); }, setItem() { throw new Error('denied'); } };
   const p = new Membership({ storage: throwing }).load(at('2026-11-01'));
-  assert.equal(total(p.visit(at('2026-11-01'))), 35);
+  assert.equal(total(p.visit(at('2026-11-01'))), FIRST);
 });
 
 test('spending needs enough tokens', () => {
   const m = member();
   m.visit(at('2026-11-01'));
-  assert.equal(m.spend(100, 'too much'), false);
+  assert.equal(m.spend(FIRST + 1, 'too much'), false);
   assert.equal(m.spend(5, 'a capsule'), true);
-  assert.equal(m.state.tokens, 30);
+  assert.equal(m.state.tokens, FIRST - 5);
 });
