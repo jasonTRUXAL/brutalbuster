@@ -15,9 +15,10 @@ nothing here is live.*
   a day. The Worker's own allowance, which sign-in and tokens already use, would run out
   first.
 - **Floating lights for other visitors cost more, but still fit at today's traffic.** In
-  measured tests it's about 55 billed requests per visitor per hour, so the free
-  allowance covers about 1,800 visitor-hours a day. Today the store gets about 220
-  visitors a day. Even if each stayed half an hour, that's about 6% of the allowance.
+  measured tests it's 50 to 100 billed requests per visitor per hour, depending on how
+  much people walk. Planning on 100, the free allowance covers about 1,000 visitor-hours
+  a day. Today the store gets about 220 visitors a day. Even if each stayed half an hour,
+  that's about 11% of the allowance.
 - **The risk is a big day, not the bill.** If a brutalmoose video or stream sends tens of
   thousands of people at once, the free allowance runs out. The lights and the counter
   would then go dark until 00:00 UTC (4 PM Pacific). The rest of the store keeps working.
@@ -35,7 +36,7 @@ From cheapest to most involved. Each step works without the ones after it.
 |---|---|---|
 | **Head count** | "Customers in store: 12" somewhere *in* the store, never on the HUD (see below) | ~1 request per visit |
 | **Who's where** | "3 in the lounge", "1 at the drive-in": a count per room | the same as the head count, if counted from rooms; or the same as the lights, if counted from positions |
-| **Floating lights** (the prototype) | each other visitor is a small glowing ball drifting through the aisles at chest height, one colour per person | ~55 requests per visitor-hour (measured) |
+| **Floating lights** (the prototype) | each other visitor is a small glowing ball drifting through the aisles at chest height, one colour per person | 50–100 requests per visitor-hour (measured) |
 | **Shared shelves** | a tape someone else is holding leaves a gap on *your* shelf; "all copies rented" | one message per pick-up or rental (cheap); rentals that persist would need D1 writes |
 | **Watch together** | everyone on the lounge couches sees the same tape at the same moment | a few messages per tape; YouTube's embed rules apply (still undecided) |
 | **Names, waves, chat** | members' Twitch names over their light, an emote, text | cheap to send, **expensive to look after**: chat needs moderation, names need opt-in |
@@ -108,12 +109,13 @@ These numbers come from `scripts/presence-bots.mjs` against the room running loc
 `wrangler dev`. Each bot walks for a few seconds, then stands for a few seconds (now and
 then for a minute or so, as if watching the lounge), at walking pace.
 
-| Run | Visitors | Time walking | Messages up per visitor-hour | Billed requests per visitor-hour | Data down per visitor-hour |
+| Run | Visitors | Share of time walking | Messages up per visitor-hour | Billed requests per visitor-hour | Data down per visitor-hour |
 |---|---|---|---|---|---|
-| a small store | 5 | 100% (worst case) | 5,220 | 261 | 0.25 MB |
-| busy | 30 | 40% | 1,047 | 52 | 1.3 MB |
-| crowd | 150 | 40% | 1,112 | 56 | 1.8 MB (capped at 33 shown) |
-| over capacity | 210 | 40% | 1,186 | 59 | room took 200 and refused 10 |
+| non-stop walkers | 5 | 100% (worst case) | 5,220 | 261 | 0.25 MB |
+| browsing | 10 | ~38% | 1,977 | 99 | 0.5 MB |
+| busy | 30 | ~15% | 1,047 | 52 | 1.3 MB |
+| crowd | 150 | ~15% | 1,112 | 56 | 1.8 MB (capped at 33 shown) |
+| over capacity | 210 | ~15% | 1,186 | 59 | room took 200 and refused 10 |
 
 How to read these:
 
@@ -142,15 +144,18 @@ separately, as long as reconnecting is kept slow (it is).
 
 ### Scenarios on the free plan
 
-These assume a 20-minute average visit and the measured 55 requests per visitor-hour for
-the lights.
+These assume a 20-minute average visit, and 100 requests per visitor-hour for the lights
+(the cautious end of what was measured).
 
 | Day | Visitors | Head count only | Floating lights |
 |---|---|---|---|
-| today (pre-launch) | ~220 | 0.2% of the allowance | ~4% |
-| a good day | 2,000 | 2% | ~37% |
-| a video or stream shout-out | 20,000 | 20% | **~370%: the lights go dark partway through the day** |
+| today (pre-launch) | ~220 | 0.2% of the allowance | ~7% |
+| a good day | 2,000 | 2% | ~67% |
+| a video or stream shout-out | 20,000 | 20% | **~670%: the lights go dark a few hours in** |
 | a huge day | 100,000 | ~100% | far over |
+
+Halving the send rate (once a second, not twice) roughly halves the lights' column, with
+a little more lag in how the lights glide.
 
 **Duration:**
 
@@ -166,9 +171,9 @@ the lights.
 | Durable Object duration | 400,000 GB-s | $12.50 per million GB-s |
 | Worker requests | 10,000,000 | $0.30 per million |
 
-- **The shout-out day above:** about 370,000 requests, inside the monthly 1M.
-- **A month of 50,000 visitor-hours:** about 2.75M requests, about $0.26 over the
-  included amount.
+- **The shout-out day above:** about 670,000 requests, inside the monthly 1M.
+- **A month of 50,000 visitor-hours:** about 5M requests, about $0.60 over the included
+  amount.
 - **Duration is the line to watch:** one room awake around the clock is 324,000 GB-s a
   month, inside the included amount. Ten rooms busy all month would be about
   $37.50/month. Rooms sleeping when quiet is what keeps this low.
@@ -200,7 +205,7 @@ The prototype has **one room for everyone**, capped at 200. Past that:
 |---|---|---|
 | **Durable Objects (this)** | above | **Already in the stack**, messages out are free, and it hibernates. The pick. |
 | PartyKit / `partyserver` | the same: it's a library on Durable Objects | nicer API, same bill; not needed at this size |
-| [Ably](https://ably.com/docs/pricing/free) | 200 connections, 6M messages/month | counts every message *delivered*: 30 people × 2 snapshots a second uses the month's 6M in about 830 visitor-hours. Another account and key |
+| [Ably](https://ably.com/docs/pricing/free) | 200 connections, 6M messages/month | counts every message *delivered*: at 2 snapshots a second, a visitor receives 7,200 an hour, so the month's 6M lasts about 830 visitor-hours. Another account and key |
 | [Supabase Realtime](https://supabase.com/docs/guides/realtime/pricing) | 200 connections, 2M messages/month | the same problem, smaller; another service |
 | Polling the Worker + D1 | D1: 100k row writes/day | every position is a write: gone in minutes. No |
 | Peer-to-peer (WebRTC) | — | still needs a server to introduce people, plus relays; complicated for floating dots |
