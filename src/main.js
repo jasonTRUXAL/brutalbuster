@@ -21,7 +21,7 @@ import { Membership, REWARDS } from './membership.js';
 import { phaseFor, seasonFor, PHASES, SEASON_IDS, featureFor, showtime } from './calendar.js';
 import { StoreAudio } from './audio.js';
 import { DebugOverlay } from './debug.js';
-import { loadCustom, customUrl } from './custom.js';
+import { loadCustom, customUrl, live } from './custom.js';
 import { adminEnabled, setAdminEnabled, tryBoard, AdminPanel } from './admin.js';
 import { PRICES, prizeContent, prizePools, setProgress, Collection } from './rewards.js';
 import { boardFor, dateOf, dayNumber } from './droppings-physics.js';
@@ -810,7 +810,7 @@ async function main() {
   function openAdmin() {
     if (!admin) return;
     if (mode === 'inspect') putBack(false);
-    adminPanel ??= new AdminPanel({ onClose: () => closeAdmin(true), onOff: adminOff, renderer, pools, content: prizeStock, testing });
+    adminPanel ??= new AdminPanel({ onClose: () => closeAdmin(true), onOff: adminOff, renderer, pools, content: prizeStock, testing, live });
     setMode('admin');
     controls.unlock();
     adminPanel.open();

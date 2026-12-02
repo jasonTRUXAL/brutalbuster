@@ -19,8 +19,8 @@
   "assets": {
     "directory": "./dist",
     "binding": "ASSETS",
-    // only the API reaches the Worker; every other request is a static file
-    "run_worker_first": ["/api/*"],
+    // only the API and uploaded files reach the Worker; every other request is a static file
+    "run_worker_first": ["/api/*", "/media/*"],
     // t/<id>/ (a tape's share page) is a folder with an index.html, as on GitHub Pages
     "html_handling": "auto-trailing-slash",
     "not_found_handling": "none"
@@ -33,6 +33,9 @@
       "migrations_dir": "migrations"
     }
   ],
+  // files uploaded in admin mode (worker/content.js): one bucket both stores share, each
+  // file named by its contents' hash
+  "r2_buckets": [{ "binding": "MEDIA", "bucket_name": "brutalbuster-media" }],
   "vars": {
     // the store's address: where Twitch sends people back to after signing in (wrangler
     // dev overrides it with --var SITE:http://localhost:8787, package.json's preview:cf)
@@ -62,8 +65,15 @@
           "database_name": "brutalbuster-staging",
           "database_id": "20720b70-a75f-428a-abbc-e1cfcb7e88de",
           "migrations_dir": "migrations"
+        },
+        // brutalbuster.com's database: only for Publish (the store's own content list, content.js)
+        {
+          "binding": "PROD_DB",
+          "database_name": "brutalbuster",
+          "database_id": "36f6e80b-102a-4b2c-9c3b-811692ca21f3"
         }
       ],
+      "r2_buckets": [{ "binding": "MEDIA", "bucket_name": "brutalbuster-media" }],
       "vars": {
         "SITE": "https://staging.brutalbuster.com",
         // the same Twitch app, with staging's callback added to its OAuth Redirect URLs

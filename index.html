@@ -13,10 +13,11 @@
       // picks them up. (Not the ones a dev-only ?catalog= or ?streams= swaps out.)
       window.__bbFetch = {};
       // (and who's visiting: api/me, account.js)
-      for (const [file, param] of [['catalog.json', 'catalog'], ['streams.json', 'streams'], ['custom/custom.json'], ['api/me']]) {
+      // (and the store's own content: api/custom, custom.js)
+      for (const [file, param] of [['catalog.json', 'catalog'], ['streams.json', 'streams'], ['api/custom'], ['api/me']]) {
         if (param && new URLSearchParams(location.search).has(param)) continue;
         const url = new URL(file, location.href).href;
-        const p = fetch(url, { cache: file === 'api/me' ? 'no-store' : 'no-cache', credentials: 'same-origin' });
+        const p = fetch(url, { cache: file.startsWith('api/') ? 'no-store' : 'no-cache', credentials: 'same-origin' });
         p.catch(() => {}); // (an error is dealt with where it's used)
         window.__bbFetch[url] = p;
       }
