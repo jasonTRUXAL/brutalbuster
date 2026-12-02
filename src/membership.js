@@ -9,9 +9,9 @@
 
 export const REWARDS = {
   WELCOME: 25, // the first visit ever
-  // A head start on top of the welcome while the store's still being built, so early
-  // visitors can try the prize corner and the rest straight away. Set to 0 to retire it.
-  EXPLORER: 300,
+  // A head start on top of the welcome, for trying things out while the store was being
+  // built: retired for the launch (0). Set it above 0 to bring it back.
+  EXPLORER: 0,
   VISIT: 10, // the first visit each day (the visitor's own midnight)
   STREAK_STEP: 5, // + this for each day in a row after the first…
   STREAK_CAP: 25, // …up to this much (day 6 onwards: 10 + 25 = 35 a day)
