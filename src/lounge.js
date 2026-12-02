@@ -65,7 +65,21 @@ export function buildLounge({ group, B, mat, plan, animated, scene }) {
   const keys = buildKeys(solid, L.keys, group);
 
   // ---- couches, coffee table, rug
-  for (const so of L.sofas) sofa(B, m, new THREE.Matrix4().makeRotationY(-Math.PI / 2).setPosition(so.x, 0, so.z), so.len, so.depth);
+  // (the throw pillows are their own instanced mesh, so one can be put away while someone sits
+  // in its seat: EXPLORATORY, docs/presence.md)
+  const throws = [];
+  L.sofas.forEach((so, i) => sofa(B, m, new THREE.Matrix4().makeRotationY(-Math.PI / 2).setPosition(so.x, 0, so.z), so.len, so.depth, throws, i * 3));
+  const pillowMesh = new THREE.InstancedMesh(new THREE.BoxGeometry(0.36, 0.36, 0.11), new THREE.MeshStandardMaterial({ color: 0xd9a233, roughness: 0.85 }), throws.length);
+  throws.forEach((t, i) => pillowMesh.setMatrixAt(i, t.matrix));
+  group.add(pillowMesh);
+  const hidden = new THREE.Matrix4().makeScale(0, 0, 0);
+  const pillows = {
+    /** Put away the pillow on each seat in `seats` (a Set of seat indices), and back the rest. */
+    clear(seats) {
+      throws.forEach((t, i) => pillowMesh.setMatrixAt(i, seats.has(t.seat) ? hidden : t.matrix));
+      pillowMesh.instanceMatrix.needsUpdate = true;
+    },
+  };
   coffeeTable(B, m, L.table);
   const rug = new THREE.Mesh(tiledPlane(3.9, Math.min(3.2, L.z1 - L.z0 - 0.6)), new THREE.MeshStandardMaterial({ map: rugTexture(), roughness: 1 }));
   rug.material.userData.decal = true;
@@ -96,13 +110,13 @@ export function buildLounge({ group, B, mat, plan, animated, scene }) {
   light.position.set(lp.x, 1.5, lp.z - 0.1);
   scene.add(light);
 
-  return { screen: projection.mesh, projection, vcr, keys };
+  return { screen: projection.mesh, projection, vcr, keys, pillows };
 }
 
 // ------------------------------------------------------------------ furniture
 
 /** A three-seat sofa in local space (length along x, front toward +z), placed by `mm`. */
-function sofa(B, m, mm, len, depth) {
+function sofa(B, m, mm, len, depth, throws, seat0) {
   const arm = 0.18;
   const backD = 0.22;
   const feetH = 0.07;
@@ -125,7 +139,7 @@ function sofa(B, m, mm, len, depth) {
   for (const sx of [-1, 1]) {
     q.setFromEuler(e.set(-0.3, 0, sx * 0.22));
     const local = new THREE.Matrix4().compose(new THREE.Vector3(sx * (inner / 2 - 0.22), seatY + 0.33, -depth / 2 + backD + 0.2), q, new THREE.Vector3(1, 1, 1));
-    B.boxAt(m.pillow, mm.clone().multiply(local), 0, 0, 0, 0.36, 0.36, 0.11);
+    throws.push({ matrix: mm.clone().multiply(local), seat: seat0 + (sx < 0 ? 0 : 2) }); // (on the end seat at that end)
   }
 }
 

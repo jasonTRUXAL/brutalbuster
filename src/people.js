@@ -25,6 +25,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { hash, rng } from './util.js';
 import { slotMatrix, slotNormal, roomAt } from './layout.js';
 import { coverCanvas, coverData } from './covers.js';
+import { seatPlan } from './seats.js';
 
 export const MAX = 50;
 const NEAR = 0.3; // metres (a foot): closer than this, they're gone
@@ -90,18 +91,21 @@ const PARTS = {
   long: () => merge(box(0.245, 0.08, 0.255, 0, 0.31, -0.005), box(0.25, 0.36, 0.06, 0, 0.15, -0.12), box(0.025, 0.27, 0.19, -0.122, 0.18, -0.02), box(0.025, 0.27, 0.19, 0.122, 0.18, -0.02), box(0.22, 0.05, 0.03, 0, 0.285, 0.115)),
   cap: () => merge(box(0.25, 0.1, 0.255, 0, 0.32, -0.005), box(0.21, 0.025, 0.13, 0, 0.285, 0.17), box(0.06, 0.02, 0.06, 0, 0.375, 0), box(0.24, 0.08, 0.05, 0, 0.22, -0.115, 0x2a1c14)),
   // the cashier's moose hat: a brown knit hat, two big moose ears sticking out sideways (pale
-  // inside), and a pair of stubby felt antlers on top (its own colours: not tinted)
+  // inside), and a pair of big felt antlers, the broad flat paddles of a moose's, with tines
+  // along their top edges (its own colours: not tinted)
   moose: () => merge(
     box(0.25, 0.11, 0.255, 0, 0.32, -0.005, 0x5a3a22),
     box(0.26, 0.035, 0.265, 0, 0.27, -0.005, 0x4a2e1a),
-    box(0.035, 0.16, 0.09, -0.17, 0.33, 0, 0x5a3a22, 0.95),
-    box(0.012, 0.11, 0.06, -0.163, 0.33, 0.026, 0xd8b890, 0.95),
-    box(0.035, 0.16, 0.09, 0.17, 0.33, 0, 0x5a3a22, -0.95),
-    box(0.012, 0.11, 0.06, 0.163, 0.33, 0.026, 0xd8b890, -0.95),
-    box(0.03, 0.09, 0.03, -0.07, 0.41, 0, 0xc8a46a, 0.3),
-    box(0.09, 0.025, 0.05, -0.115, 0.455, 0, 0xc8a46a),
-    box(0.03, 0.09, 0.03, 0.07, 0.41, 0, 0xc8a46a, -0.3),
-    box(0.09, 0.025, 0.05, 0.115, 0.455, 0, 0xc8a46a),
+    box(0.035, 0.15, 0.08, -0.165, 0.3, 0.03, 0x5a3a22, 1.05),
+    box(0.012, 0.1, 0.055, -0.158, 0.3, 0.056, 0xd8b890, 1.05),
+    box(0.035, 0.15, 0.08, 0.165, 0.3, 0.03, 0x5a3a22, -1.05),
+    box(0.012, 0.1, 0.055, 0.158, 0.3, 0.056, 0xd8b890, -1.05),
+    ...[-1, 1].flatMap((side) => [
+      box(0.04, 0.1, 0.04, side * 0.085, 0.41, -0.01, 0xc8a46a, -side * 0.5), // the stem
+      box(0.24, 0.13, 0.03, side * 0.235, 0.5, -0.02, 0xc8a46a, side * 0.38), // the paddle
+      box(0.2, 0.025, 0.035, side * 0.225, 0.44, -0.02, 0xa8844a, side * 0.38), // (its shaded underside)
+      ...[0, 1, 2, 3].map((k) => box(0.03, 0.07, 0.028, side * (0.14 + k * 0.058), 0.555 + k * 0.022, -0.02, 0xc8a46a, side * 0.1)), // tines
+    ]),
   ),
 };
 const HAIRCUTS = ['short', 'long', 'cap'];
@@ -122,7 +126,7 @@ const POSES = {
   stand: { drop: 0, lean: 0, thigh: 0, knee: 0, arm: 0, out: -0.06, elbow: -0.15, nod: 0.1 },
   hold: { drop: 0, lean: 0, thigh: 0, knee: 0, arm: -0.55, out: 0.38, elbow: -1.05, nod: 0.35 },
   crouch: { drop: 0.42, lean: 0.28, thigh: -1.45, knee: 1.95, arm: -0.95, out: 0.12, elbow: -0.55, nod: 0.15 },
-  sit: { drop: 0.45, lean: -0.08, thigh: -1.5, knee: 1.5, arm: -0.45, out: 0.1, elbow: -0.75, nod: 0.05 },
+  sit: { drop: 0.29, lean: 0, thigh: -1.48, knee: 1.58, arm: -0.5, out: 0.1, elbow: -0.7, nod: 0.05 }, // (hips on the cushion, thighs just clear of its front edge)
   cashier: { drop: 0, lean: 0.05, thigh: 0, knee: 0, arm: -0.4, out: 0.1, elbow: -0.9, nod: 0.15 },
 };
 
@@ -208,9 +212,14 @@ export class People {
    * MAX of the rest. (A real version keeps whoever's already shown, so nobody pops out while
    * you watch: see docs/presence.md.)
    */
-  choose() {
+  choose(mySeat = -1) {
     const { door, D } = this.plan;
     const taken = new Set();
+    // the lounge: taken seats stay taken, and one's always left for you (seats.js)
+    const seats = this.plan.lounge?.seats || [];
+    const sitters = this.people.filter((p) => p.pose === 'sit');
+    this.seating = this.rules ? seatPlan(sitters.map((p) => ({ id: p.id, seat: p.at })), seats.length, mySeat) : new Map(sitters.map((p) => [p.id, p.at]));
+    this.seatsTaken = new Set(this.seating.values());
     let queue = 0;
     let shown = 0;
     for (const p of this.people) {
@@ -218,8 +227,9 @@ export class People {
       if (this.rules) {
         const doorway = !p.walk && !p.pose && Math.abs(p.x - door.x) < 2.6 && p.z > D / 2 - 3;
         if (doorway) ok = false;
-        else if (p.pose === 'crouch' || p.pose === 'sit' || p.pose === 'play') {
-          const k = `${p.pose === 'sit' ? 'seat' : 'machine'}:${p.at}`;
+        else if (p.pose === 'sit') ok = this.seating.has(p.id);
+        else if (p.pose === 'crouch' || p.pose === 'play') {
+          const k = `machine:${p.at}`;
           ok = !taken.has(k);
           taken.add(k);
         } else if (p.pose === 'queue') ok = queue++ < 2;
@@ -249,9 +259,9 @@ export class People {
   }
 
   /** Where everyone is and what they're doing, this frame. `visibleRooms`: only those rooms' people are drawn. */
-  update(dt, camera, visibleRooms) {
+  update(dt, camera, visibleRooms, mySeat = -1) {
     this.time += dt;
-    this.choose();
+    this.choose(mySeat);
     const T = this.time;
     const P = this.parts;
     const counts = { short: 0, long: 0, cap: 0, moose: 0 };
@@ -259,6 +269,13 @@ export class People {
     for (const p of [...this.staff, ...this.people]) {
       // where they are now: walkers pace their stretch of aisle, there and back
       let x = p.x, z = p.z, yaw = p.yaw, moving = false;
+      if (p.pose === 'sit' && this.seating?.has(p.id)) {
+        // on the seat they're shown in: hips just in front of the back cushions, facing the screen
+        const seat = this.plan.lounge.seats[this.seating.get(p.id)];
+        x = seat.x - 0.11;
+        z = seat.z;
+        yaw = -Math.PI / 2;
+      }
       if (p.walk) {
         const w = p.walk;
         const len = Math.hypot(w.bx - w.ax, w.bz - w.az);
@@ -397,11 +414,12 @@ export function fakeCrowd(plan, { count = 16, seed = 'crowd', machines = [], reg
   machines.forEach((g, i) => {
     for (let k = 0; k < (i < 2 ? 2 : 1); k++) people.push({ id: id++, x: g.x + k * 0.12, z: g.z, yaw: g.yaw, walk: null, slot: null, pose: g.crouch ? 'crouch' : 'play', at: i });
   });
-  // the lounge: four on the couches, and a fifth on a seat that's taken
+  // the lounge: someone sat down in every seat (so on your screen one waits, and its seat's
+  // yours), and one more who sat down when it was full
   const seats = plan.lounge?.seats || [];
-  [0, 2, 4, 5, 2].forEach((s) => {
+  [1, 4, 0, 3, 5, 2, 4].forEach((s) => {
     const seat = seats[s];
-    if (seat) people.push({ id: id++, x: seat.x + 0.12, z: seat.z, yaw: -Math.PI / 2, walk: null, slot: null, pose: 'sit', at: s });
+    if (seat) people.push({ id: id++, x: seat.x, z: seat.z, yaw: -Math.PI / 2, walk: null, slot: null, pose: 'sit', at: s });
   });
   // the till: three queuing
   if (register) for (let k = 0; k < 3; k++) people.push({ id: id++, x: register.front - 0.55 - k * 0.75, z: register.z + 0.05, yaw: Math.PI / 2, walk: null, slot: null, pose: 'queue' });

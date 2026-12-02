@@ -311,12 +311,25 @@ hat with two big moose ears and stubby felt antlers.
 - **Not done yet:** the cars' colliders. Each stall's would come and go with its car, and the
   hidden decorative cars' colliders need removing.
 
-**The lounge's seats**, if it goes ahead:
-- **Sending it:** a seated customer sends their seat number once, when they sit.
-- **One per seat:** the room keeps a seat to the first person in it.
-- **Choosing a seat:** the "Sit" prompt only shows on free seats while there are any.
-- **When every seat's taken:** you can still sit anywhere, and whoever's there phases out for
-  you only. That's the same rule as your car's stall, so there's always a seat for you.
+**The lounge's seats** (built in the mock-up; the rule is `src/seats.js`, unit-tested):
+- **A taken seat is reserved.** The first person to sit in it keeps it; nobody else is shown
+  there, and the "Sit" prompt isn't offered on it.
+- **There's always one left for you.** On your screen at most (seats − 1) others are seated,
+  so the last free seat is yours. With six seats and five taken, the empty one is your spot.
+- **The overflow waits.** Anyone who sat down when it was full on your screen waits unseen.
+  When someone gets up, a waiting person takes a free seat on your screen. It's the one
+  they took if it's free, or else the next in their own seeded shuffle of the seats, so it's
+  the same on every screen. One seat is still kept for you.
+  - Example: front centre gets up. The person who'd sat in front right while it was full now
+    shows there, and front centre is your spot.
+- **Sitting on the cushions:** sitters' hips rest on the seat cushion just in front of the
+  back cushions, with their thighs clear of its front edge. Their feet hang a few
+  centimetres off the floor; the couch is a little tall for a person's lower leg.
+- **The throw pillows:** each corner one is its own instance (one draw call for all four),
+  put away while anyone, you included, is in its seat.
+
+**The till.** The register and cashier have moved towards the middle of the counter. The
+cashier's moose hat now has big felt paddle antlers with tines, as well as the ears.
 
 ## If it goes ahead
 

@@ -184,6 +184,7 @@ async function main() {
   let people = null;
   let monitor = null;
   let lotCars = null;
+  let pillowKey = '';
   if (params.has('people')) {
     people = new People({ plan, catalog, tapes, scene, hold: params.get('hold') !== '0', gaps: params.get('gaps') !== '0', rules: params.get('rules') !== '0' });
     monitor = new SecurityMonitor(plan);
@@ -1396,7 +1397,8 @@ async function main() {
       if (toCam.x * n.x + toCam.z * n.z > 0) best = { kind: 'boxset', key: `box:${bh.index}`, box: bh.index, distance: bh.distance };
     }
     const seat = theater.pickSeat(raycaster.ray, far);
-    if (seat && (!best || seat.distance < best.distance)) best = { kind: 'seat', key: `seat:${seat.index}`, seat: seat.seat, distance: seat.distance };
+    // (a seat someone's shown in isn't offered: with ?people, see seats.js)
+    if (seat && !people?.seatsTaken?.has(seat.index) && (!best || seat.distance < best.distance)) best = { kind: 'seat', key: `seat:${seat.index}`, seat: seat.seat, distance: seat.distance };
     // the keys by the VCR, and the front door while it's locked (once it's open, it's automatic)
     const kd = keys.taken ? null : rayHits(raycaster.ray, keysAt, far);
     if (kd !== null && (!best || kd < best.distance)) best = { kind: 'keys', key: 'keys', distance: kd };
@@ -1659,7 +1661,14 @@ async function main() {
       monitor.update(dt, camera, people.people.length + 1);
       lotCars.update(dt);
       // (the rooms the security monitor's showing too, when it's drawing its picture this frame)
-      people.update(dt, camera, monitor.due ? new Set([...culling.visible, ...monitor.rooms()]) : culling.visible);
+      const mySeat = theater.seat ? plan.lounge.seats.indexOf(theater.seat) : -1;
+      people.update(dt, camera, monitor.due ? new Set([...culling.visible, ...monitor.rooms()]) : culling.visible, mySeat);
+      // (a throw pillow's put away while someone's in its seat, you included)
+      const sat = new Set(people.seatsTaken);
+      if (mySeat >= 0) sat.add(mySeat);
+      const key = [...sat].sort().join();
+      if (key !== pillowKey) store.annex.lounge.pillows.clear(sat);
+      pillowKey = key;
     }
     showPrizes(store.driveIn.car, camera.position.distanceToSquared(store.driveIn.car.position) < 18 * 18);
     if (store.car.userData.prizesShown || store.driveIn.car.userData.prizesShown) lcd.update(dt, radio.title, radio.on);
