@@ -199,6 +199,7 @@ test('store.config.json stocks Streams from moose2, shelved by year', () => {
   const streams = catalogTargets(real).find((t) => t.id === 'streams');
   assert.ok(streams, 'a streams area is configured');
   assert.equal(streams.out, 'public/streams.json');
-  assert.deepEqual(parseChannel(streams.config.youtube.channel), { url: 'https://www.youtube.com/moose2' });
+  // (moose2's channel ID: named directly, so the restock never has to read its page)
+  assert.deepEqual(parseChannel(streams.config.youtube.channel), { id: 'UCd6Tp3QcHhagsbSpyxmlzpg' });
   assert.equal(streams.config.youtube.aislesBy, 'year');
 });
