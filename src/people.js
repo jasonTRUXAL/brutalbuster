@@ -138,7 +138,7 @@ export function addFade(material) {
 const POSES = {
   stand: { drop: 0, lean: 0, thigh: 0, knee: 0, arm: 0, out: -0.06, elbow: -0.15, nod: 0.1 },
   hold: { drop: 0, lean: 0, thigh: 0, knee: 0, arm: -0.55, out: 0.38, elbow: -1.05, nod: 0.35 },
-  crouch: { drop: 0.42, lean: 0.28, thigh: -1.45, knee: 1.95, arm: -0.95, out: 0.12, elbow: -0.55, nod: 0.15 },
+  crouch: { drop: 0.355, lean: 0.28, thigh: -1.45, knee: 1.95, arm: -0.95, out: 0.12, elbow: -0.55, nod: 0.15 }, // (on the balls of their feet: toes on the floor, heels up)
   sit: { drop: 0.4, lean: 0, thigh: -1.48, knee: 1.58, arm: -0.5, out: 0.1, elbow: -0.7, nod: 0.05 }, // (hips on the cushion, thighs just clear of its front edge, feet on the floor)
   cashier: { drop: 0, lean: 0.05, thigh: 0, knee: 0, arm: -0.4, out: 0.1, elbow: -0.9, nod: 0.15 },
 };
