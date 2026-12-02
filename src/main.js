@@ -33,6 +33,8 @@ import { CarDresser } from './car-dress.js';
 import { CarRadio, RadioDisplay, radioTracks } from './radio.js';
 import { loadAccount, signIn, signOut } from './account.js';
 import { Presence } from './presence.js';
+import { People, fakeCrowd } from './people.js';
+import { SecurityMonitor } from './security-cam.js';
 
 const ui = new UI();
 const isTouch = matchMedia('(pointer: coarse)').matches || 'ontouchstart' in window;
@@ -176,6 +178,16 @@ async function main() {
   // other people in the store, as floating lights (presence.js; exploratory, docs/presence.md)
   const presence = new Presence(plan);
   scene.add(presence.mesh);
+  // ?people: other customers drawn as people, and the counter's security monitor (a mock-up
+  // with a made-up crowd, people.js)
+  let people = null;
+  let monitor = null;
+  if (params.has('people')) {
+    people = new People({ plan, catalog, tapes, scene, hold: params.get('hold') !== '0', gaps: params.get('gaps') !== '0', figurines: params.get('people') !== 'shoppers' });
+    people.set(fakeCrowd(plan, { count: Number(params.get('crowd')) || 16 }));
+    monitor = new SecurityMonitor(plan, store.register);
+    scene.add(monitor.group);
+  }
   const inspector = new Inspector(catalog);
   // the lounge's VCR, projector screen and couches
   const theater = new Theater({ plan, parts: store.annex.lounge, canvas });
@@ -1615,6 +1627,10 @@ async function main() {
     // back inside, the drive-in's film stops (it'd only be using the player for nothing)
     if (theater.venue.id === 'drivein' && theater.video && room !== 'outside') theater.eject();
     if (mode !== 'splash') presence.update(dt, camera, culling.visible);
+    if (people) {
+      people.update(dt, culling.visible);
+      monitor.update(dt, camera, people.people.map((p) => p.now).filter(Boolean), people.people.length + 1);
+    }
     showPrizes(store.driveIn.car, camera.position.distanceToSquared(store.driveIn.car.position) < 18 * 18);
     if (store.car.userData.prizesShown || store.driveIn.car.userData.prizesShown) lcd.update(dt, radio.title, radio.on);
     // a visit that runs past midnight counts for the new day too
@@ -1716,7 +1732,7 @@ async function main() {
   if (import.meta.env.DEV) {
     // test hooks: inspect state and step the simulation deterministically
     window.__bb = {
-      plan, catalog, controls, camera, scene, presence, renderer, tapes, boxSets, atlas, openBox, swapTape, member, openCard, returnTape, checkOut, ejectTape, shelveTape, restoreRental, audio, inspector, store, arcade, ps1, culling, theater, setPS1, setGraphics, goToVideo, pickUp, putBack, grab, insertTape, sitDown, standUp, setMode, raySlot, aim, enterPlay, exitPlay,
+      plan, catalog, controls, camera, scene, presence, get people() { return people; }, get monitor() { return monitor; }, renderer, tapes, boxSets, atlas, openBox, swapTape, member, openCard, returnTape, checkOut, ejectTape, shelveTape, restoreRental, audio, inspector, store, arcade, ps1, culling, theater, setPS1, setGraphics, goToVideo, pickUp, putBack, grab, insertTape, sitDown, standUp, setMode, raySlot, aim, enterPlay, exitPlay,
       carSeat, decor, collection, dresser, enterCar, carView, leaveCar, radio, keys, takeKeys, tryDoor, setDoor,
       get doorState() { return doorState; },
       get mode() { return mode; },

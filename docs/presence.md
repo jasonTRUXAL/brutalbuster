@@ -230,6 +230,85 @@ The prototype has **one room for everyone**, capped at 200. Past that:
     published rates. Deploying a throwaway Worker to measure actual billed requests and
     duration would settle it; that needs your OK, because it goes on your account.
 
+## How to show them (mock-ups, 2026-12-02)
+
+The floating light read like a ghost, so these mock-ups draw other customers as people
+instead. Open the store with `?people` for them (`src/people.js`, `src/security-cam.js`). The
+crowd is made up (`fakeCrowd()`), not from the presence room yet.
+
+- **Low-poly shoppers.** Blocky PS1-era figures: a shirt colour and a skin tone per
+  person, legs that swing when walking. They're three instanced meshes (shirts, heads,
+  legs), so three draw calls whatever the crowd. Their shading is baked in, so they look the
+  same in HD and PS1 Mode. `?people=shoppers&crowd=40` shows a busy store with shoppers
+  only.
+- **Members as a prize figurine.** A member appears life-size (1.5 m) as one of the
+  prize figurines. In the mock-up these are the built-in filler mascots, so a burger and a
+  game controller walk the aisles; the real ones would be the uploaded figurines. A real
+  version would let members pick which of their own figurines to be.
+- **Holding a tape.** Someone browsing holds a VHS box with the tape's real cover, out to
+  the side and turned towards the aisle, so passers-by can read it. At true size it's small
+  from more than a couple of metres away.
+- **The gap on the shelf.** The tape they're holding is missing from your shelf too
+  (`tapes.hide()`). Turn off either with `&hold=0` or `&gaps=0`.
+- **The security monitor.** A beige CRT on the counter by the register. It cycles five
+  grainy top-down cameras (sales floor, lounge, Streams, Extras, the lot), with every
+  customer as a blip and a tick for the way they face, a blinking REC, the time and
+  "CUSTOMERS 025". It's one 320×240 canvas, repainted 8 times a second only when you're
+  within 9 m.
+
+Found while making them:
+
+- **You can walk through other customers.** Bumping into each other would need positions
+  much more often than twice a second. A shopper within about a metre of you should fade
+  out.
+- **Some figurines are odd at life size,** like the controller. A member's figurine may
+  need a rule (say, at most 1.6 m tall and at least 0.5 m wide), or a choice of small
+  (knee-high, walking beside where they'd be) or life-size.
+- **The monitor's sales-floor camera is narrow** for the sample store, which is taller
+  than it is wide. Two cameras, front and back halves, would fill the screen better.
+
+## Cars in the lot
+
+**How many fit now** (counted from `outside.js` and `drivein.js`):
+
+| Where | Stalls | Parked there now (decoration) |
+|---|---|---|
+| Front lot, two rows | 46: one is yours, and about 5 by the door are kept clear for the view out, so ~40 | about 1 in 3 at random (~15) |
+| The row behind the gas station | 13 | ~45% (~6) |
+| The drive-in, 4 rows | 59: one is your drive-in car, so 58 | ~30% (~17) |
+| The gas station's pump | 1 | 1 |
+| **Total for other customers** | **~110** | |
+
+**Your car stays where it is.** Your car's stall is the same stall for everyone, but each
+player only ever sees their *own* car in it. So the reserved stall is never given to
+anybody else: in your store your car's there, in theirs theirs is. Nobody's car competes
+for it, and nobody else's car piles up in front of the door.
+
+**Everyone else's cars fill the other stalls in a fixed order:**
+1. The front lot, nearest the door first (skipping the stalls kept clear for the view).
+2. The back row behind the gas station.
+3. The street, along the far curb.
+4. When that's full, a **LOT FULL** sign on the driveway. The count on the monitor keeps
+   going.
+
+Each customer keeps their stall while they're in the store, so cars don't shuffle about,
+and it empties when they leave. Customers who are at the drive-in park at the drive-in
+instead, in its own order, with its own reserved spot for your drive-in car.
+
+**It costs no extra messages.** The room already hands out a number per person (the order
+they joined), and every browser maps that number to the same stall. With only the head
+count, a browser can still fill the first N stalls. Nobody can tell whose car is whose,
+and when someone leaves, the last car in the order goes instead.
+
+**To decide:**
+- **Do the decorative cars go?** Swapping them for real ones makes an empty lot honest:
+  at 3 AM, just your car. Keeping two or three "staff cars" by the side stops the store
+  ever looking closed.
+- **Parked cars are solid** (they have colliders). The live ones need colliders that come
+  and go with them; one per stall, switched on and off, keeps it simple.
+- **Members' decorated cars.** Showing a member's dash and seat prizes (`bb.car`) on their
+  car would be a nice later stage. It's a few more bytes once, when they arrive.
+
 ## If it goes ahead
 
 Matching how the store's been built so far (props → working → rewards):
