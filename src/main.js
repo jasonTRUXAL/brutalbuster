@@ -849,7 +849,8 @@ async function main() {
 
   /**
    * The card's prizes, a set at a time: the sets in the machines now and any you've a piece
-   * of, then everything else you've won. A whole set can be turned in for a premium prize.
+   * of (its pieces, then its premiums), then anything else you've won. A whole set can be
+   * turned in for a premium prize.
    */
   function showCollection() {
     const live = new Set(Object.values(pools).flatMap((p) => p.sets));
@@ -858,8 +859,9 @@ async function main() {
     const sets = prizeStock.sets
       .filter((s) => live.has(s.id) || s.pieces.some((id) => collection.count(id)))
       .map((s) => {
-        s.pieces.forEach((id) => inSets.add(id));
-        return { id: s.id, name: s.name, pieces: s.pieces.map((id) => ({ id, name: named(id), count: collection.count(id) })), premiums: s.premiums.map(named), complete: setProgress(s, collection).complete };
+        [...s.pieces, ...s.premiums].forEach((id) => inSets.add(id));
+        const shown = (id) => ({ id, name: named(id), count: collection.count(id) });
+        return { id: s.id, name: s.name, pieces: s.pieces.map(shown), premiums: s.premiums.map(shown), complete: setProgress(s, collection).complete };
       });
     const others = collection.list().filter((it) => !inSets.has(it.id)).map((it) => ({ id: it.id, name: named(it.id), count: it.count }));
     ui.showCollection({ sets, others, picture: (id) => known.has(id) && prizePicture(known.get(id), renderer), onTurnIn: turnIn });

@@ -557,10 +557,12 @@ export class UI {
   }
 
   /**
-   * The card's prizes, a set at a time: `sets` ({ id, name, pieces: [{ id, name, count }],
-   * premiums: [names], complete }), each piece you're missing dimmed, and Turn in once
-   * you've the lot (a second press to be sure: `onTurnIn(id)`). `others`: the rest of what
-   * you've won (premiums, pieces of sets that are gone).
+   * The card's prizes, a set at a time: `sets` ({ id, name, pieces, premiums, complete },
+   * pieces and premiums [{ id, name, count }]): its pieces, then under a line the premiums
+   * it's turned in for (no words: a little mystery), the ones you have with a slow golden
+   * glint round them, each you haven't got dimmed, and Turn in once you've every piece (a
+   * second press to be sure: `onTurnIn(id)`). `others`: the rest of what you've won (pieces
+   * of sets that have gone).
    */
   showCollection({ sets, others, picture, onTurnIn }) {
     const box = $('.cp-prizes', this.card);
@@ -569,8 +571,9 @@ export class UI {
     const html = sets.map(
       (s) => `<section class="cp-set">
         <header><b>${escapeHtml(s.name)}</b><span>${s.pieces.filter((p) => p.count).length}/${s.pieces.length}</span>${s.complete ? `<button class="btn primary" type="button" data-turnin="${escapeHtml(s.id)}">Turn in</button>` : ''}</header>
-        <div class="cp-grid">${s.pieces.map(fig).join('')}</div>
-        <p class="cp-for">★ ${s.premiums.map(escapeHtml).join(' or ')}</p>
+        <div class="cp-grid cp-pieces">${s.pieces.map(fig).join('')}</div>
+        <hr class="cp-for">
+        <div class="cp-grid cp-prem">${s.premiums.map(fig).join('')}</div>
       </section>`,
     );
     if (others.length) html.push(`<section class="cp-set"><header><b>Also won</b></header><div class="cp-grid">${others.map(fig).join('')}</div></section>`);
@@ -584,7 +587,7 @@ export class UI {
       btn.addEventListener('click', () => {
         if (btn.disabled) return;
         // (the first press lights up the pieces it'll use, and asks)
-        const picked = btn.closest('.cp-set').querySelectorAll('figure');
+        const picked = btn.closest('.cp-set').querySelectorAll('.cp-pieces figure');
         if (!btn.classList.contains('armed')) {
           btn.classList.add('armed');
           btn.textContent = 'Swap them?';
