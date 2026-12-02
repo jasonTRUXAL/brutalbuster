@@ -1,7 +1,25 @@
 # Your own art, prizes, boards and radio
 
-The site is static (for now: uploads from the site itself are planned), so there's no upload button on the site itself. To add
-something:
+## The easy way: admin mode on staging
+
+1. Open **staging.brutalbuster.com**, sign in with Twitch, and press **Ctrl+Shift+A**.
+2. **Store** tab: upload your files (PNG, JPG or WebP pictures up to 5 MB, GLB models up to
+   10 MB, MP3s up to 20 MB), pick the machines' art, and add songs to the car radio.
+   **Prizes** tab: preview a picture or model as a prize, then **Add to the store**; make a
+   set from the prizes and **Add to the store**. **Moose Droppings board** tab: draw a
+   board, check it, pick its date and **Add to the store**.
+3. **Reload** staging to see it all in the store and try it.
+4. Happy with it? **Store → Publish to brutalbuster.com** (press twice). Players see it on
+   their next load; nothing needs deploying.
+
+What you add is kept in the store's database (the same list as `custom.json` below:
+Store → "Everything, as it's kept" shows and edits it), and the files in Cloudflare R2.
+Once a list's been saved, it's used instead of `custom.json`.
+
+## By hand: custom.json
+
+Where there's no admin mode (a copy of the site without its server, or before anything's
+been saved), the store uses the files in the repo:
 
 1. On GitHub, open the repo's **`public/custom/`** folder, then **Add file → Upload files**,
    and drop your files in. Commit.

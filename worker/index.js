@@ -8,6 +8,7 @@
 //   POST /api/auth/logout     sign out (this browser)
 //   PUT  /api/save            save progress: { set: { key: value }, remove: [key] } (the car, the front door)
 //   POST /api/act             tokens and prizes: the game's actions, decided here (economy.js)
+//   …/api/custom, /api/publish, /api/media, /media/*: the store's own content (content.js)
 //
 // Bindings (wrangler.jsonc): DB (D1, migrations/), ASSETS (dist/), SITE (the store's own
 // address, for Twitch to send people back to: wrangler dev's request URLs name the live
@@ -19,6 +20,7 @@ import { checkSave } from '../src/saves.js';
 import { cookie, json, parseCookies, randomId, safeReturn, sha256 } from './http.js';
 import { actions, isAdmin, savedEconomy } from './economy.js';
 import { SCOPES, membership, refreshed, sealRefresh } from './twitch.js';
+import { getContent, listMedia, publish, putContent, serveMedia, upload } from './content.js';
 import { memberNumber } from '../src/membership.js';
 
 const SESSION = '__Host-bb_session';
@@ -29,6 +31,7 @@ const DAY = 86400000;
 export default {
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
+    if (url.pathname.startsWith('/media/') && request.method === 'GET') return serveMedia(request, url, env);
     if (!url.pathname.startsWith('/api/')) return env.ASSETS.fetch(request);
     try {
       return await route(request, url, env, ctx);
@@ -54,12 +57,29 @@ async function route(request, url, env, ctx) {
       return m === 'PUT' ? save(request, env) : notAllowed();
     case '/api/act':
       return m === 'POST' ? act(request, url, env) : notAllowed();
+    case '/api/custom': {
+      const s = await session(request, env);
+      if (m === 'GET') return getContent(url, env, s?.user);
+      if (m === 'PUT') return jsonOnly(request) || putContent(request, env, s?.user);
+      return notAllowed();
+    }
+    case '/api/publish':
+      return m === 'POST' ? jsonOnly(request) || publish(env, (await session(request, env))?.user) : notAllowed();
+    case '/api/media': {
+      const s = await session(request, env);
+      if (m === 'GET') return listMedia(env, s?.user);
+      // (a file's bytes as they are: never a form's type, which another site could send without asking)
+      if (m === 'POST') return /^(multipart|application\/x-www-form|text\/plain)/.test(request.headers.get('Content-Type') || '') ? json({ error: 'Send the file as it is' }, 415) : upload(request, env, s?.user);
+      return notAllowed();
+    }
     default:
       return json({ error: 'Not found' }, 404);
   }
 }
 
 const notAllowed = () => json({ error: 'Method not allowed' }, 405);
+/** null for a JSON request; else the 415 (a form on another site can't send JSON without asking first). */
+const jsonOnly = (request) => ((request.headers.get('Content-Type') || '').startsWith('application/json') ? null : json({ error: 'Send JSON' }, 415));
 const signInReady = (env) => Boolean(env.SITE && env.TWITCH_CLIENT_ID && env.TWITCH_CLIENT_SECRET);
 const redirect = (to, cookies = []) => {
   const headers = new Headers({ Location: to, 'Cache-Control': 'no-store' });

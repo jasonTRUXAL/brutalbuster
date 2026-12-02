@@ -90,9 +90,14 @@ export function makeCustomBoard(day, entry, { check = true } = {}) {
   return b;
 }
 
-/** Today's board: a hand-made one dated today (custom.json) if it passes the check, else the generated one. */
+/**
+ * Today's board: a hand-made one dated today (custom.json) if it passes the check, else the
+ * generated one. One saved from admin mode's board editor (`checked: true`, which it only
+ * saves once the check passes) is used as it is: checking takes longer than the Worker has.
+ */
 export function boardFor(day, customBoards = []) {
   const entry = customBoards.find((e) => e?.date === dateOf(day));
+  if (entry?.checked) return makeCustomBoard(day, entry, { check: false });
   if (entry) {
     const b = makeCustomBoard(day, entry);
     if (b.check.ok) return b;
@@ -119,6 +124,8 @@ export function boardDays(first, count, customBoards = []) {
 
 /** The board for `day`, using boardDays()'s answers to skip the check (or checking it, for a day they don't cover). */
 export function boardOn(day, customBoards = [], known = null) {
+  const checked = customBoards.find((e) => e?.date === dateOf(day) && e.checked);
+  if (checked) return makeCustomBoard(day, checked, { check: false });
   const which = known?.days?.[day - known.first];
   if (which === 'custom') {
     const entry = customBoards.find((e) => e?.date === dateOf(day));

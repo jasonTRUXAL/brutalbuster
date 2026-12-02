@@ -13,6 +13,7 @@ import { Collection, prizeContent, prizePools } from '../src/rewards.js';
 import { act, ACTIONS, MAX_WATCH } from '../src/economy.js';
 import { boardOn, createWorld, dateOf } from '../src/droppings-physics.js';
 import { json } from './http.js';
+import { contentVersion, liveContent } from './content.js';
 
 const MAX_ACTIONS = 20;
 const ZONE_HOLD = 7 * 86400000; // how long before the time zone can change again
@@ -34,18 +35,17 @@ export async function savedEconomy(env, userId) {
 
 let content = null;
 
-/** The prizes, sets and Moose Droppings boards, from the site's own custom.json and board-days.json. */
+/**
+ * The prizes, sets and Moose Droppings boards: from the live list (content.js; read again
+ * whenever its version changes) and the build's board-days.json.
+ */
 async function storeContent(env, url) {
-  if (content && Date.now() - content.at < CONTENT_TTL) return content;
-  const get = async (path) => {
-    try {
-      const res = await env.ASSETS.fetch(new URL(path, url));
-      return res.ok ? await res.json() : null;
-    } catch {
-      return null;
-    }
-  };
-  const [custom, days] = await Promise.all([get('/custom/custom.json'), get('/board-days.json')]);
+  const version = await contentVersion(env);
+  if (content && content.version === version && Date.now() - content.at < CONTENT_TTL) return content;
+  const days = await env.ASSETS.fetch(new URL('/board-days.json', url))
+    .then((res) => (res.ok ? res.json() : null))
+    .catch(() => null);
+  const { custom } = await liveContent(env, url);
   const boards = Array.isArray(custom?.boards) ? custom.boards : [];
   const boardCache = new Map();
   const worlds = new Map();
@@ -53,6 +53,7 @@ async function storeContent(env, url) {
   const prizes = prizeContent(custom || {});
   content = {
     at: Date.now(),
+    version,
     prizes: prizes.prizes,
     sets: prizes.sets,
     pools(day) {
