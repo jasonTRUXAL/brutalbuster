@@ -124,11 +124,12 @@ export function buildSeason({ root, plan, season, colliders, dropBox }) {
       group.add(p);
     }
   } else if (season === 'winter') {
-    // a tabletop tree on the counter's far end (by the wall), with lights and a star
+    // a tabletop tree on the counter's front end (by the door), with lights and a star
+    // (EXPLORATORY: it was on the far end, where the presence mock-up's security monitor goes)
     const tr = rng(77);
     const k = 0.55; // (a full tree's proportions, scaled down)
-    const tx = (counter.x + W / 2) / 2;
-    const tz = counter.zMin + 0.3;
+    const tx = counter.x;
+    const tz = counter.zMax - 0.35;
     B.box(paint('#a5262b'), tx, counterTop + 0.09 * k, tz, 0.5 * k, 0.18 * k, 0.5 * k); // the pot (wrapped)
     for (const [y, rad, h] of [[0.3, 0.62, 0.8], [0.8, 0.5, 0.7], [1.25, 0.36, 0.6], [1.6, 0.22, 0.5]]) {
       const cone = new THREE.ConeGeometry(rad * k, h * k, 12);

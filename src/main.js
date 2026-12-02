@@ -183,9 +183,9 @@ async function main() {
   let people = null;
   let monitor = null;
   if (params.has('people')) {
-    people = new People({ plan, catalog, tapes, scene, hold: params.get('hold') !== '0', gaps: params.get('gaps') !== '0', figurines: params.get('people') !== 'shoppers' });
+    people = new People({ plan, catalog, tapes, scene, hold: params.get('hold') !== '0', gaps: params.get('gaps') !== '0' });
     people.set(fakeCrowd(plan, { count: Number(params.get('crowd')) || 16 }));
-    monitor = new SecurityMonitor(plan, store.register);
+    monitor = new SecurityMonitor(plan);
     scene.add(monitor.group);
   }
   const inspector = new Inspector(catalog);
@@ -356,6 +356,7 @@ async function main() {
       return { aisle: 'Prize corner', title: g.kind === 'gacha' ? `${g.title} capsule machine` : `${g.title} drop board`, hint: 'Play' };
     }
     if (t.kind === 'seat') return { aisle: 'Lounge', title: 'Couch', hint: 'Sit' };
+    if (t.kind === 'cctv') return { aisle: 'Security monitor', title: monitor.label(t.button), hint: 'Press' };
     if (t.kind === 'car') return { aisle: 'Parking lot', title: 'Your car', hint: 'Get in' };
     if (t.kind === 'drivein') {
       const on = showtime(store.phase);
@@ -1028,6 +1029,10 @@ async function main() {
     else if (t?.kind === 'counter') openCard();
     else if (t?.kind === 'game') enterPlay(t.game);
     else if (t?.kind === 'seat') sitDown(t.seat);
+    else if (t?.kind === 'cctv') {
+      monitor.press(t.button);
+      audio.play('putback');
+    }
     else if (t?.kind === 'car') enterCar(store.car);
     else if (t?.kind === 'drivein') enterCar(store.driveIn.car);
     else if (t?.kind === 'tape') pickUp(t.slot);
@@ -1348,6 +1353,12 @@ async function main() {
     }
     // the drop box by the door, and the register (with a tape: rent it; without: your card)
     if (carried && near(store.dropBox, 1.3)) return { kind: 'return', key: `return:${carried.slot}` };
+    // the security monitor's buttons (before the till, which is right beside it)
+    if (monitor) {
+      raycaster.setFromCamera(ndc, camera);
+      const b = monitor.pick(raycaster.ray, DIM.REACH + 1.4);
+      if (b) return { kind: 'cctv', key: `cctv:${b.index}`, button: b.index };
+    }
     if (near(registerSpot, 1.5)) {
       if (!carried) return { kind: 'counter', key: 'counter' };
       const kind = isRented(carried) ? 'rented' : member.rental ? 'onerental' : 'checkout';
@@ -1628,8 +1639,9 @@ async function main() {
     if (theater.venue.id === 'drivein' && theater.video && room !== 'outside') theater.eject();
     if (mode !== 'splash') presence.update(dt, camera, culling.visible);
     if (people) {
-      people.update(dt, culling.visible);
-      monitor.update(dt, camera, people.people.map((p) => p.now).filter(Boolean), people.people.length + 1);
+      monitor.update(dt, camera, people.people.length + 1);
+      // (the rooms the security monitor's showing too, when it's drawing its picture this frame)
+      people.update(dt, camera, monitor.due ? new Set([...culling.visible, ...monitor.rooms()]) : culling.visible);
     }
     showPrizes(store.driveIn.car, camera.position.distanceToSquared(store.driveIn.car.position) < 18 * 18);
     if (store.car.userData.prizesShown || store.driveIn.car.userData.prizesShown) lcd.update(dt, radio.title, radio.on);
@@ -1650,6 +1662,7 @@ async function main() {
   }
 
   function draw() {
+    if (monitor?.due) monitor.render(renderer, scene, culling); // (sets the culling for its cameras: put back below)
     culling.update(camera);
     debug.beginDraw();
     renderer.clear();
