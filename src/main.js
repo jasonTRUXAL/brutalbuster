@@ -32,6 +32,7 @@ import { CarSeat, CarDecor, SPOTS, dressCar, showPrizes, radioButtonAt } from '.
 import { CarDresser } from './car-dress.js';
 import { CarRadio, RadioDisplay, radioTracks } from './radio.js';
 import { loadAccount, signIn, signOut } from './account.js';
+import { Presence } from './presence.js';
 
 const ui = new UI();
 const isTouch = matchMedia('(pointer: coarse)').matches || 'ontouchstart' in window;
@@ -172,6 +173,9 @@ async function main() {
   applyCustomArt(store.prizes, art); // (painted in as each image arrives)
   const controls = new PlayerControls(camera, canvas, { colliders: store.colliders, bounds: plan.bounds, spawn: plan.spawn });
   const culling = new RoomCulling(plan, store.annex.groups, [...tapes.covers, ...boxSets.meshes]);
+  // other people in the store, as floating lights (presence.js; exploratory, docs/presence.md)
+  const presence = new Presence(plan);
+  scene.add(presence.mesh);
   const inspector = new Inspector(catalog);
   // the lounge's VCR, projector screen and couches
   const theater = new Theater({ plan, parts: store.annex.lounge, canvas });
@@ -255,6 +259,12 @@ async function main() {
   // Twitch account, or for a guest only until the browser closes (account.js).
   const account = await accountFile;
   const { storage } = account;
+  // (only where there's an API to talk to: brutalbuster.com and staging, or ?presence locally)
+  if (account.available || params.has('presence')) {
+    const ws = new URL('api/presence', location.href);
+    ws.protocol = ws.protocol === 'https:' ? 'wss:' : 'ws:';
+    presence.connect(ws.href);
+  }
   if ('onError' in storage) storage.onError = (note) => ui.notice(note);
   const member = new Membership({ storage }).load();
   const collection = new Collection(storage); // the prizes you've won (rewards.js)
@@ -1478,6 +1488,7 @@ async function main() {
     boot,
     info: () => ({
       Where: `${roomAt(plan, camera.position)} (${camera.position.x.toFixed(1)}, ${camera.position.z.toFixed(1)})   ${mode}   graphics ${graphics.toUpperCase()}`,
+      Others: presence.url ? `${Math.max(0, presence.total - 1)} here   up ${presence.stats.up} msgs ${presence.stats.upBytes} B   down ${presence.stats.down} msgs ${(presence.stats.downBytes / 1024).toFixed(1)} KB   over ${((performance.now() - presence.stats.since) / 1000).toFixed(0)} s` : 'no presence room',
       Tapes: `${plan.slots.length} on the shelves   thumbnails ${loaded + areaLoaded} of ${withThumbs.length + areaThumbs.length}`,
     }),
   });
@@ -1603,6 +1614,7 @@ async function main() {
     if (theater.stage === 'playing' && !theater.paused && (theater.venue.id === 'lounge' || theater.level > 0)) economy.watch(dt);
     // back inside, the drive-in's film stops (it'd only be using the player for nothing)
     if (theater.venue.id === 'drivein' && theater.video && room !== 'outside') theater.eject();
+    if (mode !== 'splash') presence.update(dt, camera, culling.visible);
     showPrizes(store.driveIn.car, camera.position.distanceToSquared(store.driveIn.car.position) < 18 * 18);
     if (store.car.userData.prizesShown || store.driveIn.car.userData.prizesShown) lcd.update(dt, radio.title, radio.on);
     // a visit that runs past midnight counts for the new day too
@@ -1704,7 +1716,7 @@ async function main() {
   if (import.meta.env.DEV) {
     // test hooks: inspect state and step the simulation deterministically
     window.__bb = {
-      plan, catalog, controls, camera, scene, renderer, tapes, boxSets, atlas, openBox, swapTape, member, openCard, returnTape, checkOut, ejectTape, shelveTape, restoreRental, audio, inspector, store, arcade, ps1, culling, theater, setPS1, setGraphics, goToVideo, pickUp, putBack, grab, insertTape, sitDown, standUp, setMode, raySlot, aim, enterPlay, exitPlay,
+      plan, catalog, controls, camera, scene, presence, renderer, tapes, boxSets, atlas, openBox, swapTape, member, openCard, returnTape, checkOut, ejectTape, shelveTape, restoreRental, audio, inspector, store, arcade, ps1, culling, theater, setPS1, setGraphics, goToVideo, pickUp, putBack, grab, insertTape, sitDown, standUp, setMode, raySlot, aim, enterPlay, exitPlay,
       carSeat, decor, collection, dresser, enterCar, carView, leaveCar, radio, keys, takeKeys, tryDoor, setDoor,
       get doorState() { return doorState; },
       get mode() { return mode; },

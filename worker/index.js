@@ -10,6 +10,7 @@
 //   POST /api/act             tokens and prizes: the game's actions, decided here (economy.js)
 //   …/api/custom, /api/publish, /api/media, /media/*: the store's own content (content.js)
 //   …/api/admin/*: admin mode's records of it (catalog.js)
+//   GET  /api/presence        a WebSocket to the room of who else is in the store (presence.js; exploratory)
 //
 // Bindings (wrangler.jsonc): DB (D1, migrations/), ASSETS (dist/), SITE (the store's own
 // address, for Twitch to send people back to: wrangler dev's request URLs name the live
@@ -24,6 +25,8 @@ import { SCOPES, membership, refreshed, sealRefresh } from './twitch.js';
 import { getContent, listMedia, publish, serveMedia, upload } from './content.js';
 import { catalog, purge } from './catalog.js';
 import { memberNumber } from '../src/membership.js';
+
+export { PresenceRoom } from './presence.js';
 
 const SESSION = '__Host-bb_session';
 const STATE = 'bb_oauth'; // (the sign-in in progress: Twitch's `state`, and where to return)
@@ -47,6 +50,9 @@ export default {
 async function route(request, url, env, ctx) {
   const m = request.method;
   switch (url.pathname) {
+    case '/api/presence':
+      // (one room for everyone, for now: docs/presence.md has how it would split up)
+      return m === 'GET' && env.PRESENCE ? env.PRESENCE.get(env.PRESENCE.idFromName('store')).fetch(request) : notAllowed();
     case '/api/me':
       return m === 'GET' ? me(request, env, ctx) : notAllowed();
     case '/api/auth/login':

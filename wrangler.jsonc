@@ -36,6 +36,10 @@
   // files uploaded in admin mode (worker/content.js): one bucket both stores share, each
   // file named by its contents' hash
   "r2_buckets": [{ "binding": "MEDIA", "bucket_name": "brutalbuster-media" }],
+  // who else is in the store (worker/presence.js; exploratory, docs/presence.md): one
+  // Durable Object a room. Free plan Durable Objects must be SQLite-backed.
+  "durable_objects": { "bindings": [{ "name": "PRESENCE", "class_name": "PresenceRoom" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["PresenceRoom"] }],
   "vars": {
     // the store's address: where Twitch sends people back to after signing in (wrangler
     // dev overrides it with --var SITE:http://localhost:8787, package.json's preview:cf)
@@ -74,6 +78,7 @@
         }
       ],
       "r2_buckets": [{ "binding": "MEDIA", "bucket_name": "brutalbuster-media" }],
+      "durable_objects": { "bindings": [{ "name": "PRESENCE", "class_name": "PresenceRoom" }] },
       "vars": {
         "SITE": "https://staging.brutalbuster.com",
         // the same Twitch app, with staging's callback added to its OAuth Redirect URLs

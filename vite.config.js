@@ -12,6 +12,7 @@ export default defineConfig({
     chunkSizeWarningLimit: 1200,
   },
   server: {
-    proxy: process.env.BB_API ? { '/api': process.env.BB_API, '/media': process.env.BB_API } : undefined,
+    // (ws: the presence room's WebSocket, /api/presence)
+    proxy: process.env.BB_API ? { '/api': { target: process.env.BB_API, ws: true }, '/media': process.env.BB_API } : undefined,
   },
 });
