@@ -62,6 +62,9 @@ export async function publish(env, user) {
   const row = await env.DB.prepare('SELECT body FROM content WHERE id = ?').bind(ID).first();
   if (!row) return json({ error: 'Nothing saved here yet' }, 400);
   const now = Date.now();
+  // (brutalbuster.com gets the `content` table with the release that brings this code; until then there's nowhere to put it)
+  const ready = await env.PROD_DB.prepare(`SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'content'`).first();
+  if (!ready) return json({ error: 'brutalbuster.com can take this once it’s had the release with uploads in it' }, 409);
   await env.PROD_DB.prepare(
     `INSERT INTO content (id, body, version, updated_at, updated_by) VALUES (?, ?, 1, ?, ?)
      ON CONFLICT (id) DO UPDATE SET body = excluded.body, version = content.version + 1, updated_at = excluded.updated_at, updated_by = excluded.updated_by`,
