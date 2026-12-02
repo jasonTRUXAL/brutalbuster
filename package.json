@@ -38,6 +38,10 @@
     "vite": "^8.3.2",
     "wrangler": "^4.164.0"
   },
+  "overrides": {
+    "cross-spawn": "^7.1.2",
+    "ws": "^8.22.3"
+  },
   "engines": {
     "node": ">=22"
   }
