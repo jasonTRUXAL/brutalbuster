@@ -4,7 +4,7 @@ Brutalbuster is a walk-in home for brutalmoose's video library. It's planned as 
 
 | # | Area | Source | Status |
 |---|---|---|---|
-| 1 | **The store** (main sales floor) | brutalmoose main channel ([youtube.com/brutalmoose](https://www.youtube.com/brutalmoose)) | ✅ Live: https://jasontruxal.github.io/brutalbuster/ |
+| 1 | **The store** (main sales floor) | brutalmoose main channel ([youtube.com/brutalmoose](https://www.youtube.com/brutalmoose)) | ✅ Live: https://brutalbuster.com/ (test store: staging.brutalbuster.com) |
 | 2 | **The lounge** (the theater room) | Plays whatever tape you bring it | Working: carry a tape to the VCR and it plays on the big screen |
 | 3 | **Streams** (the streaming archive) | [moose2](https://www.youtube.com/moose2), 742 videos | Stocked: every stream on the shelves, by year (restocked daily into `public/streams.json`) |
 | 4 | **Extras** | To decide (the user is compiling the list) | Room built with empty "Coming Soon" shelves and boxes, kept as is for now (plus two dumped arcade cabinets) |
@@ -85,10 +85,10 @@ Everything is made in code with Web Audio (`src/audio.js`), as the user asked ("
 
 ## Prize corner (built)
 
-- **Gacha machines (4):** playable. Crank, capsule drop, open, and a pile that empties and refills.
-- **Moose Droppings:** playable. It's the Shenmue street drop board: aim, drop one slow ball, and every slot wins. The nails change daily (board of the day, checked by simulation). The narrow gold jackpot slot (about 4% of drops) is reserved for rare prizes. It replaced the classic pachinko machine on 2026-10-28.
-- **Tokens and the membership card** (built 2026-11-23, branch `feature/membership`, the user's ask): tokens for the day's visit with a streak bonus that tops out (10 a day, +5 per day in a row up to +25; bonuses at 7/30/100/365 days), for lounge watching (1 per 5 minutes, 12 a day max) and for finishing a tape (5, three a day). A membership card (M, or the token chip) shows the streak, stamps, lounge time and rental history. Kept in the browser for now; sign-in accounts (Twitch, follow age) are a separate discussion because they need a server. Not decided yet: what tokens buy (the prize corner is still free to play).
-- **Next: the reward system.** The rule is "you always win something; it's just what you win". Every capsule and jackpot fires a `bb:prize` event carrying `{ kind, machine, … }`. Ideas so far: each gacha machine's theme maps to a part of the store (Tape Pals → Mystery Tapes, Snack Pals → brutalfoods, Game Pals → the game reviews, TV Pals → Televoid!), and a capsule could contain a tape from that section.
+- **Gacha machines (4):** playable. Crank, capsule drop, open, and a pile that empties and refills. 10 tokens a play.
+- **Moose Droppings:** playable. It's the Shenmue street drop board: aim, drop one slow ball, and every slot wins. 15 tokens a drop. A new board every day at midnight Pacific, picked at random (never the same twice running) from seven generated patterns and the admins' own boards, each checked by simulation. The narrow gold jackpot slot (about 4% of drops) pays a premium prize. It replaced the classic pachinko machine on 2026-10-28.
+- **Tokens and the membership card** (built 2026-11-23; server-side since 2026-12-02): tokens for the day's visit with a streak bonus that tops out (10 a day, +5 per day in a row up to +25; bonuses at 7/30/100/365 days), for lounge watching (1 per 5 minutes, 12 a day max), for finishing a tape (5, three a day) and for returning a rental on time (1, five a day). New members get a 25-token welcome (the 300-token explorer head start was for testing and is retired). The card fills the screen: the card itself, streak, stamps (a cassette on days you rented), lounge time, what earns tokens, rental history, and your prizes a set at a time.
+- **Prize sets** (built 2026-12-02): every prize belongs to a set of stickers, pins or figurines; some of each set's items are premium. Each machine holds one set of its type a month (random, a rotation, or fixed for some dates: the admin Games tab). Turning in one of each regular item swaps them for a premium; the jackpot pays one outright. Premium stickers are foil; pins silver, premium ones gold. With no sets of their own, the machines give the store's built-in Pals, turned in for the Golden Moose.
 
 ## PS1 Mode (built)
 
@@ -105,6 +105,14 @@ Box covers, posters, the standee, the counter TV and the held tape are redrawn s
 - **Fixed alongside it:** the picked-up tape had been drawn *under* the dark backdrop, at about 30% brightness. Now it's in front of it, in both modes.
 - **Also fixed:** signs flickered into the boards behind them when polygons wobbled. Large textured surfaces are now split into tiles so the texture warp stays mild.
 - **Possible later:** pixelate the box design around each thumbnail, keeping only the thumbnail itself sharp. Today the whole box front, title included, stays sharp.
+
+## Accounts, the server, and your own content (built 2026-12-01 to 12-02)
+
+- **brutalbuster.com** on Cloudflare (a Worker serving the built site, with a small API and a D1 database), and **staging.brutalbuster.com**, a private test store behind a Cloudflare sign-in. Merging to `main` updates staging; a release (Actions → Restock & deploy → Release) updates brutalbuster.com. Both restock themselves daily, and brutalbuster.com hourly when there's a new upload.
+- **Sign in with Twitch, or come in as a guest.** A member's progress (tokens, prizes, car, keys) is kept with their account, so it follows them to any browser or phone; a guest's lasts until the browser closes.
+- **Tokens and prizes are decided by the server** for members (one set of rules, `src/economy.js`, run by the browser for guests), with every token and prize logged. Moose Droppings drops are played on the server first and replayed in the game.
+- **The membership card from Twitch:** the member's Twitch name, member since they followed brutalmoose, a member number from their Twitch account, a real barcode ("Created by Lavarinth"), and PREMIUM (Tier 2) or PLATINUM (Tier 3) MEMBER with a holographic card. No token bonus for following or subscribing (the user's call).
+- **Admin mode on staging** makes the store's own content without touching the code: prize sets and items (with who made and changed each), how each machine picks its set, Moose Droppings boards and backdrops, the car radio, uploads (pictures resized, models weighed), and Publish to brutalbuster.com. See [custom.md](custom.md).
 
 ## Area notes
 
@@ -132,7 +140,9 @@ Box covers, posters, the standee, the counter TV and the held tape are redrawn s
 
 ## Decisions
 
-- **2026-11-28:** Prize machines: 1 stickers, 2 pins, 3 and 4 figurines; Moose Droppings figurines in every slot. Every play costs tokens. Custom content is published by putting files in `public/custom/` on GitHub, with admin mode to check them. The drive-in's showtime is from dusk.
+- **2026-12-02:** No token bonus for Twitch follows or subs: they dress the membership card instead (name, member since the follow, Premium and Platinum cards for Tier 2 and 3). Prizes come in sets of one type; premiums only by turning a set in or the jackpot; retired prizes stay with whoever has them, and can be deleted outright once retired. Each machine holds one set a month; the day's board and the month's sets change at midnight Pacific. The explorer head start is retired for launch.
+- **2026-12-01:** The store moves to brutalbuster.com on Cloudflare, with staging.brutalbuster.com for testing and releases on approval. Sign-in is Twitch only, or Guest Mode; no carrying over what was kept in browsers during development. Graphics, sound and captions stay per device.
+- **2026-11-28:** Prize machines: 1 stickers, 2 pins, 3 and 4 figurines; Moose Droppings figurines in every slot. Every play costs tokens. Custom content was published by putting files in `public/custom/` on GitHub (since 2026-12-02: admin mode on staging, then Publish). The drive-in's showtime is from dusk.
 - **2026-10-06:** The main store shelves the **entire** main channel, not a subset. "My response." stays on the shelves. Playlist notes and the alternative we considered are in [channel-notes.md](channel-notes.md).
 - **2026-11-04:** PS1 Mode applies to everything except the video thumbnails, as asked. The whole box front counts as "thumbnail" so titles stay readable. The choice is per browser (remembered), and off by default.
 - **2026-11-21:** New rooms. A hallway opposite the counter leads to a wing that's a lounge (front third: couches, projector) and Streams (back two-thirds). A door in the back right-hand corner leads to Extras. Built in passes: rooms and props first, then content, then the working projector.
