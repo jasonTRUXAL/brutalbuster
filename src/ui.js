@@ -3,6 +3,10 @@ import { escapeHtml, makeCanvas } from './util.js';
 import { shelfName, synopsis } from './catalog.js';
 import { mountGamePanel } from './arcade-ui.js';
 
+/** A little VHS cassette (the streak stamps: a day you rented a tape). */
+const CASSETTE =
+  '<svg viewBox="0 0 20 13" aria-hidden="true"><rect x="0.7" y="0.7" width="18.6" height="11.6" rx="1.6" fill="none" stroke="currentColor" stroke-width="1.4"/><circle cx="6.2" cy="5.6" r="1.9" fill="currentColor"/><circle cx="13.8" cy="5.6" r="1.9" fill="currentColor"/><path d="M4.2 12.3 5.6 9.4h8.8l1.4 2.9" fill="none" stroke="currentColor" stroke-width="1.2"/></svg>';
+
 const $ = (sel, root = document) => root.querySelector(sel);
 // (the graphics button's tooltip, for each setting)
 const GRAPHICS_TITLES = {
@@ -518,38 +522,40 @@ export class UI {
     $('.cp-best', c).textContent = String(s.best);
     $('.cp-visits', c).textContent = String(s.visits);
     $('.cp-hours', c).innerHTML = hoursMinutes(s.watchSec);
-    // the last two weeks, a stamp for each day you came in (today last)
+    // the last two weeks, a stamp for each day you came in (today last), with a cassette on
+    // the days you rented a tape
     const stamps = $('.cp-stamps', c);
     stamps.innerHTML = '';
+    const dayOf = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
     const days = new Set(s.stamps);
+    const rented = new Set(s.history.filter((h) => h.checkedOut).map((h) => dayOf(new Date(h.at))));
     for (let i = 13; i >= 0; i--) {
       const d = new Date(now - i * 86400000);
-      const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+      const key = dayOf(d);
       const dot = document.createElement('i');
       dot.className = days.has(key) ? 'on' : '';
-      dot.title = d.toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' });
+      dot.title = `${d.toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' })}${rented.has(key) ? ' · rented a tape' : ''}`;
+      if (rented.has(key)) dot.innerHTML = CASSETTE;
       stamps.appendChild(dot);
     }
     const r = rewards;
-    // (named as the token pop-ups name them; the coin's the same as on the machines)
+    // two to a row, the amount first; the details on hover (short, to fit; the coin's the
+    // same as on the machines)
     const coin = (n) => `<span class="price"><span class="token-coin" aria-hidden="true"></span>${n}</span>`;
+    const milestones = Object.entries(r.MILESTONES);
     $('.cp-earn', c).innerHTML = [
-      ['Daily visit', `+${r.STREAK_STEP} a day in a row, up to +${r.STREAK_CAP}`, r.VISIT],
-      ['Streak bonus', `${Object.keys(r.MILESTONES)[0]} days in a row; more at ${Object.keys(r.MILESTONES).slice(1).join(', ')}`, Object.values(r.MILESTONES)[0]],
-      ['In the lounge', `Every ${r.WATCH_MINUTES} min, ${r.WATCH_DAILY_CAP} a day`, 1],
-      ['Watched to the end', `${r.FINISH_DAILY_CAP} a day`, r.FINISH],
-      ['Be kind, rewind', `The drop box, ${r.RETURN_DAILY_CAP} a day`, r.RETURN],
-    ].map(([what, how, n]) => `<li><span>${what}<small>${how}</small></span>${coin(n)}</li>`).join('');
+      ['Daily visit', `${r.VISIT}, and +${r.STREAK_STEP} for each day in a row, up to ${r.VISIT + r.STREAK_CAP}`, `${r.VISIT}–${r.VISIT + r.STREAK_CAP}`],
+      ['Streaks', `At ${milestones.map(([d, n]) => `${d} days in a row: ${n.toLocaleString()}`).join('; ')}`, `${milestones[0][1]}–${milestones.at(-1)[1].toLocaleString()}`],
+      [`Lounge, ${r.WATCH_MINUTES} min`, `Every ${r.WATCH_MINUTES} minutes a tape plays in the lounge, up to ${r.WATCH_DAILY_CAP} a day`, 1],
+      ['Watched it all', `A tape watched to the end, up to ${r.FINISH_DAILY_CAP} a day`, r.FINISH],
+      ['Be kind, rewind', `Back through the drop box on time, up to ${r.RETURN_DAILY_CAP} a day`, r.RETURN],
+    ].map(([what, how, n]) => `<li title="${escapeHtml(how)}">${coin(n)}<span>${what}</span></li>`).join('');
     const list = $('.cp-history', c);
     list.innerHTML = s.history.length
       ? s.history.map((h) => `<li><span class="t">${escapeHtml(h.title)}</span><span class="m${h.finished ? ' done' : ''}">${h.late ? '<b class="late">LATE</b> ' : ''}${h.finished ? '✓ ' : ''}${hoursMinutes(h.watchSec)}</span></li>`).join('')
       : '<li class="empty">Nothing yet.</li>';
   }
 
-  /**
-   * The card's Prizes: `items` [{ id, name, type, count }], and `picture(id)`, a promise of
-   * each one's thumbnail (filled in as they come).
-   */
   /**
    * The card's prizes, a set at a time: `sets` ({ id, name, pieces: [{ id, name, count }],
    * premiums: [names], complete }), each piece you're missing dimmed, and Turn in once
@@ -559,7 +565,7 @@ export class UI {
   showCollection({ sets, others, picture, onTurnIn }) {
     const box = $('.cp-prizes', this.card);
     const fig = (p) =>
-      `<figure data-id="${escapeHtml(p.id)}"${p.count ? '' : ' class="missing"'}><span class="cp-pic">${p.count > 1 ? `<b>×${p.count}</b>` : ''}</span><figcaption>${escapeHtml(p.name)}</figcaption></figure>`;
+      `<figure data-id="${escapeHtml(p.id)}" title="${escapeHtml(p.name)}"${p.count ? '' : ' class="missing"'}><span class="cp-pic">${p.count > 1 ? `<b>×${p.count}</b>` : ''}</span><figcaption>${escapeHtml(p.name)}</figcaption></figure>`;
     const html = sets.map(
       (s) => `<section class="cp-set">
         <header><b>${escapeHtml(s.name)}</b><span>${s.pieces.filter((p) => p.count).length}/${s.pieces.length}</span>${s.complete ? `<button class="btn primary" type="button" data-turnin="${escapeHtml(s.id)}">Turn in</button>` : ''}</header>
@@ -577,12 +583,17 @@ export class UI {
     box.querySelectorAll('[data-turnin]').forEach((btn) => {
       btn.addEventListener('click', () => {
         if (btn.disabled) return;
+        // (the first press lights up the pieces it'll use, and asks)
+        const picked = btn.closest('.cp-set').querySelectorAll('figure');
         if (!btn.classList.contains('armed')) {
           btn.classList.add('armed');
           btn.textContent = 'Swap them?';
+          picked.forEach((f) => f.classList.add('picked'));
           setTimeout(() => {
             btn.classList.remove('armed');
-            if (!btn.disabled) btn.textContent = 'Turn in';
+            if (btn.disabled) return;
+            btn.textContent = 'Turn in';
+            picked.forEach((f) => f.classList.remove('picked'));
           }, 4000);
           return;
         }
