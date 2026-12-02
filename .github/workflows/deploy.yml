@@ -38,7 +38,7 @@ jobs:
         with:
           node-version: 22
       - id: feeds
-        run: node scripts/check-new.mjs --site "https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}/"
+        run: node scripts/check-new.mjs --site https://brutalbuster.com/
 
   build:
     needs: check
@@ -61,10 +61,14 @@ jobs:
       - name: Note the channels' newest uploads
         continue-on-error: true
         run: node scripts/check-new.mjs --write public/feed-seen.json
+      # what's on the live shelves now, in place of the small samples committed in public/
+      - name: Start from the live store's catalogs
+        continue-on-error: true
+        run: node scripts/fetch-live.mjs --site https://brutalbuster.com/
       - name: Restock from YouTube
         if: ${{ env.YOUTUBE_API_KEY != '' }}
         # if YouTube is unreachable or over quota (or the result fails validation, in
-        # which case sync leaves the file alone), ship the last committed catalog instead
+        # which case sync leaves the file alone), ship the live store's catalogs again
         continue-on-error: true
         run: npm run sync
       # lint + catalog contract + unit tests; the browser smoke tests run in ci.yml
