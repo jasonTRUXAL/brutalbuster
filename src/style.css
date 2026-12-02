@@ -212,6 +212,7 @@ kbd {
 .controls-legend.touch-only { grid-template-columns: 1fr; text-align: center; }
 /* who's at the door (account.js): sign in with Twitch, or come in as a guest */
 .splash-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 12px; }
+.splash-actions.pending { visibility: hidden; } /* (until account.js knows who's visiting) */
 .btn.twitch {
   background: #9146ff;
   color: #fff;

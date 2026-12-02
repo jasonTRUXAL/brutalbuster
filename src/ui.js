@@ -160,6 +160,7 @@ export class UI {
     const twitch = $('#btn-twitch');
     const enter = $('#btn-enter');
     this.guestChoice = available && !user;
+    $('.splash-actions').classList.remove('pending');
     twitch.hidden = !this.guestChoice;
     if (user) {
       line.hidden = false;
@@ -169,7 +170,7 @@ export class UI {
       enter.textContent = 'Enter as guest';
       enter.classList.replace('primary', 'ghost');
       line.hidden = false;
-      line.textContent = 'A guest’s tokens and prizes are gone once the browser closes.';
+      line.textContent = 'Guest tokens and prizes are gone once the browser closes.';
       twitch.addEventListener('click', signIn);
     }
   }
