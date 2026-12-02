@@ -9,6 +9,7 @@
 //   PUT  /api/save            save progress: { set: { key: value }, remove: [key] } (the car, the front door)
 //   POST /api/act             tokens and prizes: the game's actions, decided here (economy.js)
 //   …/api/custom, /api/publish, /api/media, /media/*: the store's own content (content.js)
+//   …/api/admin/*: admin mode's records of it (catalog.js)
 //
 // Bindings (wrangler.jsonc): DB (D1, migrations/), ASSETS (dist/), SITE (the store's own
 // address, for Twitch to send people back to: wrangler dev's request URLs name the live
@@ -20,7 +21,8 @@ import { checkSave } from '../src/saves.js';
 import { cookie, json, parseCookies, randomId, safeReturn, sha256 } from './http.js';
 import { actions, isAdmin, savedEconomy } from './economy.js';
 import { SCOPES, membership, refreshed, sealRefresh } from './twitch.js';
-import { getContent, listMedia, publish, putContent, serveMedia, upload } from './content.js';
+import { getContent, listMedia, publish, serveMedia, upload } from './content.js';
+import { catalog, purge } from './catalog.js';
 import { memberNumber } from '../src/membership.js';
 
 const SESSION = '__Host-bb_session';
@@ -57,14 +59,10 @@ async function route(request, url, env, ctx) {
       return m === 'PUT' ? save(request, env) : notAllowed();
     case '/api/act':
       return m === 'POST' ? act(request, url, env) : notAllowed();
-    case '/api/custom': {
-      const s = await session(request, env);
-      if (m === 'GET') return getContent(url, env, s?.user);
-      if (m === 'PUT') return jsonOnly(request) || putContent(request, env, s?.user);
-      return notAllowed();
-    }
+    case '/api/custom':
+      return m === 'GET' ? getContent(url, env, (await session(request, env))?.user) : notAllowed();
     case '/api/publish':
-      return m === 'POST' ? jsonOnly(request) || publish(env, (await session(request, env))?.user) : notAllowed();
+      return m === 'POST' ? jsonOnly(request) || publish(env, (await session(request, env))?.user, purge) : notAllowed();
     case '/api/media': {
       const s = await session(request, env);
       if (m === 'GET') return listMedia(env, s?.user);
@@ -73,6 +71,11 @@ async function route(request, url, env, ctx) {
       return notAllowed();
     }
     default:
+      if (url.pathname.startsWith('/api/admin/')) {
+        if (m !== 'GET' && m !== 'DELETE' && jsonOnly(request)) return jsonOnly(request);
+        // (a DELETE has no body; it can't come from another site's form, and the session cookie is SameSite)
+        return catalog(request, url, env, (await session(request, env))?.user);
+      }
       return json({ error: 'Not found' }, 404);
   }
 }

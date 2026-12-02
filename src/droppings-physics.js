@@ -39,22 +39,39 @@ export const MIN_GAP = 2 * (0.0095 + 0.0028) + 0.007; // nails never close enoug
 const BOARD_ONE = Date.UTC(2026, 9, 1) / 86400000; // board #1 was 1 Oct 2026
 export const DROP_STEP = 1 / 120; // a drop is always played in steps this long (the game and the server alike)
 
-/** UTC day number: everyone in the world sees the same board at the same moment. */
+let pacific = null;
+/**
+ * The store's day number: days since 1 Jan 1970 by the calendar in Los Angeles, so a new
+ * board (and a new month's prize sets: rewards.js) comes at midnight Pacific, the same
+ * moment for everyone in the world.
+ */
 export function dayNumber(date = new Date()) {
-  return Math.floor(Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate()) / 86400000);
+  pacific ??= new Intl.DateTimeFormat('en-US', { timeZone: 'America/Los_Angeles', year: 'numeric', month: 'numeric', day: 'numeric' });
+  const p = Object.fromEntries(pacific.formatToParts(date).map((x) => [x.type, Number(x.value)]));
+  return Math.floor(Date.UTC(p.year, p.month - 1, p.day) / 86400000);
 }
 
 // ------------------------------------------------------------------ board of the day
 
 /**
- * The board for a given UTC day: the day's nail pattern, with the slot layout (and the
- * jackpot's position) shuffled too. Each candidate is played by simulation first, and
- * the first that passes wins (its check result rides along as `board.check`). If none
- * do, a fixed Classic board, tested to always pass, stands in.
+ * What a day gets: one of `choices` (the patterns, and your boards in the rotation), picked
+ * at random but the same for everyone that day, and never the same as the day before.
  */
-export function boardForDay(day, { check = true } = {}) {
+export function dailyPick(day, choices = PATTERNS) {
+  const raw = (d) => choices[Math.floor(rng(hash(`pick-${d}`))() * choices.length) % choices.length];
+  const bump = (pick, before) => (choices.length > 1 && pick === before ? choices[(choices.indexOf(pick) + 1) % choices.length] : pick);
+  return bump(raw(day), bump(raw(day - 1), raw(day - 2)));
+}
+
+/**
+ * A generated board for a day (`pattern`: the day's pick, if not given), with the slot
+ * layout (and the jackpot's position) shuffled too. Each candidate is played by simulation
+ * first, and the first that passes wins (its check result rides along as `board.check`).
+ * If none do, a fixed Classic board, tested to always pass, stands in.
+ */
+export function boardForDay(day, { check = true, pattern = dailyPick(day) } = {}) {
   for (let attempt = 0; attempt < 10; attempt++) {
-    const b = generateBoard(day, attempt);
+    const b = generateBoard(day, attempt, pattern);
     if (!check) return b;
     b.check = validateBoard(b);
     if (b.check.ok) return b;
@@ -62,7 +79,7 @@ export function boardForDay(day, { check = true } = {}) {
   return generateBoard(day, -1);
 }
 
-/** A UTC day number as a date, "2026-12-25". */
+/** A day number as its date, "2026-12-25" (Pacific: see dayNumber). */
 export const dateOf = (day) => new Date(day * 86400000).toISOString().slice(0, 10);
 
 /** Nails as given, kept to the play field and the minimum gap (later ones that crowd an earlier one are dropped). */
@@ -79,66 +96,78 @@ export function cleanPins(pins) {
 }
 
 /**
- * A hand-made board (`{ pins, name }`, from custom.json's `boards` or the admin editor)
- * for `day`: its nails with that day's slots. Checked like every other board: returns
- * it, with `check`, either way; use it only if `check.ok`.
+ * A hand-made board (`{ pins, name }`: admin mode's board library, or custom.json) on
+ * `day`: its nails with that day's slots. Checked like every other board: returns it, with
+ * `check`, either way; use it only if `check.ok`.
  */
 export function makeCustomBoard(day, entry, { check = true } = {}) {
-  const base = generateBoard(day, 0);
-  const b = { ...base, pattern: String(entry.name || 'Special').slice(0, 24), pins: cleanPins(entry.pins), custom: true };
+  const base = generateBoard(day, 0, 'Classic');
+  const b = { ...base, pattern: String(entry.name || 'Special').slice(0, 24), pins: cleanPins(entry.pins), custom: true, id: entry.id || null, image: entry.image || '' };
   if (check) b.check = validateBoard(b);
   return b;
 }
 
-/**
- * Today's board: a hand-made one dated today (custom.json) if it passes the check, else the
- * generated one. One saved from admin mode's board editor (`checked: true`, which it only
- * saves once the check passes) is used as it is: checking takes longer than the Worker has.
- */
-export function boardFor(day, customBoards = []) {
-  const entry = customBoards.find((e) => e?.date === dateOf(day));
-  if (entry?.checked) return makeCustomBoard(day, entry, { check: false });
-  if (entry) {
-    const b = makeCustomBoard(day, entry);
-    if (b.check.ok) return b;
-    console.warn(`[custom] the board for ${entry.date} fails the check (${b.check.reasons.join('; ')}): using the day's own`);
-  }
-  return boardForDay(day);
-}
+/** Your boards that take turns with the patterns (not left out of the rotation, and not custom.json's dated ones). */
+const inRotation = (boards) => boards.filter((e) => e?.id && e.rotation !== false && Array.isArray(e.pins));
 
 /**
- * Which board each day has: `{ first, days }`, `days[i]` for day `first + i` being the
- * generated board's attempt number (-1 the fallback), or 'custom' for custom.json's.
- * Checking a board takes ~20 ms of simulation, more than the Worker has to answer a
- * request, so the build works this out ahead (scripts/board-days.mjs) and the Worker
- * reads it (boardOn).
+ * A day's board. Yours pinned to that date, if there is one; else the day's pick
+ * (dailyPick) from the seven patterns and your boards in the rotation. One of yours saved
+ * from admin mode's editor (`checked`: it only saves boards that pass) is used as it is;
+ * any other is checked first, and passed over if it fails. `known` (board-days.json: the
+ * build worked out which attempt of each pattern passes, each day) saves checking
+ * generated ones: the Worker hasn't the time to.
  */
-export function boardDays(first, count, customBoards = []) {
+export function boardOn(day, boards = [], known = null) {
+  const date = dateOf(day);
+  const ahead = known?.days?.[day - known.first];
+  const mine = (entry, knownOk) => {
+    if (entry.checked || knownOk === true) return makeCustomBoard(day, entry, { check: false });
+    if (knownOk === false) return null;
+    const b = makeCustomBoard(day, entry);
+    if (!b.check.ok) console.warn(`[custom] the board ${entry.name || entry.date} fails the check (${b.check.reasons.join('; ')}): passed over`);
+    return b.check.ok ? b : null;
+  };
+  const pinned = boards.find((e) => e?.date === date);
+  const fromPin = pinned && mine(pinned, ahead?.pinned);
+  if (fromPin) return fromPin;
+  const rotation = inRotation(boards);
+  const pick = dailyPick(day, [...PATTERNS, ...rotation.map((e) => `board:${e.id}`)]);
+  if (pick.startsWith('board:')) {
+    const b = mine(rotation.find((e) => `board:${e.id}` === pick));
+    if (b) return b;
+  }
+  const pattern = pick.startsWith('board:') ? dailyPick(day) : pick;
+  const attempt = ahead?.[pattern];
+  return Number.isInteger(attempt) ? generateBoard(day, attempt, pattern) : boardForDay(day, { pattern });
+}
+
+/** The day's board, worked out here (checking whatever it has to). */
+export const boardFor = (day, boards = []) => boardOn(day, boards, null);
+
+/**
+ * Which attempt of each pattern passes the check, each day from `first` (-1 the
+ * fallback), and whether custom.json's board for the day passes: `{ first, days: [{
+ * Classic: 0, …, pinned? }] }`. Checking takes ~20 ms a board, more than the Worker has to
+ * answer a request, so the build works this out ahead (scripts/board-days.mjs).
+ */
+export function boardDays(first, count, boards = []) {
   const days = [];
   for (let day = first; day < first + count; day++) {
-    const b = boardFor(day, customBoards);
-    days.push(b.custom ? 'custom' : b.attempt);
+    const d = {};
+    for (const pattern of PATTERNS) d[pattern] = boardForDay(day, { pattern }).attempt;
+    const pinned = boards.find((e) => e?.date === dateOf(day));
+    if (pinned && !pinned.checked) d.pinned = makeCustomBoard(day, pinned).check.ok;
+    days.push(d);
   }
   return { first, days };
 }
 
-/** The board for `day`, using boardDays()'s answers to skip the check (or checking it, for a day they don't cover). */
-export function boardOn(day, customBoards = [], known = null) {
-  const checked = customBoards.find((e) => e?.date === dateOf(day) && e.checked);
-  if (checked) return makeCustomBoard(day, checked, { check: false });
-  const which = known?.days?.[day - known.first];
-  if (which === 'custom') {
-    const entry = customBoards.find((e) => e?.date === dateOf(day));
-    if (entry) return makeCustomBoard(day, entry, { check: false });
-  } else if (Number.isInteger(which)) return generateBoard(day, which);
-  return boardFor(day, customBoards);
-}
-
 /** attempt -1 is the fixed fallback: Classic, no jitter, jackpot in a tested spot. */
-export function generateBoard(day, attempt = 0) {
+export function generateBoard(day, attempt = 0, pattern = dailyPick(day)) {
   const r = rng(hash(`lucky-${day}-${attempt}`)); // (its old name: changing it would change every board)
   const fallback = attempt < 0;
-  const pattern = fallback ? 'Classic' : PATTERNS[((day % PATTERNS.length) + PATTERNS.length) % PATTERNS.length];
+  if (fallback) pattern = 'Classic';
   return {
     day,
     number: day - BOARD_ONE + 1,

@@ -1,9 +1,11 @@
 // What a prize looks like (rewards.js says which prize): built once per prize and copied
 // wherever it's shown (the capsule you open, the Moose Droppings slots, your car).
 //   - sticker: the picture (a PNG with a see-through background) with a white die-cut
-//     border traced round it;
-//   - pin: the same silhouette with a gold border, given thickness (the outline is traced
-//     from the picture's transparency and extruded), bevelled gold edges, a clutch behind;
+//     border traced round it; a premium one is foil, a rainbow sheen that shifts as it
+//     turns (iridescence: not in PS1 Mode, which shows it plain);
+//   - pin: the same silhouette with a metal border, given thickness (the outline is traced
+//     from the picture's transparency and extruded), bevelled metal edges, a clutch behind:
+//     silver, or gold for a premium one;
 //   - figurine: a GLB model (glTF, e.g. exported from Blender), scaled to stand on a base;
 //     the built-in ones are little 3D mascots.
 // Every model is about 1 unit tall, facing +z, standing on (or centred at) the origin;
@@ -17,12 +19,18 @@ import { customUrl, loadImage } from './custom.js';
 
 const ART = 512; // sticker / pin art canvas
 const BORDER = 14; // die-cut border, in art pixels
-const cache = new Map(); // prize id -> Promise<Object3D> (the original; callers get clones)
+const cache = new Map(); // prize (key()) -> Promise<Object3D> (the original; callers get clones)
+const SILVER = '#c9ced8';
+const GOLD = '#d9b24a';
+/** A prize's look, as a cache key: the same id with a new file (or made premium) is a new look. */
+const key = (prize) => `${prize.id}|${prize.file || ''}|${prize.premium ? 1 : 0}`;
+const rim = (prize) => (prize.premium ? GOLD : SILVER);
 
 /** A copy of the prize's model (a Promise; null if its file won't load). */
 export async function prizeModel(prize) {
-  if (!cache.has(prize.id)) cache.set(prize.id, build(prize).catch((err) => (console.warn(`[prizes] ${prize.id}: ${err.message}`), null)));
-  const original = await cache.get(prize.id);
+  const k = key(prize);
+  if (!cache.has(k)) cache.set(k, build(prize).catch((err) => (console.warn(`[prizes] ${prize.id}: ${err.message}`), null)));
+  const original = await cache.get(k);
   return original ? original.clone() : null;
 }
 
@@ -30,7 +38,7 @@ async function build(prize) {
   if (prize.type === 'figurine') return flatten(prize.filler ? fillerFigurine(prize.filler) : await loadFigurine(customUrl(prize.file)));
   const art = await prizeArt(prize);
   if (!art) throw new Error("its picture won't load");
-  return prize.type === 'pin' ? pinMesh(dieCut(art, '#d9b24a')) : stickerMesh(dieCut(art, '#ffffff'));
+  return prize.type === 'pin' ? pinMesh(dieCut(art, rim(prize)), prize.premium) : stickerMesh(dieCut(art, '#ffffff'), prize.premium);
 }
 
 /** The prize's picture as a square canvas with a see-through background (or null). */
@@ -53,7 +61,7 @@ export async function prizeArt(prize) {
 export async function prizeThumb(prize) {
   if (prize.type === 'figurine') return null;
   const art = await prizeArt(prize);
-  return art ? dieCut(art, prize.type === 'pin' ? '#d9b24a' : '#ffffff').toDataURL() : null;
+  return art ? dieCut(art, prize.type === 'pin' ? rim(prize) : '#ffffff').toDataURL() : null;
 }
 
 // ------------------------------------------------------------------ stickers and pins
@@ -76,25 +84,28 @@ export function dieCut(art, color) {
   return c;
 }
 
-function stickerMesh(canvas) {
-  const mat = new THREE.MeshStandardMaterial({ map: toTexture(canvas), alphaTest: 0.5, side: THREE.DoubleSide, roughness: 0.55 });
+function stickerMesh(canvas, foil = false) {
+  // (foil: a thin film over a shinier sticker, whose colours shift with the angle you see it at)
+  const mat = foil
+    ? new THREE.MeshPhysicalMaterial({ map: toTexture(canvas), alphaTest: 0.5, side: THREE.DoubleSide, roughness: 0.22, metalness: 0.35, iridescence: 1, iridescenceIOR: 1.6, iridescenceThicknessRange: [250, 900] })
+    : new THREE.MeshStandardMaterial({ map: toTexture(canvas), alphaTest: 0.5, side: THREE.DoubleSide, roughness: 0.55 });
   mat.userData.decal = true;
   const mesh = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), mat);
   mesh.name = 'sticker';
   return mesh;
 }
 
-/** An enamel pin: the die-cut silhouette extruded, the art on its face, gold round the edge. */
-function pinMesh(canvas) {
+/** An enamel pin: the die-cut silhouette extruded, the art on its face, metal round the edge (gold for a premium one). */
+function pinMesh(canvas, premium = false) {
   const outline = traceOutline(canvas);
-  if (outline.length < 3) return stickerMesh(canvas);
+  if (outline.length < 3) return stickerMesh(canvas, premium);
   const shape = new THREE.Shape(outline.map(([u, v]) => new THREE.Vector2(u, v)));
   const depth = 0.04;
   const geo = new THREE.ExtrudeGeometry(shape, { depth, bevelEnabled: true, bevelThickness: 0.012, bevelSize: 0.008, bevelSegments: 2, curveSegments: 1 });
   // (the caps' UVs are the shape's own coordinates, 0–1 across the art: the picture lands on them)
   geo.translate(-0.5, -0.5, -depth / 2);
   const face = new THREE.MeshStandardMaterial({ map: toTexture(canvas), roughness: 0.3, metalness: 0.15 });
-  const gold = new THREE.MeshStandardMaterial({ color: 0xd9b24a, roughness: 0.28, metalness: 0.8 });
+  const gold = premium ? new THREE.MeshStandardMaterial({ color: 0xd9b24a, roughness: 0.28, metalness: 0.8 }) : new THREE.MeshStandardMaterial({ color: 0xc9ced8, roughness: 0.26, metalness: 0.85 });
   const pin = new THREE.Group();
   pin.name = 'pin';
   pin.add(new THREE.Mesh(geo, [face, gold]));
@@ -351,9 +362,9 @@ export async function prizeRender(prize, renderer, size = 320) {
  * a render for a figurine (on `renderer`, into a texture of its own, then read back).
  */
 export function prizePicture(prize, renderer) {
-  if (!thumbs.has(prize.id)) {
+  if (!thumbs.has(key(prize))) {
     thumbs.set(
-      prize.id,
+      key(prize),
       (async () => {
         if (prize.type !== 'figurine') return prizeThumb(prize);
         const model = await prizeModel(prize);
@@ -361,7 +372,7 @@ export function prizePicture(prize, renderer) {
       })().catch(() => null),
     );
   }
-  return thumbs.get(prize.id);
+  return thumbs.get(key(prize));
 }
 
 function snapshot(renderer, model, size = 160) {

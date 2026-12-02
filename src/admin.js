@@ -4,23 +4,20 @@
 // upload (public/custom/), and "Try it" previews only in this browser.
 //   - Moose Droppings board editor: place nails, check the board the way the daily ones
 //     are checked, drop test balls, try it at the stall, copy it for custom.json.
-//   - Prizes: preview a picture or model as a prize, see what each machine has today, and
-//     make a set (its pieces, its premiums, when it's in) to copy into custom.json.
-//   - Store (an admin signed in where the API's running, i.e. staging): upload files, and
-//     change the store's live list (art, prizes, sets, boards, radio; worker/content.js),
-//     then Publish it to brutalbuster.com. The other tabs' "Add to the store" save there too.
+//   - Prizes, Games, Store, and the Moose Droppings tab's boards and backdrops (an admin,
+//     signed in where the store's server runs: staging): admin-content.js.
 //   - Templates: the filler art at the right sizes, to paint over.
 //   - Testing: set this browser's own state for trying things by hand (the front door,
 //     tokens, prizes, the rental's due time, the visit streak, the sky). It changes only
 //     what's kept in this browser, through the `testing` hooks main.js hands the panel.
 import { BOARD, MIN_GAP, cleanPins, createWorld, dateOf, dayNumber, drop, generateBoard, makeCustomBoard, step, PATTERNS } from './droppings-physics.js';
 import { fillerArt, ART_SIZES } from './prizes.js';
-import { MACHINES, customSets, prizeContent } from './rewards.js';
-import { loadLive, saveLive, publishLive, uploadFile, listFiles } from './content-api.js';
-import { prizeRender } from './prize-models.js';
+import { ContentEditor } from './admin-content.js';
+import { preparePicture } from './upload-prep.js';
+import { PICTURES } from './custom-check.js';
+import { customUrl } from './custom.js';
 import { escapeHtml } from './util.js';
 
-const MACHINE_NAMES = { 'gacha-1': 'Capsule machine 1', 'gacha-2': 'Capsule machine 2', 'gacha-3': 'Capsule machine 3', 'gacha-4': 'Capsule machine 4', droppings: 'Moose Droppings' };
 
 const KEY = 'bb.admin';
 const TRY = 'bb.tryBoard';
@@ -56,9 +53,6 @@ export function tryBoard() {
   }
 }
 
-/** A name as an id: "Mario Party!" → "mario-party". */
-const slugOf = (name) => String(name).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
-
 const THEME_COLORS = { tape: '#e3262c', snack: '#1fa64a', game: '#f2c200', tv: '#2a63d8', rare: '#ffcf33' };
 const K = 640; // pixels per metre in the editor
 const M = 0.02; // margin round the play area (m)
@@ -71,16 +65,15 @@ export class AdminPanel {
    * prizePools); `content`: every prize and set (rewards.js prizeContent).
    * `testing`: { status(), run(action, arg) } from main.js, for the Testing tab.
    */
-  constructor({ onClose, onOff, renderer, pools, content, testing, live = {} }) {
+  constructor({ onClose, onOff, renderer, testing, live = {} }) {
     this.onClose = onClose;
     this.onOff = onOff;
     this.renderer = renderer;
-    this.pools = pools;
-    this.content = content;
     this.testing = testing;
-    this.editable = Boolean(live.edit); // (the store's live list can be changed here: the Store tab)
+    this.editable = Boolean(live.edit); // (the store's content can be changed here: an admin, on staging)
     this.canPublish = Boolean(live.publish);
-    this.live = null; // { custom, version } once loaded
+    this.editing = null; // the board from your boards open in the editor (its id), if one is
+    this.boardImage = null; // { existing } or { upload }: the board's own backdrop
     this.el = document.createElement('section');
     this.el.id = 'admin';
     this.el.className = 'overlay';
@@ -90,8 +83,9 @@ export class AdminPanel {
         <header>
           <h2>Admin</h2>
           <nav class="admin-tabs">
-            <button type="button" data-tab="board" aria-pressed="true">Moose Droppings board</button>
-            <button type="button" data-tab="prizes" aria-pressed="false">Prizes</button>
+            <button type="button" data-tab="board" aria-pressed="true">Moose Droppings</button>
+            <button type="button" data-tab="prizes" aria-pressed="false"${live.edit ? '' : ' hidden'}>Prizes</button>
+            <button type="button" data-tab="games" aria-pressed="false"${live.edit ? '' : ' hidden'}>Games</button>
             <button type="button" data-tab="store" aria-pressed="false"${live.edit ? '' : ' hidden'}>Store</button>
             <button type="button" data-tab="templates" aria-pressed="false">Art templates</button>
             <button type="button" data-tab="testing" aria-pressed="false">Testing</button>
@@ -99,6 +93,7 @@ export class AdminPanel {
           <button class="btn ghost" data-act="off" type="button">Turn admin mode off</button>
           <button class="btn ghost" data-act="close" type="button">Close <kbd>Q</kbd></button>
         </header>
+        <p class="ce-toast" hidden></p>
         <div class="admin-body" data-page="board">
           <canvas class="ab-canvas"></canvas>
           <div class="ab-side">
@@ -110,63 +105,31 @@ export class AdminPanel {
             </div>
             <div class="ab-row"><button class="btn primary" data-act="check" type="button">Check the board</button></div>
             <div class="ab-result"></div>
+            <p class="ab-editing" hidden></p>
             <label>Name <input class="ab-name" maxlength="24" value="Special"></label>
-            <label>Date (UTC) <input class="ab-date" type="date"></label>
+            <label>Pin to a date (Pacific; optional) <input class="ab-date" type="date"></label>
+            ${
+              live.edit
+                ? `<label class="ce-check"><input type="checkbox" class="ab-out-of-rotation"> Leave out of the daily rotation</label>
+            <div class="ce-art ab-image"><div class="ce-art-pic ce-backsplash"></div><div><b>Its own backdrop</b> <span class="ce-hint">(optional) ${PICTURES.backsplash.w} × ${PICTURES.backsplash.h} px, ${PICTURES.backsplash.ratio}</span>
+              <label class="btn ghost ce-upload">Choose… <input type="file" class="ab-image-file" accept=".png,.jpg,.jpeg,.webp" hidden></label>
+              <button class="btn ghost" type="button" data-act="image-none">None</button><p class="ce-notes ab-image-notes"></p></div></div>`
+                : ''
+            }
             <div class="ab-row">
               <button class="btn" data-act="try" type="button" disabled>Try it at the stall</button>
               <button class="btn" data-act="copy" type="button" disabled${live.edit ? ' hidden' : ''}>Copy for custom.json</button>
-              <button class="btn primary" data-act="board-add" type="button" disabled${live.edit ? '' : ' hidden'}>Add to the store</button>
+              <button class="btn primary" data-act="board-save" type="button" disabled${live.edit ? '' : ' hidden'}>Save to your boards</button>
+              <button class="btn ghost" data-act="board-new" type="button" hidden>Start a new one</button>
             </div>
             <p class="ab-trying" hidden>You're trying a board at the stall (this tab only). <button class="btn ghost" data-act="untry" type="button">Stop</button></p>
             <textarea class="ab-out" readonly hidden></textarea>
           </div>
+          ${live.edit ? '<div class="ce-library"></div>' : ''}
         </div>
-        <div class="admin-body" data-page="prizes" hidden>
-          <div class="ap-preview"><img alt="" hidden><p>Pick a picture or a model to see it as a prize.</p></div>
-          <div class="ab-side">
-            <label>Picture (PNG with a see-through background) or model (GLB) <input class="ap-file" type="file" accept=".png,.jpg,.jpeg,.webp,.glb"></label>
-            <label>It's a <select class="ap-type"><option value="sticker">sticker</option><option value="pin">pin</option><option value="figurine">figurine (GLB)</option></select></label>
-            <label>Name <input class="ap-name" maxlength="60" placeholder="Moose sticker"></label>
-            <p class="ap-where"></p>
-            <div class="ab-row"><button class="btn" data-act="prize-copy" type="button" disabled${live.edit ? ' hidden' : ''}>Copy for custom.json</button><button class="btn primary" data-act="prize-add" type="button" disabled${live.edit ? '' : ' hidden'}>Add to the store</button></div>
-            <textarea class="ap-out ab-out" readonly hidden></textarea>
-            <h3>What the machines have today</h3>
-            <div class="ap-pools"></div>
-            <h3>Make a set</h3>
-            <p class="ap-help">A machine gives its sets' pieces; turning in one of each swaps them for a premium (so does the Moose Droppings jackpot). ${live.edit ? 'Add its prizes first (above).' : 'Name the prizes in custom.json first.'}</p>
-            <label>Name <input class="as-name" maxlength="60" placeholder="Shenmue"></label>
-            <label>Machine <select class="as-machine">${Object.keys(MACHINES).map((m) => `<option value="${m}">${MACHINE_NAMES[m]} (${MACHINES[m]}s)</option>`).join('')}</select></label>
-            <fieldset class="as-pick"><legend>Pieces</legend><div class="as-pieces"></div></fieldset>
-            <fieldset class="as-pick"><legend>Premiums (for turning it in)</legend><div class="as-premiums"></div></fieldset>
-            <div class="ab-row"><label>In from <input class="as-from" type="date"></label><label>until <input class="as-until" type="date"></label></div>
-            <p class="as-check"></p>
-            <div class="ab-row"><button class="btn" data-act="set-copy" type="button" disabled${live.edit ? ' hidden' : ''}>Copy for custom.json</button><button class="btn primary" data-act="set-add" type="button" disabled${live.edit ? '' : ' hidden'}>Add to the store</button></div>
-            <textarea class="as-out ab-out" readonly hidden></textarea>
-          </div>
-        </div>
-        <div class="admin-body" data-page="store" hidden>
-          <div class="tt-grid">
-            <section><h3>This store</h3>
-              <p class="tt-now st-now"></p>
-              <p class="ab-help">Changes show here once the store's reloaded.${live.publish ? ' brutalbuster.com gets them when you publish.' : ''}</p>
-              <div class="ab-row"><button class="btn" data-act="reload" type="button">Reload</button>${live.publish ? '<button class="btn primary" data-act="publish" type="button">Publish to brutalbuster.com</button>' : ''}</div>
-            </section>
-            <section><h3>Files</h3>
-              <label>Upload <input class="st-upload" type="file" multiple accept=".png,.jpg,.jpeg,.webp,.glb,.mp3"></label>
-              <p class="ab-help">Pictures (PNG, JPG, WebP), models (GLB) and songs (MP3). Prizes are added from the Prizes tab.</p>
-              <ul class="st-files"></ul>
-            </section>
-            <section><h3>Art</h3><div class="st-art"></div></section>
-            <section><h3>Car radio</h3><ul class="st-radio"></ul>
-              <div class="ab-row"><select class="st-song"></select><input class="st-artist" maxlength="60" placeholder="Artist"><input class="st-title" maxlength="80" placeholder="Title"><button class="btn" data-act="song-add" type="button">Add</button></div>
-            </section>
-            <section><h3>Prizes, sets and boards</h3><p class="tt-now st-problems"></p><ul class="st-items"></ul></section>
-            <section><h3>Everything, as it's kept</h3>
-              <textarea class="st-json ab-out" spellcheck="false"></textarea>
-              <div class="ab-row"><button class="btn" data-act="json-save" type="button">Save</button></div>
-            </section>
-          </div>
-        </div>
+        <div class="admin-body" data-page="prizes" hidden><div class="ce-prizes"></div></div>
+        <div class="admin-body" data-page="games" hidden><div class="ce-games"></div></div>
+        <div class="admin-body" data-page="store" hidden><div class="ce-store"></div></div>
         <div class="admin-body" data-page="templates" hidden>
           <p>The store's filler art at the sizes custom.json expects (docs/custom.md). Paint over one, upload it to <b>public/custom/</b>, and name it in <b>custom.json</b>.</p>
           <div class="at-list"></div>
@@ -271,7 +234,7 @@ export class AdminPanel {
     const from = $('.ab-from');
     from.innerHTML = [`<option value="today">Today's board</option>`, ...PATTERNS.map((p) => `<option value="${p}">${p}</option>`), `<option value="empty">Nothing (empty)</option>`].join('');
     from.addEventListener('change', () => this._load(from.value));
-    $('.ab-date').value = dateOf(this.day + 1);
+    if (!this.editable) $('.ab-date').value = dateOf(this.day + 1); // (custom.json's boards need one)
     this.el.addEventListener('click', (e) => {
       if (e.target === this.el) return this.onClose?.();
       const act = e.target.closest('[data-act]')?.dataset.act;
@@ -290,17 +253,17 @@ export class AdminPanel {
       else if (act === 'try') this._try();
       else if (act === 'untry') this._untry();
       else if (act === 'copy') this._copy();
-      else if (act === 'prize-copy') this._prizeCopy();
-      else if (act === 'set-copy') this._setCopy();
-      else if (act === 'prize-add') this._prizeAdd();
-      else if (act === 'set-add') this._setAdd();
-      else if (act === 'board-add') this._boardAdd();
-      else if (act === 'reload') location.reload();
-      else if (act === 'publish') this._publish();
-      else if (act === 'song-add') this._songAdd();
-      else if (act === 'json-save') this._jsonSave();
-      const remove = e.target.closest('[data-remove]');
-      if (remove) this._remove(remove.dataset.remove, remove.dataset.id);
+      else if (act === 'board-save') this._boardSave();
+      else if (act === 'board-new') this.openBoard(null);
+      else if (act === 'image-none') this._boardImage(null);
+      if (e.target.closest('[data-ce="reload"]')) location.reload();
+    });
+    $('.ab-image-file')?.addEventListener('change', async (e) => {
+      const f = e.target.files[0];
+      if (!f) return;
+      const r = await preparePicture(f, 'backsplash');
+      $('.ab-image-notes').innerHTML = r.error ? `<span class="bad">${escapeHtml(r.error)}</span>` : `${r.width} × ${r.height} px.${r.notes.length ? ` <span class="warn">${escapeHtml(r.notes.join(' '))}</span>` : ''}`;
+      if (!r.error) this._boardImage({ upload: r });
     });
     this.canvas.addEventListener('click', (e) => {
       const r = this.canvas.getBoundingClientRect();
@@ -312,12 +275,20 @@ export class AdminPanel {
   }
 
   _tab(name) {
+    // (the content tabs only where there's content to edit: an admin, on staging)
+    if (!this.editable && ['prizes', 'games', 'store'].includes(name)) name = 'board';
     this.el.querySelectorAll('[data-tab]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.tab === name)));
     this.el.querySelectorAll('.admin-body').forEach((p) => (p.hidden = p.dataset.page !== name));
+    this.el.querySelector('.ce-toast').hidden = true;
     if (name === 'templates') this._templates();
-    if (name === 'prizes') this._prizes();
     if (name === 'testing') this._status();
-    if (name === 'store') this._store();
+    if (this.editable) {
+      this.content ??= new ContentEditor(this);
+      if (name === 'prizes') this.content.prizes();
+      if (name === 'games') this.content.games();
+      if (name === 'store') this.content.store();
+      if (name === 'board') this.content.library();
+    }
     store(TAB, name);
   }
 
@@ -402,7 +373,7 @@ export class AdminPanel {
       <span>Where 84 test balls went: ${b.slots.map((s, i) => `<i style="color:${THEME_COLORS[s.theme]}">${s.jackpot ? '★' : '■'} ${share(b.check.hits[i])}</i>`).join(' ')}</span>`;
     this.el.querySelector('[data-act="try"]').disabled = !b.check.ok;
     this.el.querySelector('[data-act="copy"]').disabled = !b.check.ok;
-    this.el.querySelector('[data-act="board-add"]').disabled = !b.check.ok;
+    this.el.querySelector('[data-act="board-save"]').disabled = !b.check.ok;
   }
 
   _try() {
@@ -510,284 +481,40 @@ export class AdminPanel {
     }
   }
 
-  // ------------------------------------------------------------ prizes
+  // ------------------------------------------------------------ your boards
 
-  _prizes() {
+  /** Open one of your boards in the editor (null: start a new one). */
+  openBoard(board) {
     const $ = (s) => this.el.querySelector(s);
-    const sets = new Map((this.content?.sets || []).map((s) => [s.id, s]));
-    $('.ap-pools').innerHTML = [
-      ...Object.keys(MACHINES).map((m) => {
-        const names = (this.pools?.[m]?.sets || []).map((id) => sets.get(id)).filter(Boolean).map((s) => `${escapeHtml(s.name)} (${s.pieces.length} → ★${s.premiums.length})`);
-        return `<p><b>${MACHINE_NAMES[m]}</b>: ${names.join(', ') || 'nothing'}</p>`;
-      }),
-      ...(this.content?.problems || []).map((p) => `<p class="bad">Left out: ${escapeHtml(p)}</p>`),
-    ].join('');
-    if (this.prizeWired) return;
-    this.prizeWired = true;
-    this._setPicks();
-    $('.as-machine').addEventListener('change', () => this._setPicks());
-    for (const sel of ['.as-name', '.as-from', '.as-until']) $(sel).addEventListener('input', () => this._setCheck());
-    $('.as-pieces').addEventListener('change', () => this._setCheck());
-    $('.as-premiums').addEventListener('change', () => this._setCheck());
-    const update = () => this._prizePreview();
-    $('.ap-file').addEventListener('change', () => {
-      const f = $('.ap-file').files[0];
-      if (!f) return;
-      if (/\.glb$/i.test(f.name)) $('.ap-type').value = 'figurine';
-      else if ($('.ap-type').value === 'figurine') $('.ap-type').value = 'sticker';
-      if (!$('.ap-name').value) $('.ap-name').value = f.name.replace(/\.[^.]+$/, '').replace(/[-_]+/g, ' ');
-      update();
-    });
-    $('.ap-type').addEventListener('change', update);
+    this.editing = board?.id || null;
+    this._set(board ? board.pins : []);
+    $('.ab-name').value = board?.name || 'Special';
+    $('.ab-date').value = board?.date || '';
+    $('.ab-out-of-rotation').checked = board ? !board.rotation : false;
+    this._boardImage(board?.image ? { existing: board.image } : null);
+    $('.ab-editing').hidden = !board;
+    $('.ab-editing').textContent = board ? `Editing ${board.name}: Save puts your changes over it.` : '';
+    $('[data-act="board-new"]').hidden = !board;
+    $('[data-act="board-save"]').disabled = true;
+    this._tab('board');
+    this.el.querySelector('.admin-body[data-page="board"]').scrollTop = 0;
   }
 
-  async _prizePreview() {
+  _boardImage(image) {
+    this.boardImage = image;
+    const url = image?.upload?.url || (image?.existing && customUrl(image.existing));
+    const pic = this.el.querySelector('.ab-image .ce-art-pic');
+    if (pic) pic.style.backgroundImage = url ? `url(${url})` : '';
+  }
+
+  /** Save the board in the editor to your boards: checked again as it'll be kept (rounded) first. */
+  async _boardSave() {
     const $ = (s) => this.el.querySelector(s);
-    const f = $('.ap-file').files[0];
-    if (!f) return;
-    // (one address per file chosen: a preview of the same file as another type reuses it)
-    if (this.previewFile !== f) {
-      URL.revokeObjectURL(this.previewUrl);
-      this.previewUrl = URL.createObjectURL(f);
-      this.previewFile = f;
-    }
-    const type = $('.ap-type').value;
-    this.previews = (this.previews || 0) + 1;
-    const prize = { id: `preview-${this.previews}`, name: $('.ap-name').value, type, file: this.previewUrl };
-    const img = $('.ap-preview img');
-    const note = $('.ap-preview p');
-    note.textContent = 'Making it…';
-    const url = await prizeRender(prize, this.renderer).catch(() => null);
-    img.hidden = !url;
-    if (url) img.src = url;
-    note.textContent = url ? '' : 'That file would not make a prize (a PNG for stickers and pins, a GLB for figurines).';
-    const machines = Object.keys(MACHINES).filter((m) => MACHINES[m] === type).map((m) => MACHINE_NAMES[m]);
-    $('.ap-where').innerHTML = `Upload <b>${escapeHtml(f.name)}</b> to public/custom/ and copy this into custom.json's prizes. Then put it in a set (below): as a piece, for ${machines.join(', ')}; or as a premium, in any set.`;
-    $('[data-act="prize-copy"]').disabled = !url;
-    $('[data-act="prize-add"]').disabled = !url;
-  }
-
-  _prizeCopy() {
-    const $ = (s) => this.el.querySelector(s);
-    const f = $('.ap-file').files[0];
-    if (!f) return;
-    const name = $('.ap-name').value || f.name;
-    const entry = { id: slugOf(name) || 'prize', name, type: $('.ap-type').value, file: f.name };
-    const text = JSON.stringify(entry);
-    const out = $('.ap-out');
-    out.hidden = false;
-    out.value = text;
-    out.select();
-    navigator.clipboard?.writeText(text).catch(() => {});
-  }
-
-  /** The set maker's choices: the machine's kind of prize for pieces, anything for premiums. */
-  _setPicks() {
-    const $ = (s) => this.el.querySelector(s);
-    const type = MACHINES[$('.as-machine').value];
-    const all = [...(this.content?.prizes.values() || [])];
-    const box = (p, name) => `<label><input type="checkbox" name="${name}" value="${escapeHtml(p.id)}"> ${escapeHtml(p.name)}</label>`;
-    $('.as-pieces').innerHTML = all.filter((p) => p.type === type).map((p) => box(p, 'piece')).join('') || '<p>No prizes of that kind yet.</p>';
-    $('.as-premiums').innerHTML = all.map((p) => box(p, 'premium')).join('');
-    this._setCheck();
-  }
-
-  /** The set as custom.json would have it, and whether it adds up. */
-  _setEntry() {
-    const $ = (s) => this.el.querySelector(s);
-    const picked = (name) => [...this.el.querySelectorAll(`input[name="${name}"]:checked`)].map((i) => i.value);
-    const name = $('.as-name').value.trim();
-    const entry = { id: slugOf(name), name, machine: $('.as-machine').value, pieces: picked('piece'), premiums: picked('premium') };
-    if ($('.as-from').value) entry.from = $('.as-from').value;
-    if ($('.as-until').value) entry.until = $('.as-until').value;
-    const problems = [];
-    const ok = customSets([entry], this.content?.prizes || new Map(), problems).length === 1;
-    return { entry, ok, problems };
-  }
-
-  _setCheck() {
-    const $ = (s) => this.el.querySelector(s);
-    const { entry, ok, problems } = this._setEntry();
-    const taken = (this.content?.sets || []).some((s) => s.id === entry.id);
-    $('.as-check').innerHTML = !entry.name
-      ? 'Give it a name.'
-      : taken
-        ? `<span class="bad">There's already a set called ${escapeHtml(entry.id)}.</span>`
-        : ok
-          ? `${entry.pieces.length} piece${entry.pieces.length > 1 ? 's' : ''}, turned in for ${entry.premiums.length > 1 ? `one of ${entry.premiums.length} premiums` : 'its premium'}.`
-          : `<span class="bad">${escapeHtml(problems[0] || '')}</span>`;
-    $('[data-act="set-copy"]').disabled = !ok || taken;
-    $('[data-act="set-add"]').disabled = !ok || taken;
-  }
-
-  _setCopy() {
-    const { entry, ok } = this._setEntry();
-    if (!ok) return;
-    const text = JSON.stringify(entry);
-    const out = this.el.querySelector('.as-out');
-    out.hidden = false;
-    out.value = text;
-    out.select();
-    navigator.clipboard?.writeText(text).catch(() => {});
-  }
-
-  // ------------------------------------------------------------ the store's live list
-
-  /** Change the live list (`change(draft)`), save it, and show the result. */
-  async _change(change, done, where) {
-    if (!this.live) await this._loadLive();
-    if (!this.live) return this._say('Couldn’t load the store’s list.', true, where);
-    const draft = structuredClone(this.live.custom);
-    for (const k of ['prizes', 'sets', 'boards', 'radio']) draft[k] ??= [];
-    draft.art ??= { gacha: ['', '', '', ''], droppingsBoard: '' };
-    change(draft);
-    const r = await saveLive(draft, this.live.version);
-    if (!r.ok) {
-      if (r.status === 409) this.live = null;
-      return this._say(r.error, true, where);
-    }
-    this._took(r);
-    this._say(`${done || 'Saved'}. Reload to see it in the store.${r.problems?.length ? ` (${r.problems.length} thing${r.problems.length > 1 ? 's' : ''} left out: see the Store tab)` : ''}`, false, where);
-    return r;
-  }
-
-  /** A saved list's answer: keep it, and the prize and set pickers follow it. */
-  _took(r) {
-    this.live = { custom: r.custom, version: r.version };
-    this.problems = r.problems || prizeContent(r.custom).problems;
-    this.content = prizeContent(r.custom);
-    if (this.prizeWired) this._setPicks();
-    if (!this.el.querySelector('[data-page="store"]').hidden) this._store();
-  }
-
-  async _loadLive() {
-    const r = await loadLive();
-    if (!r.ok) return;
-    this.live = { custom: r.custom || {}, version: r.version || 0 };
-    this.problems = prizeContent(this.live.custom).problems;
-  }
-
-  /** What happened: on the Store tab's first line, and under the tool it came from (`where`, a selector). */
-  _say(text, bad = false, where = null) {
-    const now = this.el.querySelector('.st-now');
-    if (now) now.innerHTML = bad ? `<span class="bad">${escapeHtml(text)}</span>` : escapeHtml(text);
-    if (where) this.el.querySelector(where)?.insertAdjacentHTML('beforeend', `<span class="${bad ? 'bad' : 'ok'}"> ${escapeHtml(text)}</span>`);
-  }
-
-  async _store() {
-    const $ = (s) => this.el.querySelector(s);
-    if (!this.storeWired) {
-      this.storeWired = true;
-      $('.st-upload').addEventListener('change', () => this._upload([...$('.st-upload').files]));
-      $('.st-art').addEventListener('change', (e) => {
-        const sel = e.target.closest('select');
-        if (sel) this._change((d) => (sel.dataset.art === 'droppingsBoard' ? (d.art.droppingsBoard = sel.value) : (d.art.gacha[Number(sel.dataset.art)] = sel.value)), 'Art saved');
-      });
-    }
-    if (!this.live) await this._loadLive();
-    const [{ files = [] }] = await Promise.all([listFiles()]);
-    this.files = files;
-    const c = this.live?.custom || {};
-    const size = (n) => (n > 1e6 ? `${(n / 1e6).toFixed(1)} MB` : `${Math.round(n / 1e3)} KB`);
-    $('.st-files').innerHTML = files.map((f) => `<li><a href="${escapeHtml(f.url)}" target="_blank" rel="noopener">${escapeHtml(f.name)}</a> <span>${size(f.size)}</span></li>`).join('') || '<li>None yet.</li>';
-    const images = files.filter((f) => /\.(png|jpg|webp)$/.test(f.url));
-    const pick = (key, label, value) =>
-      `<label>${label} <select data-art="${key}"><option value="">The store's own</option>${images.map((f) => `<option value="${escapeHtml(f.url)}"${f.url === value ? ' selected' : ''}>${escapeHtml(f.name)}</option>`).join('')}</select></label>`;
-    $('.st-art').innerHTML = [0, 1, 2, 3].map((i) => pick(i, `Capsule machine ${i + 1} label`, c.art?.gacha?.[i])).join('') + pick('droppingsBoard', 'Moose Droppings board picture', c.art?.droppingsBoard);
-    const songs = files.filter((f) => f.url.endsWith('.mp3'));
-    $('.st-song').innerHTML = songs.map((f) => `<option value="${escapeHtml(f.url)}">${escapeHtml(f.name)}</option>`).join('') || '<option value="">Upload an MP3 first</option>';
-    const rm = (kind, id, label) => `<li>${label} <button class="btn ghost" type="button" data-remove="${kind}" data-id="${escapeHtml(id)}">Remove</button></li>`;
-    $('.st-radio').innerHTML = (c.radio || []).map((t, i) => rm('radio', i, `${escapeHtml(t.artist || '')}${t.artist ? ' – ' : ''}${escapeHtml(t.title || t.file)}`)).join('') || '<li>No songs: the radio plays the store’s own.</li>';
-    $('.st-items').innerHTML = [
-      ...(c.prizes || []).map((p) => rm('prizes', p.id, `Prize: <b>${escapeHtml(p.name || p.id)}</b> (${escapeHtml(p.type)})`)),
-      ...(c.sets || []).map((s) => rm('sets', s.id, `Set: <b>${escapeHtml(s.name || s.id)}</b>`)),
-      ...(c.boards || []).map((b) => rm('boards', b.date, `Board: <b>${escapeHtml(b.name)}</b> on ${escapeHtml(b.date)}`)),
-    ].join('') || '<li>Nothing yet: the machines give the store’s own.</li>';
-    $('.st-problems').innerHTML = (this.problems || []).map((p) => `<span class="bad">Left out: ${escapeHtml(p)}</span>`).join('<br>');
-    $('.st-json').value = JSON.stringify(c, null, 2);
-    if (!$('.st-now').textContent) $('.st-now').textContent = this.live?.version ? `Saved list, version ${this.live.version}.` : 'Nothing saved yet: the store uses the custom.json it was built with.';
-  }
-
-  async _upload(files) {
-    for (const f of files) {
-      this._say(`Uploading ${f.name}…`);
-      const r = await uploadFile(f);
-      this._say(r.ok ? `Uploaded ${f.name}.` : `${f.name}: ${r.error}`, !r.ok);
-    }
-    this.el.querySelector('.st-upload').value = '';
-    this._store();
-  }
-
-  _remove(kind, id) {
-    this._change((d) => {
-      if (kind === 'radio') d.radio.splice(Number(id), 1);
-      else if (kind === 'boards') d.boards = d.boards.filter((b) => b.date !== id);
-      else d[kind] = d[kind].filter((x) => x.id !== id);
-    }, 'Removed');
-  }
-
-  _songAdd() {
-    const $ = (s) => this.el.querySelector(s);
-    const file = $('.st-song').value;
-    if (!file) return;
-    const song = { file, artist: $('.st-artist').value.trim() || undefined, title: $('.st-title').value.trim() || undefined };
-    this._change((d) => d.radio.push(song), 'Song added');
-  }
-
-  async _jsonSave() {
-    let custom;
-    try {
-      custom = JSON.parse(this.el.querySelector('.st-json').value);
-    } catch (err) {
-      return this._say(`That isn't JSON: ${err.message}`, true);
-    }
-    this._change((d) => {
-      for (const k of Object.keys(d)) delete d[k];
-      Object.assign(d, custom);
-    });
-  }
-
-  async _publish() {
-    const btn = this.el.querySelector('[data-act="publish"]');
-    if (!btn.classList.contains('armed')) {
-      btn.classList.add('armed');
-      btn.textContent = 'Sure? Players will see it';
-      setTimeout(() => {
-        btn.classList.remove('armed');
-        btn.textContent = 'Publish to brutalbuster.com';
-      }, 4000);
-      return;
-    }
-    btn.disabled = true;
-    const r = await publishLive();
-    btn.disabled = false;
-    btn.classList.remove('armed');
-    btn.textContent = 'Publish to brutalbuster.com';
-    this._say(r.ok ? 'Published: brutalbuster.com has it now.' : r.error, !r.ok);
-  }
-
-  /** The prize being previewed, uploaded and added. */
-  async _prizeAdd() {
-    const $ = (s) => this.el.querySelector(s);
-    const f = $('.ap-file').files[0];
-    if (!f) return;
-    const up = await uploadFile(f);
-    if (!up.ok) return this._say(up.error, true, '.ap-where');
-    const name = $('.ap-name').value || f.name;
-    const entry = { id: slugOf(name) || 'prize', name, type: $('.ap-type').value, file: up.url };
-    this._change((d) => (d.prizes = [...d.prizes.filter((p) => p.id !== entry.id), entry]), `${name} added (put it in a set to give it out)`, '.ap-where');
-  }
-
-  _setAdd() {
-    const { entry, ok } = this._setEntry();
-    if (ok) this._change((d) => (d.sets = [...d.sets.filter((s) => s.id !== entry.id), entry]), `${entry.name} added`, '.as-check');
-  }
-
-  /** The board in the editor, on its date: checked again as it'll be kept (rounded), then saved as checked. */
-  _boardAdd() {
-    const entry = { date: this.el.querySelector('.ab-date').value || dateOf(this.day + 1), name: this.el.querySelector('.ab-name').value || 'Special', pins: this.pins.map(([x, y]) => [+x.toFixed(4), +y.toFixed(4)]) };
-    if (!makeCustomBoard(this.day, entry).check.ok) return this._say('Rounded for keeping, it no longer passes: move a nail and check again.', true, '.ab-result');
-    this._change((d) => (d.boards = [...d.boards.filter((b) => b.date !== entry.date), { ...entry, checked: true }]), `Board saved for ${entry.date}`, '.ab-result');
+    const pins = this.pins.map(([x, y]) => [+x.toFixed(4), +y.toFixed(4)]);
+    const name = $('.ab-name').value || 'Special';
+    if (!makeCustomBoard(this.day, { pins, name }).check.ok) return this.content.toast('Rounded for keeping, it no longer passes: move a nail and check again.', true);
+    const r = await this.content.saveBoard({ id: this.editing, name, pins, date: $('.ab-date').value, rotation: !$('.ab-out-of-rotation').checked, image: this.boardImage });
+    if (r?.ok && r.id) this.editing = r.id;
   }
 
   // ------------------------------------------------------------ templates

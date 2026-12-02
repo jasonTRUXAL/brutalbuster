@@ -1,57 +1,73 @@
-# Your own art, prizes, boards and radio
+# Your own prizes, games, boards, backdrops and radio
 
-## The easy way: admin mode on staging
+Everything here is made in **admin mode** on **staging.brutalbuster.com** (sign in with
+Twitch, press **Ctrl+Shift+A**), tried there, then published to brutalbuster.com.
 
-1. Open **staging.brutalbuster.com**, sign in with Twitch, and press **Ctrl+Shift+A**.
-2. **Store** tab: upload your files (PNG, JPG or WebP pictures up to 5 MB, GLB models up to
-   10 MB, MP3s up to 20 MB), pick the machines' art, and add songs to the car radio.
-   **Prizes** tab: preview a picture or model as a prize, then **Add to the store**; make a
-   set from the prizes and **Add to the store**. **Moose Droppings board** tab: draw a
-   board, check it, pick its date and **Add to the store**.
-3. **Reload** staging to see it all in the store and try it.
-4. Happy with it? **Store → Publish to brutalbuster.com** (press twice). Players see it on
-   their next load; nothing needs deploying.
+## Prizes
 
-What you add is kept in the store's database (the same list as `custom.json` below:
-Store → "Everything, as it's kept" shows and edits it), and the files in Cloudflare R2.
-Once a list's been saved, it's used instead of `custom.json`.
+**Prizes** tab: every set is a box of its items, like the membership card.
 
-## By hand: custom.json
+- **+ New set**: its name and its type (stickers, pins or figurines: every item in it is
+  that type). Optionally its **capsule machine label** (512 × 736 px, about 7:10, portrait)
+  and its **Moose Droppings backdrop** (832 × 784 px, nearly square). Pictures are cropped
+  and resized for you; smaller than three quarters of those sizes, they look soft.
+- **+** in a set adds an item: its picture (a PNG with a see-through background, at least
+  256 px across; it's shrunk to 1024 px if bigger) or, for a figurine, its model (a GLB:
+  in Blender, File → Export → glTF 2.0, format "glTF Binary"). A model heavier than
+  20,000 triangles, 2048 px textures, 24 parts or 4 MB is turned away, so nothing slows the
+  store down. Tick **Premium** for the ones you get by turning the set in.
+- Click an item to edit it (its file, name, premium or not). It shows its file, who made it
+  and when, who last changed it, and how many players have one.
+- **Retire** takes an item out of its set and the machines; players keep theirs. **Bring it
+  back** undoes that. Once it's retired, **Delete for good** removes it outright, from
+  every player's collection and car too (it asks first, saying how many players have one).
+- A set can be deleted once it has no items.
 
-Where there's no admin mode (a copy of the site without its server, or before anything's
-been saved), the store uses the files in the repo:
+Premium stickers are foil (a rainbow sheen as they turn); pins are silver, premium ones gold.
+One of each regular item turns in for one of the set's premiums; the Moose Droppings jackpot
+pays a premium outright. Those are the only ways to get one.
 
-1. On GitHub, open the repo's **`public/custom/`** folder, then **Add file → Upload files**,
-   and drop your files in. Commit.
-2. Open **`public/custom/custom.json`** there, press the pencil (Edit), and name the files
-   (examples below). Commit.
-3. The deploy runs on that push; a couple of minutes later it's in the store.
+## Games
 
-Anything you leave empty keeps the store's own painted art, so the file can stay as it is.
-**Admin mode** (`?admin` in the address) helps make these: templates to paint over, a board
-editor, and a preview of prizes before you upload them. Nothing you do there changes the
-live store until you upload the files.
+**Games** tab: each machine holds one set of its type a month (Pacific time: it changes at
+midnight on the 1st). Pick a machine, then how it chooses:
 
-## Art
+- **Random each month**: from the sets of its type, never last month's again, and never the
+  same as another machine of its kind (machines 3, 4 and Moose Droppings all take figurines),
+  as long as there are enough sets.
+- **Rotate each month, in this order**: your list, round and round (↑ ↓ to reorder).
+- **This set, for these dates**: from a start date to an end date; after it, random.
 
-```json
-"art": {
-  "gacha": ["stickers-label.png", "pins-label.png", "", ""],
-  "droppingsBoard": "my-board.png"
-}
-```
+Below, what it has this month: its art, its set, and what it gives (Moose Droppings: and its
+jackpot). With no sets of its type, a machine gives the store's own (the four Pals).
+Moose Droppings has one more setting: **Override daily backsplash image with prize set
+image** (its set's backdrop, if it has one, instead of the day's).
 
-| What | Where | Size (pixels) |
-|---|---|---|
-| `gacha` | the four capsule machines' labels, left to right as you face them from the door: stickers, pins, figurines, figurines | 512 × 736 (portrait, about 2 : 3) |
-| `droppingsBoard` | the picture on the Moose Droppings board, behind the nails (the wood, title and prize slots stay) | 832 × 784 (nearly square) |
+## Moose Droppings
 
-Other sizes work: the picture is scaled to fill and the edges that don't fit are cropped.
-PNG or JPG. Keep them under about 1 MB each.
+A new board comes every day at midnight Pacific, picked at random (never the same twice
+running) from seven generated patterns and your boards in the rotation. Each generated one
+is tested first: 84 test balls, every one must land, every slot be winnable, and the jackpot
+rare (12% or less) but reachable.
+
+**Moose Droppings** tab:
+
+1. Draw a board: start from today's, a pattern, or nothing. Click to add or take out a nail;
+   click along the top to drop a test ball. **Mirror** copies the left half to the right.
+2. **Check the board**: the same test. It has to pass to be saved.
+3. **Try it at the stall** puts it on the stall in your own browser tab to play.
+4. Name it, and optionally **pin it to a date** (that day it's the board), **leave it out of
+   the daily rotation**, and give it **its own backdrop**. **Save to your boards**.
+
+**Your boards** lists them (open one in the editor to change it, or delete it).
+**Backdrops**: the pictures behind the nails when a board hasn't its own, one a day at
+random. Upload them (832 × 784 px, nearly square) and set how often each **appears: More
+often, Normal, Less often or Rare**. Which backdrop shows: the prize set's (if the Games tab
+says so), else the day's board's own, else one of these, else the store's painted one.
 
 ## Car radio
 
-Your car's radio plays MP3s from this folder, in the order listed, then round again:
+Your car's radio plays its MP3s in order, then round again. In admin mode it's **Store → Car radio** (upload an MP3, then add it with its artist and title). In `custom.json`:
 
 ```json
 "radio": [
@@ -72,80 +88,34 @@ display) pauses it, and **Next** skips to the next song. Get out and it keeps pl
 muffled, for a few metres. Keep songs to a few MB each (an MP3 at 128 kbps is about 1 MB a
 minute): they're only downloaded when the radio's first turned on. An empty list means no radio.
 
-## Moose Droppings boards
+## Store
 
-The board changes every day by itself. To set one by hand for a particular day (a holiday,
-a stream night), make it in **admin mode** (`?admin`, or Ctrl+Shift+A):
+**Store** tab: the car radio, every file uploaded, and **Publish to brutalbuster.com**
+(press twice): everything here (prizes, sets, games, boards, backdrops, radio) goes to the
+live store, which players see on their next visit. A prize deleted outright here is taken
+out of brutalbuster.com's players' collections too.
 
-1. **Moose Droppings board**: start from today's board, one of the patterns, or nothing.
-   Click to put a nail in or take one out; click along the top to drop a test ball.
-   **Mirror** copies the left half to the right.
-2. **Check the board**: it's played 84 times, the way every daily board is. It has to pass
-   (every ball lands, every slot can be won, the jackpot is rare but possible).
-3. **Try it at the stall** puts it on the stall in your browser tab (just yours) to play.
-4. Give it a name and a date, **Copy for custom.json**, and paste it into the `boards` list:
+## Where there's no server: custom.json
 
-```json
-"boards": [
-  { "date": "2026-12-25", "name": "Christmas", "pins": [[0.12, 0.3], [-0.05, 0.28]] }
-]
-```
-
-On that date (UTC, like the daily boards) it replaces the day's own board. A board in the
-file that doesn't pass the check is skipped and the day's own is used.
-
-## Prizes and sets
-
-Every play in the prize corner costs tokens (10 a capsule, 15 a Moose Droppings drop:
-`PRICES` in `src/rewards.js`) and wins a prize, kept in your collection (the membership
-card shows it, a set at a time). Prizes come in **sets**:
-
-- A set is in one or more machines, always or between two dates, and those machines give
-  its **pieces** (one at random each play; on Moose Droppings, each slot pays the piece
-  standing in front of it).
-- Collect one of each piece and you can **turn the set in** on the membership card: the
-  pieces are used up and you get one of the set's **premium** prizes. The Moose Droppings
-  jackpot slot pays a premium outright. Those are the only ways to get one.
-- A machine with none of your sets in it gives the store's built-in one: the four Pals,
-  turned in for the Golden Moose.
-
-| Machine | Its pieces are |
-|---|---|
-| Capsule machine 1 (`gacha-1`) | stickers |
-| Capsule machine 2 (`gacha-2`) | pins |
-| Capsule machines 3 and 4 (`gacha-3`, `gacha-4`) | figurines |
-| Moose Droppings (`droppings`) | figurines |
-
-Name every prize once in `prizes`, then put it in sets in `sets`:
+A copy of the site without its server (GitHub Pages, `npm run dev`) reads
+`public/custom/custom.json` instead, in the same shape the server hands the game:
 
 ```json
-"prizes": [
-  { "id": "ryo", "name": "Ryo", "type": "figurine", "file": "ryo.glb" },
-  { "id": "nozomi", "name": "Nozomi", "type": "figurine", "file": "nozomi.glb" },
-  { "id": "ryo-gold", "name": "Gold Ryo", "type": "figurine", "file": "ryo-gold.glb" },
-  { "id": "moose-pin", "name": "Moose pin", "type": "pin", "file": "moose-pin.png" }
-],
-"sets": [
-  { "id": "shenmue", "name": "Shenmue", "machine": "gacha-3", "pieces": ["ryo", "nozomi"], "premiums": ["ryo-gold"], "from": "2026-12-01", "until": "2026-12-31" },
-  { "id": "moose-pins", "name": "Moose pins", "machine": "gacha-2", "pieces": ["moose-pin"], "premiums": ["ryo-gold"] }
-]
+{
+  "sets": [
+    { "id": "hospital", "name": "Two Point Hospital", "type": "pin", "label": "hospital-label.png",
+      "items": [
+        { "id": "toilet", "name": "Toilet", "file": "toilet.png" },
+        { "id": "gold-toilet", "name": "Gold Toilet", "file": "gold-toilet.png", "premium": true }
+      ] }
+  ],
+  "machines": { "gacha-2": { "mode": "fixed", "set": "hospital", "from": "2026-12-01", "until": "2026-12-31" } },
+  "boards": [{ "id": "xmas", "name": "Christmas", "date": "2026-12-25", "pins": [[0.12, 0.3]], "rotation": false }],
+  "backdrops": [{ "id": "stars", "file": "stars.png", "frequency": "more" }],
+  "radio": [{ "file": "radio-1.mp3", "artist": "Car", "title": "Night Drive" }]
+}
 ```
 
-- **Stickers and pins: a PNG with a see-through background** (a drawing, cut out). The
-  store traces round it: a white die-cut border for a sticker; for a pin, a gold border,
-  thickness and bevelled edges. Square-ish, about 512 to 1024 pixels.
-- **Figurines: a GLB model** (glTF; Blender exports it: File → Export → glTF 2.0, format
-  "glTF Binary"). It's scaled to stand on a little base. Keep it under about 2 MB and 20,000
-  triangles, with textures 1024 px or smaller.
-- A set's **pieces** must be what its machine gives (figurines for machines 3, 4 and Moose
-  Droppings); its **premiums** can be anything (turn in pins for a figurine). `machine`
-  can be `machines`, a list, for one set in several machines of the same kind.
-- `from` / `until` (optional): the first and last day it's in the machines (UTC). Leave them
-  out and it's always in. A set that's left the machines can still be turned in by anyone
-  holding its pieces.
-- A set that doesn't add up (a prize it names isn't in `prizes`, a sticker in the figurine
-  machine, no premiums) is left out; admin mode's Prizes tab says which and why.
-
-Admin mode's **Prizes** tab shows what a file will look like as a prize before you upload
-it and copies its entry, shows which sets each machine has today, and makes a set: pick the
-machine, tick its pieces and premiums, set the dates, and copy it into `sets`.
+Files named there are in `public/custom/`. A board there that doesn't pass the check is
+skipped. Admin mode's **Art templates** tab has the store's own art at the right sizes to
+paint over.

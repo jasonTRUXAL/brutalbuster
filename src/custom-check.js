@@ -1,7 +1,6 @@
-// What the store's own content may be: the live list (custom.json's shape: art, prizes,
-// sets, boards, radio) that admin mode edits and the Worker keeps (worker/content.js), and
-// the files uploaded for it (worker/media.js). Pure: the browser and the Worker share it.
-import { prizeContent } from './rewards.js';
+// What can be uploaded for the store's own content (worker/content.js keeps the files,
+// admin mode prepares them): which kinds of file, how big, and what pictures are made into
+// and models may weigh. Pure: the browser and the Worker share it.
 
 /** The kinds of file that can be uploaded: by extension, their type and size limit. */
 export const MEDIA = {
@@ -12,7 +11,6 @@ export const MEDIA = {
   glb: { type: 'model/gltf-binary', max: 10e6 },
   mp3: { type: 'audio/mpeg', max: 20e6 },
 };
-export const MAX_CONTENT = 256 * 1024; // characters of JSON for the whole list
 
 const ascii = (bytes, at, text) => [...text].every((ch, i) => bytes[at + i] === ch.charCodeAt(0));
 
@@ -43,39 +41,24 @@ export function mediaExt(name) {
   return ext && MEDIA[ext] ? ext : null;
 }
 
-const text = (v, max) => String(v ?? '').slice(0, max);
-const DATE = /^\d{4}-\d{2}-\d{2}$/;
+/** How often a Moose Droppings backdrop comes up, against the others (rewards.js backdropFor). */
+export const FREQUENCIES = ['more', 'normal', 'less', 'rare'];
+export const FREQUENCY_NAMES = { more: 'More often', normal: 'Normal', less: 'Less often', rare: 'Rare' };
 
 /**
- * The live list, tidied: { custom, problems }. Anything that isn't the right shape is left
- * out; `problems` says what (and what prizes and sets don't add up: rewards.js).
+ * What each kind of picture is made into before it's uploaded (admin mode resizes it in the
+ * browser): its size in pixels, and how: `cover` crops to fill exactly, `fit` keeps all of
+ * it within (a prize's see-through background stays). `min`: smaller than this looks soft.
  */
-export function checkCustom(raw) {
-  const problems = [];
-  const r = raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {};
-  const list = (v) => (Array.isArray(v) ? v : []);
-  const gacha = list(r.art?.gacha).slice(0, 4).map((f) => text(f, 300));
-  while (gacha.length < 4) gacha.push('');
-  const boards = [];
-  for (const b of list(r.boards)) {
-    if (!DATE.test(b?.date) || !Array.isArray(b.pins)) {
-      problems.push(`A board left out: it needs a date and nails`);
-      continue;
-    }
-    boards.push({ date: b.date, name: text(b.name || 'Special', 24), pins: b.pins.slice(0, 600).map((p) => [Number(p?.[0]) || 0, Number(p?.[1]) || 0]), ...(b.checked ? { checked: true } : {}) });
-  }
-  const radio = list(r.radio)
-    .filter((t) => (typeof t === 'string' ? t : t?.file))
-    .map((t) => (typeof t === 'string' ? { file: text(t, 300) } : { file: text(t.file, 300), ...(t.artist ? { artist: text(t.artist, 60) } : {}), ...(t.title ? { title: text(t.title, 80) } : {}) }));
-  const custom = {
-    ...(r.help ? { help: text(r.help, 400) } : {}),
-    art: { gacha, droppingsBoard: text(r.art?.droppingsBoard, 300) },
-    prizes: list(r.prizes).slice(0, 500),
-    sets: list(r.sets).slice(0, 200),
-    boards,
-    radio,
-  };
-  problems.push(...prizeContent(custom).problems);
-  if (JSON.stringify(custom).length > MAX_CONTENT) return { custom: null, problems: ['That’s too much: keep it under 256 KB'] };
-  return { custom, problems };
-}
+export const PICTURES = {
+  label: { w: 512, h: 736, mode: 'cover', min: [384, 552], what: 'Capsule machine label', ratio: 'about 7:10, portrait' },
+  backsplash: { w: 832, h: 784, mode: 'cover', min: [624, 588], what: 'Moose Droppings backdrop', ratio: 'nearly square (about 1.06:1)' },
+  prize: { w: 1024, h: 1024, mode: 'fit', min: [256, 256], what: 'Sticker or pin', ratio: 'square-ish, with a see-through background' },
+};
+
+/**
+ * The most a figurine's model may ask of the store (prize-models.js shows it on a little
+ * base, and in your car: one too heavy slows everything). Checked in the browser before
+ * it's uploaded (admin.js).
+ */
+export const MODEL_LIMITS = { triangles: 20000, texture: 2048, meshes: 24, bytes: 4e6 };

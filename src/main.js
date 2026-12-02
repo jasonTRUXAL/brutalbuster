@@ -23,7 +23,7 @@ import { StoreAudio } from './audio.js';
 import { DebugOverlay } from './debug.js';
 import { loadCustom, customUrl, live } from './custom.js';
 import { adminEnabled, setAdminEnabled, tryBoard, AdminPanel } from './admin.js';
-import { PRICES, prizeContent, prizePools, setProgress, Collection } from './rewards.js';
+import { PRICES, prizeContent, prizePools, setProgress, backdropFor, Collection } from './rewards.js';
 import { boardFor, dateOf, dayNumber } from './droppings-physics.js';
 import { Economy } from './economy-client.js';
 import { prizePicture } from './prize-models.js';
@@ -164,7 +164,12 @@ async function main() {
   const feature = featureFor(catalog.videos); // tonight's film at the drive-in
   const store = buildStore(scene, plan, catalog, { season, phase: timeParam || phaseFor(new Date()), boards, tryBoard: admin ? tryBoard() : null, droppingsPool: pools.droppings, feature });
   mark('store built');
-  applyCustomArt(store.prizes, custom.art); // (painted in as each image arrives)
+  // each capsule machine's label is its set's, and the Moose Droppings backdrop the day's (rewards.js backdropFor)
+  const art = {
+    gacha: [1, 2, 3, 4].map((i) => prizeStock.sets.find((s) => s.id === pools[`gacha-${i}`].set)?.label || ''),
+    droppingsBoard: backdropFor(prizeStock, store.prizes.droppings?.board, today, pools),
+  };
+  applyCustomArt(store.prizes, art); // (painted in as each image arrives)
   const controls = new PlayerControls(camera, canvas, { colliders: store.colliders, bounds: plan.bounds, spawn: plan.spawn });
   const culling = new RoomCulling(plan, store.annex.groups, [...tapes.covers, ...boxSets.meshes]);
   const inspector = new Inspector(catalog);
@@ -254,6 +259,8 @@ async function main() {
   const member = new Membership({ storage }).load();
   const collection = new Collection(storage); // the prizes you've won (rewards.js)
   const known = prizeStock.prizes; // every prize there is, by id
+  // (a prize that's been deleted outright is gone from a guest's collection too: a member's, the server took out)
+  for (const it of collection.list()) if (!known.has(it.id)) while (collection.remove(it.id));
   // every token and prize goes through here (economy-client.js): decided in this browser for
   // a guest, by the server for a member
   const shownBoard = store.prizes.droppings?.board;
@@ -810,7 +817,7 @@ async function main() {
   function openAdmin() {
     if (!admin) return;
     if (mode === 'inspect') putBack(false);
-    adminPanel ??= new AdminPanel({ onClose: () => closeAdmin(true), onOff: adminOff, renderer, pools, content: prizeStock, testing, live });
+    adminPanel ??= new AdminPanel({ onClose: () => closeAdmin(true), onOff: adminOff, renderer, testing, live });
     setMode('admin');
     controls.unlock();
     adminPanel.open();

@@ -2,13 +2,20 @@
 // Pure (no three.js, no DOM): prize-models.js turns a prize into something you can see, and
 // the store's Worker runs it too (economy.js).
 //
-// A prize is { id, name, type: 'sticker' | 'pin' | 'figurine', file?, filler? }. Prizes come
-// in sets: each set is in one or more machines (for a while, or always), and those machines
-// give its regular pieces. Turning in a whole set (one of each piece) swaps it for one of the
-// set's premium prizes, and the Moose Droppings jackpot pays one outright: those are the
-// only ways to get a premium one. Your own prizes and sets come from custom.json (docs/custom.md);
-// a machine with no set of yours in it gives the store's built-in one (drawn in code).
+// Prizes come in sets. A set has a type (sticker, pin or figurine) and items of that type,
+// some of them premium; it may have its own capsule-machine label and Moose Droppings
+// backdrop. Each month (Pacific time) every machine holds one set of its type, chosen the
+// way admin mode's Games tab says: at random, in a rotation, or a set fixed for some dates
+// (machineSet()). A machine gives its set's regular items; one of each can be turned in for
+// one of its premium items, and the Moose Droppings jackpot pays a premium outright: the
+// only ways to a premium. A machine with no set of yours gives the store's built-in one.
 // Every play costs tokens (PRICES), and every play wins.
+//
+// What the store holds comes from the live list (worker/content.js assembles it from its
+// tables; custom.json where there's no server): { sets: [{ id, name, type, label?,
+// backsplash?, items: [{ id, name, file, premium?, retired? }] }], machines: { [machine]:
+// { mode, sets, set, from, until, backsplash } } }. A retired item is out of its set and
+// the machines, but whoever has one keeps it.
 
 export const PRICES = { gacha: 10, droppings: 15 };
 
@@ -20,135 +27,201 @@ export const MACHINES = {
   'gacha-4': 'figurine',
   droppings: 'figurine',
 };
+export const TYPES = ['sticker', 'pin', 'figurine'];
+/** The store's own clock: the month's sets and the day's board change at midnight here. */
+export const STORE_ZONE = 'America/Los_Angeles';
 
 const MASCOTS = ['tape', 'burger', 'controller', 'tv'];
 const MASCOT_NAMES = { tape: 'Tape Pal', burger: 'Burger Pal', controller: 'Game Pal', tv: 'TV Pal', moose: 'Golden Moose' };
-const TYPES = ['sticker', 'pin', 'figurine'];
 
 /** The built-in prizes (their art is drawn in code: `filler` names what to draw). */
 export const FILLER_PRIZES = TYPES.flatMap((type) => [
-  ...MASCOTS.map((m) => ({ id: `filler-${type}-${m}`, name: `${MASCOT_NAMES[m]} ${type}`, type, filler: m })),
-  { id: `filler-${type}-moose`, name: `Golden Moose ${type}`, type, filler: 'moose' },
+  ...MASCOTS.map((m) => ({ id: `filler-${type}-${m}`, name: `${MASCOT_NAMES[m]} ${type}`, type, filler: m, set: `pals-${type}` })),
+  { id: `filler-${type}-moose`, name: `Golden Moose ${type}`, type, filler: 'moose', premium: true, set: `pals-${type}` },
 ]);
 
 /** The built-in sets: the four Pals of each kind, turned in for the Golden Moose. */
 export const FILLER_SETS = TYPES.map((type) => ({
   id: `pals-${type}`,
   name: `Store Pals ${type}s`,
+  type,
   machines: Object.keys(MACHINES).filter((m) => MACHINES[m] === type),
   pieces: MASCOTS.map((m) => `filler-${type}-${m}`),
   premiums: [`filler-${type}-moose`],
-  from: null,
-  until: null,
+  label: '',
+  backsplash: '',
   builtIn: true,
 }));
 
 const slug = (v) => String(v ?? '').trim().slice(0, 64);
+const text = (v, max) => String(v ?? '').slice(0, max);
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
-
-/** Your prizes from custom.json, tidied: the ones without an id, a type or a file are left out. */
-export function customPrizes(list = []) {
-  const seen = new Set(FILLER_PRIZES.map((p) => p.id));
-  const out = [];
-  for (const p of Array.isArray(list) ? list : []) {
-    const id = slug(p?.id);
-    const type = String(p?.type || '').toLowerCase();
-    if (!id || seen.has(id) || !TYPES.includes(type) || !p.file) continue;
-    seen.add(id);
-    out.push({ id, name: String(p.name || id).slice(0, 60), type, file: String(p.file) });
-  }
-  return out;
-}
+export const MODES = ['random', 'rotate', 'fixed'];
 
 /**
- * Your sets from custom.json, tidied (`prizes`: every prize there is, by id). A set needs a
- * machine, and pieces that machine gives (stickers for the sticker machine…); premiums can
- * be anything. `from` / `until` ('YYYY-MM-DD', UTC, both days included) say when it's in
- * the machine; left out, always. One that doesn't add up is left out, with the reason in
- * `problems` (admin mode shows them).
- */
-export function customSets(list = [], prizes = new Map(), problems = []) {
-  const seen = new Set(FILLER_SETS.map((s) => s.id));
-  const out = [];
-  for (const raw of Array.isArray(list) ? list : []) {
-    const id = slug(raw?.id);
-    const name = String(raw?.name || id).slice(0, 60);
-    const bad = (why) => problems.push(`${name || 'A set'}: ${why}`);
-    if (!id || seen.has(id)) {
-      bad(id ? 'that id is taken' : 'it needs an id');
-      continue;
-    }
-    const machines = [...new Set([raw.machines, raw.machine].flat().filter((m) => m in MACHINES))];
-    if (!machines.length) {
-      bad('it needs a machine (gacha-1 … gacha-4, droppings)');
-      continue;
-    }
-    if (new Set(machines.map((m) => MACHINES[m])).size > 1) {
-      bad('its machines give different kinds of prize');
-      continue;
-    }
-    const type = MACHINES[machines[0]];
-    const pieces = [...new Set((Array.isArray(raw.pieces) ? raw.pieces : []).map(slug))];
-    const premiums = [...new Set((Array.isArray(raw.premiums) ? raw.premiums : []).map(slug))];
-    const missing = [...pieces, ...premiums].filter((p) => !prizes.has(p));
-    if (missing.length) {
-      bad(`no prize called ${missing.join(', ')}`);
-      continue;
-    }
-    if (!pieces.length || pieces.some((p) => prizes.get(p).type !== type)) {
-      bad(`its pieces must be ${type}s (what ${machines.join(', ')} give${machines.length > 1 ? '' : 's'})`);
-      continue;
-    }
-    if (!premiums.length) {
-      bad('it needs at least one premium prize, to turn it in for');
-      continue;
-    }
-    const from = DATE.test(raw.from) ? raw.from : null;
-    const until = DATE.test(raw.until) ? raw.until : null;
-    seen.add(id);
-    out.push({ id, name, machines, pieces, premiums, from, until, builtIn: false });
-  }
-  return out;
-}
-
-/**
- * Everything the prize corner holds, from custom.json (`{ prizes, sets }`): every prize
- * by id, and every set (yours, then the built-in ones). `problems`: what was left out, and why.
+ * Everything the prize corner holds, from the live list: every prize by id (retired ones
+ * too: they're still in collections), every set (yours, then the built-in ones), how each
+ * machine chooses, and `problems`: what was left out, and why.
  */
 export function prizeContent(custom = {}) {
-  const prizes = new Map([...FILLER_PRIZES, ...customPrizes(custom?.prizes)].map((p) => [p.id, p]));
+  const prizes = new Map(FILLER_PRIZES.map((p) => [p.id, p]));
   const problems = [];
-  const sets = [...customSets(custom?.sets, prizes, problems), ...FILLER_SETS];
-  return { prizes, sets, problems };
+  const sets = [];
+  const seen = new Set(FILLER_SETS.map((x) => x.id));
+  for (const raw of Array.isArray(custom?.sets) ? custom.sets : []) {
+    const id = slug(raw?.id);
+    const type = String(raw?.type || '').toLowerCase();
+    if (!id || seen.has(id) || !TYPES.includes(type)) {
+      problems.push(`${raw?.name || 'A set'}: ${!id ? 'it needs an id' : seen.has(id) ? 'that id is taken' : 'it needs a type'}`);
+      continue;
+    }
+    seen.add(id);
+    const set = { id, name: text(raw.name || id, 60), type, label: text(raw.label, 300), backsplash: text(raw.backsplash, 300), machines: Object.keys(MACHINES).filter((m) => MACHINES[m] === type), pieces: [], premiums: [], builtIn: false };
+    for (const it of Array.isArray(raw.items) ? raw.items : []) {
+      const iid = slug(it?.id);
+      if (!iid || prizes.has(iid) || !it.file) {
+        problems.push(`${set.name}: an item ${iid ? `(${iid}) ${prizes.has(iid) ? 'has an id that’s taken' : 'has no file'}` : 'has no id'}`);
+        continue;
+      }
+      const prize = { id: iid, name: text(it.name || iid, 60), type, file: text(it.file, 300), premium: Boolean(it.premium), retired: Boolean(it.retired), set: id };
+      prizes.set(iid, prize);
+      if (!prize.retired) (prize.premium ? set.premiums : set.pieces).push(iid);
+    }
+    sets.push(set);
+  }
+  sets.push(...FILLER_SETS);
+  const machines = {};
+  for (const m of Object.keys(MACHINES)) {
+    const c = custom?.machines?.[m] || {};
+    machines[m] = {
+      mode: MODES.includes(c.mode) ? c.mode : 'random',
+      sets: (Array.isArray(c.sets) ? c.sets : []).map(slug),
+      set: slug(c.set),
+      from: DATE.test(c.from) ? c.from : '',
+      until: DATE.test(c.until) ? c.until : '',
+      backsplash: Boolean(c.backsplash),
+    };
+  }
+  const backdrops = (Array.isArray(custom?.backdrops) ? custom.backdrops : []).filter((b) => b?.file).map((b) => ({ id: slug(b.id), file: text(b.file, 300), frequency: b.frequency in FREQUENCY_WEIGHTS ? b.frequency : 'normal' }));
+  return { prizes, sets, machines, backdrops, problems };
 }
 
-/** True if `set` is in its machines on `date` ('YYYY-MM-DD'). */
-export const setIsOn = (set, date) => (!set.from || set.from <= date) && (!set.until || date <= set.until);
+/** How much more often one backdrop comes up than another (admin mode's More often … Rare). */
+export const FREQUENCY_WEIGHTS = { more: 4, normal: 2, less: 1, rare: 0.35 };
 
-/** The sets a machine has on `date`: yours that are in it then, or else its built-in one. */
-export function machineSets(content, machine, date) {
-  const fits = content.sets.filter((s) => s.machines.includes(machine));
-  const mine = fits.filter((s) => !s.builtIn && setIsOn(s, date));
-  return mine.length ? mine : fits.filter((s) => s.builtIn);
+/**
+ * The Moose Droppings backdrop on `day`, first of: its set's own (if the machine's set to
+ * use it), the day's board's own, one of your backdrops (picked by `day`, the more often
+ * ones more often), or '' (the store's painted one).
+ */
+export function backdropFor(content, board, day, pools) {
+  if (content.machines.droppings?.backsplash) {
+    const set = content.sets.find((s) => s.id === pools?.droppings?.set);
+    if (set?.backsplash) return set.backsplash;
+  }
+  if (board?.image) return board.image;
+  const list = content.backdrops || [];
+  if (!list.length) return '';
+  const total = list.reduce((n, b) => n + FREQUENCY_WEIGHTS[b.frequency], 0);
+  let at = (seedOf(`backdrop-${day}`) / 4294967296) * total;
+  for (const b of list) if ((at -= FREQUENCY_WEIGHTS[b.frequency]) < 0) return b.file;
+  return list.at(-1).file;
+}
+
+/** A set that can be in a machine: one of yours, its type, with something to give. */
+const usable = (content, machine) => content.sets.filter((s) => !s.builtIn && s.type === MACHINES[machine] && s.pieces.length);
+
+/** Months since Jan 2000, from 'YYYY-MM-DD' (or 'YYYY-MM'). */
+const monthIndex = (date) => Number(date.slice(0, 4)) * 12 + Number(date.slice(5, 7)) - 1 - 2000 * 12;
+const monthOf = (index) => `${2000 + Math.floor(index / 12)}-${String((index % 12) + 1).padStart(2, '0')}-01`;
+
+/** A seeded shuffle (the same for everyone, all month). */
+function shuffled(list, seed) {
+  let a = seed >>> 0;
+  const r = () => {
+    a = (a + 0x6d2b79f5) >>> 0;
+    let t = Math.imul(a ^ (a >>> 15), a | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+  const out = [...list];
+  for (let i = out.length - 1; i > 0; i--) {
+    const j = Math.floor(r() * (i + 1));
+    [out[i], out[j]] = [out[j], out[i]];
+  }
+  return out;
+}
+const seedOf = (str) => [...str].reduce((h, ch) => Math.imul(h ^ ch.charCodeAt(0), 0x01000193) >>> 0, 0x811c9dc5);
+
+/** What a machine's set is by its own setting on `date`, or null (then: random). */
+function chosen(content, machine, date) {
+  const c = content.machines[machine];
+  const ok = new Set(usable(content, machine).map((s) => s.id));
+  if (c.mode === 'fixed' && ok.has(c.set) && (!c.from || c.from <= date) && (!c.until || date <= c.until)) return c.set;
+  if (c.mode === 'rotate') {
+    const list = c.sets.filter((id) => ok.has(id));
+    if (list.length) return list[monthIndex(date) % list.length];
+  }
+  return null;
+}
+
+/** The random sets for a type's machines in a month (raw: without last month's to dodge). */
+function randomPicks(content, type, month, dodge = null) {
+  const machines = Object.keys(MACHINES).filter((m) => MACHINES[m] === type);
+  const date = monthOf(month);
+  const taken = new Set(machines.map((m) => chosen(content, m, date)).filter(Boolean));
+  const random = machines.filter((m) => !chosen(content, m, date));
+  let pool = content.sets.filter((s) => !s.builtIn && s.type === type && s.pieces.length).map((s) => s.id);
+  // (not the sets other machines are showing, if there are enough without them)
+  const free = pool.filter((id) => !taken.has(id));
+  if (free.length) pool = free;
+  if (!pool.length) return {};
+  const order = shuffled(pool.sort(), seedOf(`${type}-${month}`));
+  // the order turned round so no machine has last month's set again, if that's possible
+  let best = 0;
+  for (let s = 0; s < order.length && dodge; s++) {
+    if (random.every((m, i) => order[(i + s) % order.length] !== dodge[m] || order.length === 1)) {
+      best = s;
+      break;
+    }
+  }
+  return Object.fromEntries(random.map((m, i) => [m, order[(i + best) % order.length]]));
 }
 
 /**
- * Every machine's prizes on `date`: { [machine]: { regular: [...], premium: [...], sets } }:
- * the pieces of the sets it has then, and their premiums (the Moose Droppings jackpot).
+ * The set in `machine` on `date` ('YYYY-MM-DD', Pacific): its own setting (a fixed set for
+ * those dates, or this month's in its rotation), else one picked at random for the month,
+ * not last month's and not one another machine of its kind has, if it can help it; else
+ * the built-in set of its type.
+ */
+export function machineSet(content, machine, date) {
+  const own = chosen(content, machine, date);
+  if (own) return own;
+  const type = MACHINES[machine];
+  // (each month dodges the one before as it actually was: worked forward from Jan 2026)
+  let picks = null;
+  for (let m = monthIndex('2026-01'); m <= monthIndex(date); m++) picks = randomPicks(content, type, m, picks);
+  return picks?.[machine] || `pals-${type}`;
+}
+
+/**
+ * Every machine's prizes on `date` (Pacific): { [machine]: { set, sets: [set], regular,
+ * premium } }: its set's regular items, and its premium ones (the Moose Droppings jackpot).
  */
 export function prizePools(content, date) {
+  const byId = new Map(content.sets.map((s) => [s.id, s]));
   const pools = {};
   for (const machine of Object.keys(MACHINES)) {
-    const sets = machineSets(content, machine, date);
-    const get = (ids) => [...new Set(ids)].map((id) => content.prizes.get(id)).filter(Boolean);
-    pools[machine] = { regular: get(sets.flatMap((s) => s.pieces)), premium: get(sets.flatMap((s) => s.premiums)), sets: sets.map((s) => s.id) };
+    const set = byId.get(machineSet(content, machine, date));
+    const get = (ids) => ids.map((id) => content.prizes.get(id)).filter(Boolean);
+    pools[machine] = { set: set.id, sets: [set.id], regular: get(set.pieces), premium: get(set.premiums) };
   }
   return pools;
 }
 
 const pickFrom = (list, rand) => list[Math.floor(rand() * list.length) % list.length];
 
-/** A capsule machine's prize: one of the pieces of its sets (premiums only come from turning a set in). */
+/** A capsule machine's prize: one of its set's regular items (premiums only come from turning a set in). */
 export function pickPrize(pool, rand = Math.random) {
   return pickFrom(pool.regular, rand);
 }
@@ -165,8 +238,8 @@ export function slotPrizes(pool, slots, day) {
   return slots.map((s) => (s.jackpot ? premium[day % premium.length] : pool.regular[(day + k++) % n]));
 }
 
-/** True if `id` is some set's premium prize (shown with a star). */
-export const isPremium = (content, id) => content.sets.some((s) => s.premiums.includes(id));
+/** True if `id` is a premium prize. */
+export const isPremium = (content, id) => Boolean(content.prizes.get(id)?.premium);
 
 /** How far you are with a set: { have, of, complete, counts: { piece: count } }. */
 export function setProgress(set, collection) {

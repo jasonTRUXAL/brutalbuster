@@ -1,26 +1,72 @@
-// The store's own content, live: the list of art, prizes, sets, boards and radio songs
-// (custom.json's shape) kept in D1 (`content`), and the files uploaded for it kept in R2
-// (MEDIA, one bucket both stores share: a file's name is its contents' hash, so the same
-// file is the same object). Admin mode edits staging's list and uploads files; Publish
-// copies staging's list to brutalbuster.com (PROD_DB, a binding only staging has). Until
-// a list's been saved, a store uses the custom.json it was built with.
+// The store's own content, live: prize sets and items, how each machine picks its set,
+// Moose Droppings boards and backdrops (their tables, migrations/0005; edited by admins in
+// admin mode: catalog.js) and the car radio (the `content` row, which also keeps the
+// version every change bumps). Assembled here into the one list the game and the economy
+// read (rewards.js has its shape); until anything's been saved, a store uses the
+// custom.json it was built with. Files are in R2 (MEDIA, one bucket both stores share: a
+// file's name is its contents' hash, so the same file is the same object). Publish (on
+// staging) copies it all to brutalbuster.com through PROD_DB, a binding only staging has.
 //
 //   GET  /api/custom        the live list, its version, and what this visitor may do with it
-//   PUT  /api/custom        save it (admins): { custom, version }
-//   POST /api/publish       staging's list to brutalbuster.com (admins, on staging)
+//   POST /api/publish       staging's content to brutalbuster.com (admins, on staging)
 //   POST /api/media         upload a file (admins): its bytes, named by X-File-Name
 //   GET  /api/media         the uploaded files (admins)
 //   GET  /media/<file>      an uploaded file (anyone)
-import { checkCustom, MEDIA, mediaExt, sniff } from '../src/custom-check.js';
+import { MEDIA, mediaExt, sniff } from '../src/custom-check.js';
 import { json } from './http.js';
 import { isAdmin } from './economy.js';
 
 const ID = 'custom';
+export const TABLES = ['prize_sets', 'prize_items', 'machines', 'boards', 'backdrops'];
 
-/** The live list and its version: the saved one, or (version 0) the custom.json built in. */
+/** The version every change bumps (0: nothing saved yet): cheap, for knowing when to read the list again. */
+export async function contentVersion(env) {
+  const row = await env.DB.prepare('SELECT version FROM content WHERE id = ?').bind(ID).first();
+  return row?.version || 0;
+}
+
+/** The live list, assembled from a database's tables (`db`: this store's, or brutalbuster.com's). */
+export async function assemble(db) {
+  const [sets, items, machines, boards, backdrops, misc] = (
+    await db.batch([
+      db.prepare('SELECT * FROM prize_sets ORDER BY created_at'),
+      db.prepare('SELECT * FROM prize_items ORDER BY created_at'),
+      db.prepare('SELECT * FROM machines'),
+      db.prepare('SELECT * FROM boards ORDER BY created_at'),
+      db.prepare('SELECT * FROM backdrops ORDER BY created_at'),
+      db.prepare('SELECT body, version FROM content WHERE id = ?').bind(ID),
+    ])
+  ).map((r) => r.results);
+  let body = {};
+  try {
+    body = JSON.parse(misc[0]?.body || '{}');
+  } catch {
+    body = {};
+  }
+  return {
+    version: misc[0]?.version || 0,
+    custom: {
+      sets: sets.map((s) => ({
+        id: s.id,
+        name: s.name,
+        type: s.type,
+        label: s.label || '',
+        backsplash: s.backsplash || '',
+        items: items.filter((i) => i.set_id === s.id).map((i) => ({ id: i.id, name: i.name, file: i.file, premium: Boolean(i.premium), retired: Boolean(i.retired_at) })),
+      })),
+      machines: Object.fromEntries(
+        machines.map((m) => [m.id, { mode: m.mode, sets: JSON.parse(m.sets || '[]'), set: m.set_id || '', from: m.from_date || '', until: m.until_date || '', backsplash: Boolean(m.backsplash) }]),
+      ),
+      boards: boards.map((b) => ({ id: b.id, name: b.name, pins: JSON.parse(b.pins), image: b.image || '', date: b.date || '', rotation: Boolean(b.rotation), checked: true })),
+      backdrops: backdrops.map((b) => ({ id: b.id, file: b.file, frequency: b.frequency })),
+      radio: Array.isArray(body.radio) ? body.radio : [],
+    },
+  };
+}
+
+/** The live list and its version: this store's, or (version 0) the custom.json built in. */
 export async function liveContent(env, url) {
-  const row = await env.DB.prepare('SELECT body, version FROM content WHERE id = ?').bind(ID).first();
-  if (row) return { custom: JSON.parse(row.body), version: row.version };
+  if (await contentVersion(env)) return assemble(env.DB);
   try {
     const res = await env.ASSETS.fetch(new URL('/custom/custom.json', url));
     return { custom: res.ok ? await res.json() : {}, version: 0 };
@@ -29,49 +75,42 @@ export async function liveContent(env, url) {
   }
 }
 
-/** Just the version (0: none saved yet): cheap, for knowing when to read the list again. */
-export async function contentVersion(env) {
-  const row = await env.DB.prepare('SELECT version FROM content WHERE id = ?').bind(ID).first();
-  return row?.version || 0;
-}
-
 export async function getContent(url, env, user) {
   const live = await liveContent(env, url);
   const admin = Boolean(user && isAdmin(env, user) && env.MEDIA);
   return json({ ...live, edit: admin, publish: admin && Boolean(env.PROD_DB) });
 }
 
-export async function putContent(request, env, user) {
-  if (!user || !isAdmin(env, user)) return json({ error: 'Admins only' }, 403);
-  const body = await request.json().catch(() => null);
-  const { custom, problems } = checkCustom(body?.custom);
-  if (!custom) return json({ error: problems[0] }, 400);
-  const now = Date.now();
-  const version = Number(body.version) || 0;
-  // (saved over what it was read as, or not at all: two admins at once)
-  const saved = version
-    ? await env.DB.prepare('UPDATE content SET body = ?, version = version + 1, updated_at = ?, updated_by = ? WHERE id = ? AND version = ?').bind(JSON.stringify(custom), now, user.id, ID, version).run()
-    : await env.DB.prepare('INSERT OR IGNORE INTO content (id, body, version, updated_at, updated_by) VALUES (?, ?, 1, ?, ?)').bind(ID, JSON.stringify(custom), now, user.id).run();
-  if (!saved.meta.changes) return json({ error: 'Someone else saved a change first: load it again' }, 409);
-  return json({ ok: true, version: version + 1, custom, problems });
-}
-
-export async function publish(env, user) {
+/**
+ * Staging's content to brutalbuster.com: every table replaced, and the version bumped (its
+ * Worker reads the list again). A prize staging has deleted outright is taken out of
+ * brutalbuster.com's players' collections too (`purge`: catalog.js).
+ */
+export async function publish(env, user, purge) {
   if (!user || !isAdmin(env, user)) return json({ error: 'Admins only' }, 403);
   if (!env.PROD_DB) return json({ error: 'Publishing is from staging' }, 400);
-  const row = await env.DB.prepare('SELECT body FROM content WHERE id = ?').bind(ID).first();
-  if (!row) return json({ error: 'Nothing saved here yet' }, 400);
-  const now = Date.now();
-  // (brutalbuster.com gets the `content` table with the release that brings this code; until then there's nowhere to put it)
-  const ready = await env.PROD_DB.prepare(`SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'content'`).first();
-  if (!ready) return json({ error: 'brutalbuster.com can take this once it’s had the release with uploads in it' }, 409);
-  await env.PROD_DB.prepare(
-    `INSERT INTO content (id, body, version, updated_at, updated_by) VALUES (?, ?, 1, ?, ?)
-     ON CONFLICT (id) DO UPDATE SET body = excluded.body, version = content.version + 1, updated_at = excluded.updated_at, updated_by = excluded.updated_by`,
-  )
-    .bind(ID, row.body, now, user.id)
-    .run();
-  return json({ ok: true });
+  // (brutalbuster.com gets these tables with the release that brings this code)
+  const ready = await env.PROD_DB.prepare(`SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'prize_items'`).first();
+  if (!ready) return json({ error: 'brutalbuster.com can take this once it’s had the release with it in' }, 409);
+  const rows = {};
+  for (const t of [...TABLES, 'content']) rows[t] = (await env.DB.prepare(`SELECT * FROM ${t}`).all()).results;
+  if (!rows.content.length) return json({ error: 'Nothing saved here yet' }, 400);
+  const kept = new Set(rows.prize_items.map((i) => i.id));
+  const gone = (await env.PROD_DB.prepare('SELECT id FROM prize_items').all()).results.map((r) => r.id).filter((id) => !kept.has(id));
+  const before = (await env.PROD_DB.prepare('SELECT version FROM content WHERE id = ?').bind(ID).first())?.version || 0;
+  const writes = [];
+  for (const t of [...TABLES, 'content']) {
+    writes.push(env.PROD_DB.prepare(`DELETE FROM ${t}`));
+    for (const row of rows[t]) {
+      const cols = Object.keys(row);
+      writes.push(env.PROD_DB.prepare(`INSERT INTO ${t} (${cols.join(', ')}) VALUES (${cols.map(() => '?').join(', ')})`).bind(...cols.map((c) => row[c])));
+    }
+  }
+  // (its version past whatever it had, so its Worker and players see the new list)
+  writes.push(env.PROD_DB.prepare('UPDATE content SET version = ? WHERE id = ?').bind(Math.max(before, rows.content[0].version) + 1, ID));
+  await env.PROD_DB.batch(writes);
+  for (const id of gone) await purge(env.PROD_DB, id);
+  return json({ ok: true, removed: gone.length });
 }
 
 // ------------------------------------------------------------------ files
@@ -118,7 +157,7 @@ export async function serveMedia(request, url, env) {
   headers.set('ETag', obj.httpEtag);
   headers.set('Cache-Control', 'public, max-age=31536000, immutable');
   headers.set('X-Content-Type-Options', 'nosniff');
-  headers.set('Access-Control-Allow-Origin', '*'); // (pictures are drawn on canvases: covers.js-style pixel reads)
+  headers.set('Access-Control-Allow-Origin', '*'); // (pictures are drawn on canvases, which need it to read them back)
   headers.set('Accept-Ranges', 'bytes');
   if (range && obj.range) {
     const { offset = 0, length = obj.size - offset } = obj.range;
