@@ -192,36 +192,40 @@
     <!-- Membership card -->
     <section id="card" class="overlay" hidden>
       <div class="card-wrap">
-        <div class="member-card">
-          <div class="mc-top">
-            <span class="mc-brand"><span class="brand-name">BRUTALBUSTER</span> <span class="brand-sub">VIDEO</span></span>
-            <span class="mc-kind">MEMBER</span>
+        <div class="card-side">
+          <div class="member-card">
+            <div class="mc-top">
+              <span class="mc-brand"><span class="brand-name">BRUTALBUSTER</span> <span class="brand-sub">VIDEO</span></span>
+              <span class="mc-kind">MEMBER</span>
+            </div>
+            <div class="mc-mid">
+              <div class="mc-name">Valued Member</div>
+              <div class="mc-no">No. <span class="mc-number"></span></div>
+              <div class="mc-since">Member since <span class="mc-since-date"></span></div>
+            </div>
+            <div class="mc-bottom">
+              <div class="mc-barcode" aria-hidden="true"></div>
+              <div class="mc-tokens"><span class="token-coin" aria-hidden="true"></span><b class="mc-token-count">0</b> tokens</div>
+            </div>
           </div>
-          <div class="mc-mid">
-            <div class="mc-name">Valued Member</div>
-            <div class="mc-no">No. <span class="mc-number"></span></div>
-            <div class="mc-since">Member since <span class="mc-since-date"></span></div>
-          </div>
-          <div class="mc-bottom">
-            <div class="mc-barcode" aria-hidden="true"></div>
-            <div class="mc-tokens"><span class="token-coin" aria-hidden="true"></span><b class="mc-token-count">0</b> tokens</div>
+          <div class="card-panel cp-me">
+            <div class="cp-stats">
+              <div><b class="cp-streak">0</b><span>day streak</span></div>
+              <div><b class="cp-best">0</b><span>best streak</span></div>
+              <div><b class="cp-visits">0</b><span>visits</span></div>
+              <div><b class="cp-hours">0</b><span>in the lounge</span></div>
+            </div>
+            <div class="cp-stamps" aria-label="The last two weeks: the days you came in, and rented a tape"></div>
+            <h3>Earn</h3>
+            <ul class="cp-earn"></ul>
+            <h3>Rental history</h3>
+            <ol class="cp-history"></ol>
+            <button class="btn ghost" data-act="close" type="button">Close <kbd>Q</kbd></button>
           </div>
         </div>
-        <div class="card-panel">
-          <div class="cp-stats">
-            <div><b class="cp-streak">0</b><span>day streak</span></div>
-            <div><b class="cp-best">0</b><span>best streak</span></div>
-            <div><b class="cp-visits">0</b><span>visits</span></div>
-            <div><b class="cp-hours">0</b><span>in the lounge</span></div>
-          </div>
-          <div class="cp-stamps" aria-label="The days you came in"></div>
-          <h3>Earn</h3>
-          <ul class="cp-earn"></ul>
+        <div class="card-panel cp-collection">
           <h3>Prizes</h3>
           <div class="cp-prizes"></div>
-          <h3>Rental history</h3>
-          <ol class="cp-history"></ol>
-          <button class="btn ghost" data-act="close" type="button">Close <kbd>Q</kbd></button>
         </div>
       </div>
     </section>
