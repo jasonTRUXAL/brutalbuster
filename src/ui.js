@@ -529,7 +529,8 @@ export class UI {
     const tier = holder?.tier || 0;
     card.classList.toggle('tier-2', tier === 2);
     card.classList.toggle('tier-3', tier === 3);
-    $('.mc-kind', c).textContent = tier === 3 ? 'PLATINUM MEMBER' : tier === 2 ? 'PREMIUM MEMBER' : 'MEMBER';
+    $('.mc-kind b', c).textContent = tier === 3 ? 'PLATINUM MEMBER' : tier === 2 ? 'PREMIUM MEMBER' : 'MEMBER';
+    this._holo(card);
     $('.mc-name', c).textContent = holder?.name || 'Valued Member';
     $('.mc-number', c).textContent = cardNumber(holder?.memberNo || s.memberNo);
     $('.mc-since-date', c).textContent = new Date(holder?.since || s.since).toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' });
@@ -572,6 +573,31 @@ export class UI {
     list.innerHTML = s.history.length
       ? s.history.map((h) => `<li><span class="t">${escapeHtml(h.title)}</span><span class="m${h.finished ? ' done' : ''}">${h.late ? '<b class="late">LATE</b> ' : ''}${h.finished ? '✓ ' : ''}${hoursMinutes(h.watchSec)}</span></li>`).join('')
       : '<li class="empty">Nothing yet.</li>';
+  }
+
+  /**
+   * A subscriber's holographic card tilts after the pointer, its foil and glare with it
+   * (style.css, the --rx/--ry/--mx/--my it sets); left alone, it sways by itself.
+   */
+  _holo(card) {
+    if (card.dataset.holo) return;
+    card.dataset.holo = '1';
+    const vars = ['--rx', '--ry', '--mx', '--my'];
+    card.addEventListener('pointermove', (e) => {
+      if (!card.matches('.tier-2, .tier-3') || e.pointerType === 'touch') return;
+      const r = card.getBoundingClientRect();
+      const x = Math.min(1, Math.max(0, (e.clientX - r.left) / r.width));
+      const y = Math.min(1, Math.max(0, (e.clientY - r.top) / r.height));
+      card.classList.add('tilting');
+      card.style.setProperty('--ry', `${((x - 0.5) * 22).toFixed(2)}deg`);
+      card.style.setProperty('--rx', `${((0.5 - y) * 16).toFixed(2)}deg`);
+      card.style.setProperty('--mx', `${(x * 100).toFixed(1)}%`);
+      card.style.setProperty('--my', `${(y * 100).toFixed(1)}%`);
+    });
+    card.addEventListener('pointerleave', () => {
+      card.classList.remove('tilting');
+      for (const v of vars) card.style.removeProperty(v);
+    });
   }
 
   /**
