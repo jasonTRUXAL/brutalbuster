@@ -790,7 +790,7 @@ body.drag-look #crosshair { display: none; }
   grid-template-columns: clamp(300px, 28vw, 400px) minmax(0, 1fr);
   gap: 18px;
 }
-.card-side { display: flex; flex-direction: column; gap: 18px; min-height: 0; }
+.card-side { display: flex; flex-direction: column; gap: 18px; min-height: 0; container-type: inline-size; }
 .cp-me { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 .cp-collection { min-height: 0; }
 .cp-me, .cp-collection, .cp-history { scrollbar-width: none; }
@@ -799,7 +799,7 @@ body.drag-look #crosshair { display: none; }
 .member-card {
   aspect-ratio: 85.6 / 54;
   border-radius: 18px;
-  padding: 18px 20px;
+  padding: 4.5cqw 5cqw; /* (its lettering scales with the card: cqw, a hundredth of the column's width) */
   display: flex;
   flex-direction: column;
   justify-content: space-between;
@@ -813,32 +813,101 @@ body.drag-look #crosshair { display: none; }
   animation: cardIn 0.45s cubic-bezier(0.2, 0.8, 0.2, 1);
 }
 @keyframes cardIn { from { opacity: 0; transform: translateY(16px) rotate(-6deg); } }
-/* a Tier 2 (PREMIUM) or Tier 3 (PLATINUM) subscriber's card: a sheen sweeps across it now and then */
+/* A Tier 2 (PREMIUM) or Tier 3 (PLATINUM) subscriber's card is a holographic one: it tilts
+   after the pointer (or sways by itself), a foil shifts with the tilt, a glare follows the
+   pointer, stars twinkle, a sheen sweeps across now and then, and its badge is metal.
+   Premium is gold on navy; Platinum, platinum on black. (ui.js _holo() sets the tilt.) */
+@property --rx { syntax: '<angle>'; inherits: true; initial-value: 0deg; }
+@property --ry { syntax: '<angle>'; inherits: true; initial-value: 0deg; }
+@property --mx { syntax: '<percentage>'; inherits: true; initial-value: 50%; }
+@property --my { syntax: '<percentage>'; inherits: true; initial-value: 50%; }
 .member-card { position: relative; overflow: hidden; }
+.mc-foil, .mc-glare, .mc-sparkles { display: none; position: absolute; inset: 0; border-radius: inherit; pointer-events: none; }
+.member-card > :not(.mc-foil, .mc-glare, .mc-sparkles) { position: relative; z-index: 1; }
+.member-card.tier-2, .member-card.tier-3 {
+  transform: perspective(900px) rotateX(var(--rx)) rotateY(var(--ry)) rotate(-1.5deg);
+  transition: transform 0.2s ease-out;
+  animation: cardIn 0.45s cubic-bezier(0.2, 0.8, 0.2, 1), sway 7s ease-in-out 0.45s infinite;
+}
+.member-card.tilting { animation: none; }
+@keyframes sway {
+  0%, 100% { --rx: 3deg; --ry: -7deg; --mx: 25%; --my: 30%; }
+  50% { --rx: -3deg; --ry: 7deg; --mx: 75%; --my: 70%; }
+}
+.member-card.tier-2 {
+  background:
+    linear-gradient(115deg, transparent 52%, rgba(255, 255, 255, 0.3) 56%, transparent 64%),
+    linear-gradient(170deg, transparent 0 27%, #16205a 27% 100%),
+    linear-gradient(100deg, #fff3b0, #e0a521 28%, #fff4b8 48%, #c58a10 72%, #ffe27a);
+  box-shadow: 0 24px 70px rgba(0, 0, 0, 0.55), 0 0 34px rgba(255, 198, 26, 0.35), inset 0 0 0 2px rgba(255, 226, 122, 0.7);
+}
+.member-card.tier-3 {
+  background:
+    linear-gradient(115deg, transparent 52%, rgba(255, 255, 255, 0.3) 56%, transparent 64%),
+    linear-gradient(170deg, transparent 0 27%, #111218 27% 100%),
+    linear-gradient(100deg, #f4f5f8, #b4b8c4 28%, #ffffff 48%, #959aa8 72%, #e6e8ee);
+  box-shadow: 0 24px 70px rgba(0, 0, 0, 0.55), 0 0 40px rgba(190, 215, 255, 0.4), inset 0 0 0 2px rgba(235, 240, 255, 0.8);
+}
+.tier-2 .mc-foil, .tier-3 .mc-foil, .tier-2 .mc-glare, .tier-3 .mc-glare, .tier-2 .mc-sparkles, .tier-3 .mc-sparkles { display: block; z-index: 2; }
+/* the foil: bands of colour that slide as the card tilts, and fine diagonal lines */
+.mc-foil {
+  mix-blend-mode: screen;
+  opacity: 0.28;
+  background:
+    repeating-linear-gradient(115deg, rgba(255, 255, 255, 0.06) 0 1px, transparent 1px 4px),
+    linear-gradient(115deg, transparent 30%, #ff6ec7 38%, #ffd36e 43%, #74ffb0 48%, #6ec8ff 53%, #b38cff 58%, transparent 66%);
+  background-size: 100% 100%, 250% 250%;
+  background-position: 0 0, var(--mx) var(--my);
+}
+.tier-2 .mc-foil { background-image: repeating-linear-gradient(115deg, rgba(255, 255, 255, 0.06) 0 1px, transparent 1px 4px), linear-gradient(115deg, transparent 30%, #ffb347 38%, #fff0a0 45%, #ff8fa3 52%, #ffd36e 58%, transparent 66%); }
+.mc-glare { mix-blend-mode: soft-light; background: radial-gradient(circle at var(--mx) var(--my), rgba(255, 255, 255, 0.8), rgba(255, 255, 255, 0) 50%); }
+/* stars that twinkle, each in its own time */
+.mc-sparkles i { position: absolute; width: 14px; height: 14px; opacity: 0; animation: twinkle 2.6s ease-in-out infinite; }
+.mc-sparkles i::before { content: ''; position: absolute; inset: 0; background: #fff6cf; clip-path: polygon(50% 0, 60% 40%, 100% 50%, 60% 60%, 50% 100%, 40% 60%, 0 50%, 40% 40%); filter: drop-shadow(0 0 4px #ffd84a); }
+.tier-3 .mc-sparkles i::before { background: #fff; filter: drop-shadow(0 0 4px #bfe0ff); }
+@keyframes twinkle { 0%, 100% { opacity: 0; transform: scale(0.3) rotate(0deg); } 45% { opacity: 1; transform: scale(1) rotate(45deg); } 60% { opacity: 0.9; } }
+/* now and then a sheen sweeps right across */
 .member-card.tier-2::after, .member-card.tier-3::after {
   content: '';
   position: absolute;
+  z-index: 3;
   inset: -20% -10%;
-  background: linear-gradient(105deg, transparent 38%, rgba(255, 236, 170, 0.5) 48%, rgba(255, 255, 255, 0.75) 50%, rgba(255, 236, 170, 0.5) 52%, transparent 62%);
+  background: linear-gradient(105deg, transparent 38%, rgba(255, 236, 170, 0.6) 47%, rgba(255, 255, 255, 0.9) 50%, rgba(255, 236, 170, 0.6) 53%, transparent 62%);
   transform: translateX(-110%);
-  animation: sheen 5s ease-in-out infinite;
+  animation: sheen 4.5s ease-in-out infinite;
   pointer-events: none;
 }
-.member-card.tier-3::after { background: linear-gradient(105deg, transparent 38%, rgba(214, 228, 255, 0.55) 48%, rgba(255, 255, 255, 0.85) 50%, rgba(214, 228, 255, 0.55) 52%, transparent 62%); }
-.member-card.tier-2 .mc-kind, .member-card.tier-3 .mc-kind { box-shadow: 0 0 10px rgba(255, 198, 26, 0.45); }
-@keyframes sheen { 0%, 55% { transform: translateX(-110%); } 100% { transform: translateX(110%); } }
-@media (prefers-reduced-motion: reduce) { .member-card::after { animation: none; opacity: 0; } }
-.mc-top { display: flex; justify-content: space-between; align-items: baseline; font: 400 1.5rem/1 var(--display); letter-spacing: 0.06em; }
+.member-card.tier-3::after { background: linear-gradient(105deg, transparent 38%, rgba(214, 228, 255, 0.65) 47%, rgba(255, 255, 255, 0.95) 50%, rgba(214, 228, 255, 0.65) 53%, transparent 62%); }
+@keyframes sheen { 0%, 60% { transform: translateX(-110%); } 100% { transform: translateX(110%); } }
+/* the badge: metal letters that catch the light */
+.tier-2 .mc-kind, .tier-3 .mc-kind { border: 1px solid currentColor; box-shadow: 0 0 12px rgba(255, 198, 26, 0.55); }
+.tier-3 .mc-kind { box-shadow: 0 0 14px rgba(200, 225, 255, 0.65); }
+.tier-2 .mc-kind b, .tier-3 .mc-kind b {
+  font-weight: 400;
+  color: transparent;
+  background: linear-gradient(90deg, #c58a10, #fff4b8 25%, #e0a521 50%, #fff4b8 75%, #c58a10) 0 0 / 200% 100%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  animation: metal 3s linear infinite;
+}
+.tier-3 .mc-kind b { background-image: linear-gradient(90deg, #9da1ad, #ffffff 25%, #c8ccd6 50%, #ffffff 75%, #9da1ad); }
+@keyframes metal { to { background-position: -200% 0; } }
+@media (prefers-reduced-motion: reduce) {
+  .member-card.tier-2, .member-card.tier-3, .member-card::after, .mc-sparkles i, .mc-kind b { animation: none !important; }
+  .member-card::after { opacity: 0; }
+  .mc-sparkles i { opacity: 0.8; }
+}
+.mc-top { display: flex; justify-content: space-between; align-items: baseline; gap: 2cqw; font: 400 6cqw/1 var(--display); letter-spacing: 0.06em; white-space: nowrap; }
 .mc-brand .brand-sub { font-size: 0.7em; }
-.mc-kind { padding: 2px 8px; border-radius: 6px; background: var(--navy-deep); color: var(--yellow); font-size: 0.8em; }
+.mc-kind { padding: 0.12em 0.45em; border-radius: 6px; background: var(--navy-deep); color: var(--yellow); font-size: 0.72em; }
 .mc-mid { color: #fff; }
-.mc-name { font: 400 1.8rem/1 var(--display); letter-spacing: 0.05em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mc-name { font: 400 7.2cqw/1 var(--display); letter-spacing: 0.05em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .mc-row { display: flex; justify-content: space-between; align-items: flex-end; gap: 10px; }
-.mc-no, .mc-since { font: 1.05rem/1.2 var(--mono); color: #cfd6ff; }
+.mc-no, .mc-since { font: 4.2cqw/1.2 var(--mono); color: #cfd6ff; white-space: nowrap; }
 /* the barcode: the card's whole width, so each bar's wide enough for a phone to read */
-.mc-barcode { height: 30px; padding: 3px 0; border-radius: 4px; background: #fff; color: #111; }
+.mc-barcode { height: 7.5cqw; padding: 3px 0; border-radius: 4px; background: #fff; color: #111; }
 .mc-barcode svg { display: block; width: 100%; height: 100%; shape-rendering: crispEdges; }
-.mc-tokens { flex: none; color: #fff; font: 400 1.5rem/1 var(--display); letter-spacing: 0.04em; }
+.mc-tokens { flex: none; color: #fff; font: 400 6cqw/1 var(--display); letter-spacing: 0.04em; }
 .mc-tokens b { font-weight: 400; color: var(--yellow); }
 
 .card-panel {
