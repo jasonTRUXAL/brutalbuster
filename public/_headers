@@ -1,0 +1,6 @@
+# Cloudflare reads this file (it isn't served): rules for the headers of the static files.
+# Everything else is checked for changes on each visit (Cloudflare's default), so a restock
+# shows up straight away. Vite's build output has its content hash in the name, so it
+# never changes and can be kept for a year.
+/assets/*
+  Cache-Control: public, max-age=31536000, immutable

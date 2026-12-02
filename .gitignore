@@ -13,3 +13,6 @@ playwright-report/
 
 # written by the deploy for the hourly check (scripts/check-new.mjs)
 public/feed-seen.json
+
+# Wrangler's local state (wrangler dev)
+.wrangler/

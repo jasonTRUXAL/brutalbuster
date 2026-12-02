@@ -1,6 +1,6 @@
 # Your own art, prizes, boards and radio
 
-The site is static (GitHub Pages), so there's no upload button on the site itself. To add
+The site is static (for now: uploads from the site itself are planned), so there's no upload button on the site itself. To add
 something:
 
 1. On GitHub, open the repo's **`public/custom/`** folder, then **Add file → Upload files**,
