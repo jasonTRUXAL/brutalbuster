@@ -2,6 +2,11 @@
 import { escapeHtml, makeCanvas } from './util.js';
 import { shelfName, synopsis } from './catalog.js';
 import { mountGamePanel } from './arcade-ui.js';
+import { barcodeSvg } from './barcode.js';
+import { cardNumber } from './membership.js';
+
+/** What the membership card's barcode says, scanned. */
+const BARCODE = 'Created by Lavarinth';
 
 /** A little VHS cassette (the streak stamps: a day you rented a tape). */
 const CASSETTE =
@@ -513,10 +518,23 @@ export class UI {
   }
 
   /** Fill in the membership card from the member's state (see membership.js). */
-  showCard(s, { rewards, now = Date.now() }) {
+  /**
+   * The membership card (`s`: membership.js's state). `holder`: a member's Twitch account
+   * (account.js): their name, number, since they followed the channel, and their sub tier
+   * (Tier 2: PREMIUM, Tier 3: PLATINUM, with a shimmer). A guest's is a Valued Member's.
+   */
+  showCard(s, { rewards, holder = null, now = Date.now() }) {
     const c = this.card;
-    $('.mc-number', c).textContent = s.memberNo.replace(/(\d{4})(\d{4})/, '$1 $2');
-    $('.mc-since-date', c).textContent = new Date(s.since).toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' });
+    const card = $('.member-card', c);
+    const tier = holder?.tier || 0;
+    card.classList.toggle('tier-2', tier === 2);
+    card.classList.toggle('tier-3', tier === 3);
+    $('.mc-kind', c).textContent = tier === 3 ? 'PLATINUM MEMBER' : tier === 2 ? 'PREMIUM MEMBER' : 'MEMBER';
+    $('.mc-name', c).textContent = holder?.name || 'Valued Member';
+    $('.mc-number', c).textContent = cardNumber(holder?.memberNo || s.memberNo);
+    $('.mc-since-date', c).textContent = new Date(holder?.since || s.since).toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' });
+    const code = $('.mc-barcode', c);
+    if (!code.firstChild) code.innerHTML = barcodeSvg(BARCODE);
     $('.mc-token-count', c).textContent = String(s.tokens);
     $('.cp-streak', c).textContent = String(s.streak);
     $('.cp-best', c).textContent = String(s.best);
@@ -616,7 +634,7 @@ export class UI {
       <div class="c">OPEN 24 HOURS</div>
       <hr>
       <div class="row"><span>${date(now)}</span><span>${time}</span></div>
-      <div class="row"><span>MEMBER</span><span>#${escapeHtml(memberNo.replace(/(\d{4})(\d{4})/, '$1 $2'))}</span></div>
+      <div class="row"><span>MEMBER</span><span>#${escapeHtml(cardNumber(memberNo))}</span></div>
       <hr>
       <div class="title">${escapeHtml(video.title)}</div>
       <div>${escapeHtml(aisle || '')}${video.duration ? ` · ${escapeHtml(video.duration)}` : ''}</div>
