@@ -33,11 +33,27 @@
         "--port",
         "8787",
         "--var",
-        "SITE:http://localhost:8787"
+        "SITE:http://localhost:8787",
+        "--var",
+        "ADMINS:*"
       ],
       "port": 8787,
       "env": {
         "CLOUDFLARE_LOAD_DEV_VARS_FROM_DOT_ENV": "false"
+      }
+    },
+    {
+      "name": "brutalbuster-member",
+      "runtimeExecutable": "npx",
+      "runtimeArgs": [
+        "vite",
+        "--port",
+        "5174",
+        "--strictPort"
+      ],
+      "port": 5174,
+      "env": {
+        "BB_API": "http://localhost:8787"
       }
     }
   ]

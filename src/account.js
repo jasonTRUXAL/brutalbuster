@@ -1,21 +1,22 @@
-// Who's visiting, and where their progress is kept. Members sign in with Twitch, and the
-// membership card, prizes, car and front-door keys (SAVE_KEYS in saves.js) are saved
-// with their account by the store's Worker (worker/index.js), so they carry over to any
-// browser or phone. Guests keep them in sessionStorage: they last while the tab's open
-// and are gone once the browser closes.
+// Who's visiting, and where their progress is kept. Members sign in with Twitch, and their
+// progress is kept with their account by the store's Worker (worker/index.js), so it
+// carries over to any browser or phone: the car and front-door keys (SAVE_KEYS in
+// saves.js) are saved from here, and the membership card and prizes (SERVER_KEYS) are the
+// server's to change (economy-client.js). Guests keep it all in sessionStorage: it lasts
+// while the tab's open and is gone once the browser closes.
 //
 // Either way the game sees the same thing it always has: a `storage` with getItem /
 // setItem / removeItem. Where there's no API (the old GitHub Pages address, `npm run dev`
 // without the Worker) there's no sign-in, and everyone's a guest.
 import { fetchEarly } from './util.js';
-import { SAVE_KEYS } from './saves.js';
+import { SAVE_KEYS, SERVER_KEYS } from './saves.js';
 
 const API = new URL('api/', location.href);
 const SAVE_DELAY = 1500; // ms: changes close together go up as one save
 
 /**
  * Asks the server who this is. Resolves to
- *   { available, user: { id, login, name, avatar } | null, storage }
+ *   { available, user: { id, login, name, avatar, admin } | null, storage }
  * and never throws: anything unexpected means no accounts, everyone's a guest.
  */
 export async function loadAccount() {
@@ -57,7 +58,7 @@ export async function signOut(storage) {
 // cleared rather than carried into an account.
 function forgetOldSaves() {
   try {
-    for (const key of SAVE_KEYS) localStorage.removeItem(key);
+    for (const key of [...SAVE_KEYS, ...SERVER_KEYS]) localStorage.removeItem(key);
   } catch {
     // (storage blocked)
   }

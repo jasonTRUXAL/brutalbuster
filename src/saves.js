@@ -3,8 +3,17 @@
 // each may be. Shared by the browser (account.js) and the Worker (worker/), so it's pure:
 // no DOM, no Node, no Workers APIs.
 
-/** Progress, kept with your Twitch account (or, as a guest, only until the browser closes). */
-export const SAVE_KEYS = ['bb.member', 'bb.prizes', 'bb.car', 'bb.frontDoor'];
+/**
+ * Progress the game saves as it likes: kept with your Twitch account (or, as a guest,
+ * only until the browser closes).
+ */
+export const SAVE_KEYS = ['bb.car', 'bb.frontDoor'];
+
+/**
+ * The membership card and prize collection: for a member, only the server changes these
+ * (economy.js, through POST /api/act), so they can't be saved from the browser.
+ */
+export const SERVER_KEYS = ['bb.member', 'bb.prizes'];
 
 /** The most one key's value may hold (characters). The membership card is a few KB. */
 export const MAX_VALUE = 64 * 1024;

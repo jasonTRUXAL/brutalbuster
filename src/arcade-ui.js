@@ -38,7 +38,7 @@ function gachaPanel(el, game, isTouch) {
       result.innerHTML = brokeLine();
     } else if (game.result) {
       result.hidden = false;
-      result.innerHTML = `<span class="pp-dot" style="background:${escapeHtml(game.result.color)}"></span>${wonLine(game.result) || `A <b>${escapeHtml(game.result.colorName)}</b> capsule!`}`;
+      result.innerHTML = `<span class="pp-dot" style="background:${escapeHtml(game.result.color)}"></span>${wonLine(game.result) || (game.result.error ? escapeHtml(game.result.error) : `A <b>${escapeHtml(game.result.colorName)}</b> capsule!`)}`;
     } else result.hidden = true;
     meta.textContent = `${game.capsulesLeft} left${game.restocked ? ' · restocked!' : ''}`;
   };

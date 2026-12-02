@@ -108,6 +108,7 @@ export function buildPrizeCorner({ root, B, mat, plan, colliders, boards = [], t
   const day = dayNumber() + preview;
   const trying = tryBoard && makeCustomBoard(day, tryBoard);
   const board = trying?.check.ok ? trying : boardFor(day, boards);
+  if (board === trying) board.trial = true; // (being tried out: its drops are free, and win nothing)
   const lx = -W / 2 + DIM.WALL_UNIT + 0.62;
   const lz = D / 2 - 0.42;
   // what each slot pays (the same all day), standing in front of it

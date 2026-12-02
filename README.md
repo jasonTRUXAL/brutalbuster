@@ -237,6 +237,8 @@ To try the build on Cloudflare's runtime locally: `npm run build`, then `npx wra
 
 **Accounts (Sign in with Twitch).** The store's Worker (`worker/`) signs members in with Twitch and keeps their progress in a D1 database (`migrations/`); guests' progress lasts until the browser closes. It needs a Twitch app (dev.twitch.tv/console, with the redirect URLs `https://brutalbuster.com/api/auth/callback`, `https://staging.brutalbuster.com/api/auth/callback` and `http://localhost:8787/api/auth/callback`): its Client ID goes in `wrangler.jsonc` (`TWITCH_CLIENT_ID`), its secret in Cloudflare for each Worker (Workers & Pages → brutalbuster, and brutalbuster-staging → Settings → Variables and Secrets → `TWITCH_CLIENT_SECRET`) and, to sign in locally, in a git-ignored `.dev.vars` file (`TWITCH_CLIENT_SECRET=…`). Without them the store works as before, with everyone a guest. The deploy token also needs **D1 Edit**, to apply new migrations.
 
+**Tokens and prizes are the server's call** for members: the game sends what happened (a visit, a rental, a play at a machine) to `POST /api/act`, and the Worker works out what it earns or wins with the same rules the game uses for guests (`src/economy.js`), keeps the result, and logs every token and prize (the `ledger` table). Admin mode's Testing tab works for members only if their Twitch user id is in `ADMINS` (`wrangler.jsonc`; staging lets everyone). To play as a member with the dev hooks: `npm run preview:cf` in one terminal, `BB_API=http://localhost:8787 npm run dev` in another.
+
 ## What's next
 
 - **The lounge VCR.** Possible next steps: a "rewinding…" pause, or picking up where you left off.
