@@ -23,8 +23,8 @@ import { StoreAudio } from './audio.js';
 import { DebugOverlay } from './debug.js';
 import { loadCustom, customUrl } from './custom.js';
 import { adminEnabled, setAdminEnabled, tryBoard, AdminPanel } from './admin.js';
-import { PRICES, FILLER_PRIZES, customPrizes, prizePools, Collection } from './rewards.js';
-import { boardFor } from './droppings-physics.js';
+import { PRICES, prizeContent, prizePools, setProgress, Collection } from './rewards.js';
+import { boardFor, dateOf, dayNumber } from './droppings-physics.js';
 import { Economy } from './economy-client.js';
 import { prizePicture } from './prize-models.js';
 import { applyCustomArt } from './prizes.js';
@@ -156,7 +156,11 @@ async function main() {
   const custom = await customFile;
   let admin = adminEnabled(params); // (?admin, or Ctrl+Shift+A: admin.js)
   const boards = Array.isArray(custom.boards) ? custom.boards : [];
-  const pools = prizePools(custom.prizes); // what each prize-corner machine gives (rewards.js)
+  // what each prize-corner machine gives today (rewards.js): the sets in it, yours from custom.json or the built-in ones
+  const prizeStock = prizeContent(custom);
+  for (const p of prizeStock.problems) console.warn(`[custom] ${p}`);
+  const today = dayNumber();
+  const pools = prizePools(prizeStock, dateOf(today));
   const feature = featureFor(catalog.videos); // tonight's film at the drive-in
   const store = buildStore(scene, plan, catalog, { season, phase: timeParam || phaseFor(new Date()), boards, tryBoard: admin ? tryBoard() : null, droppingsPool: pools.droppings, feature });
   mark('store built');
@@ -249,7 +253,7 @@ async function main() {
   if ('onError' in storage) storage.onError = (note) => ui.notice(note);
   const member = new Membership({ storage }).load();
   const collection = new Collection(storage); // the prizes you've won (rewards.js)
-  const known = new Map([...FILLER_PRIZES, ...customPrizes(custom.prizes)].map((p) => [p.id, p])); // every prize there is, by id
+  const known = prizeStock.prizes; // every prize there is, by id
   // every token and prize goes through here (economy-client.js): decided in this browser for
   // a guest, by the server for a member
   const shownBoard = store.prizes.droppings?.board;
@@ -257,7 +261,7 @@ async function main() {
     member,
     collection,
     remote: Boolean(account.user),
-    context: () => ({ pools, prizes: [...known.values()], board: (day) => (day === shownBoard?.day && !shownBoard.trial ? shownBoard : boardFor(day, boards)) }),
+    context: () => ({ pools: (day) => (day === today ? pools : prizePools(prizeStock, dateOf(day))), sets: prizeStock.sets, prizes: known, board: (day) => (day === shownBoard?.day && !shownBoard.trial ? shownBoard : boardFor(day, boards)) }),
   });
   if (account.user) economy.onError = (note) => ui.notice(note);
   /** A tape, as the card keeps it. */
@@ -804,7 +808,7 @@ async function main() {
   function openAdmin() {
     if (!admin) return;
     if (mode === 'inspect') putBack(false);
-    adminPanel ??= new AdminPanel({ onClose: () => closeAdmin(true), onOff: adminOff, renderer, pools, testing });
+    adminPanel ??= new AdminPanel({ onClose: () => closeAdmin(true), onOff: adminOff, renderer, pools, content: prizeStock, testing });
     setMode('admin');
     controls.unlock();
     adminPanel.open();
@@ -840,7 +844,37 @@ async function main() {
     setMode('card');
     controls.unlock();
     ui.showCard(member.state, { rewards: REWARDS });
-    ui.showPrizes(collection.list(), (id) => known.has(id) && prizePicture(known.get(id), renderer));
+    showCollection();
+  }
+
+  /**
+   * The card's prizes, a set at a time: the sets in the machines now and any you've a piece
+   * of, then everything else you've won. A whole set can be turned in for a premium prize.
+   */
+  function showCollection() {
+    const live = new Set(Object.values(pools).flatMap((p) => p.sets));
+    const inSets = new Set();
+    const named = (id) => known.get(id)?.name || id;
+    const sets = prizeStock.sets
+      .filter((s) => live.has(s.id) || s.pieces.some((id) => collection.count(id)))
+      .map((s) => {
+        s.pieces.forEach((id) => inSets.add(id));
+        return { id: s.id, name: s.name, pieces: s.pieces.map((id) => ({ id, name: named(id), count: collection.count(id) })), premiums: s.premiums.map(named), complete: setProgress(s, collection).complete };
+      });
+    const others = collection.list().filter((it) => !inSets.has(it.id)).map((it) => ({ id: it.id, name: named(it.id), count: it.count }));
+    ui.showCollection({ sets, others, picture: (id) => known.has(id) && prizePicture(known.get(id), renderer), onTurnIn: turnIn });
+  }
+
+  /** Swap a whole set for one of its premium prizes (economy.js: the server's call, for a member). */
+  function turnIn(id) {
+    economy.turnIn(id).then((r) => {
+      if (r.error) ui.notice(r.error);
+      else {
+        ui.notice(`${r.prize.name}${r.count > 1 ? ` (×${r.count})` : ''}`, 'SET TURNED IN');
+        window.dispatchEvent(new CustomEvent('bb:prize', { detail: { kind: 'turn-in', set: r.set, prize: r.prize, count: r.count } }));
+      }
+      if (mode === 'card') showCollection();
+    });
   }
 
   /** Walk to a tape and pick it up (a copy that's on a shelf, not one you've taken). */

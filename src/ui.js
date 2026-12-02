@@ -550,18 +550,45 @@ export class UI {
    * The card's Prizes: `items` [{ id, name, type, count }], and `picture(id)`, a promise of
    * each one's thumbnail (filled in as they come).
    */
-  showPrizes(items, picture) {
+  /**
+   * The card's prizes, a set at a time: `sets` ({ id, name, pieces: [{ id, name, count }],
+   * premiums: [names], complete }), each piece you're missing dimmed, and Turn in once
+   * you've the lot (a second press to be sure: `onTurnIn(id)`). `others`: the rest of what
+   * you've won (premiums, pieces of sets that are gone).
+   */
+  showCollection({ sets, others, picture, onTurnIn }) {
     const box = $('.cp-prizes', this.card);
-    if (!items.length) {
-      box.innerHTML = '<p class="cp-empty">Nothing yet.</p>';
-      return;
-    }
-    box.innerHTML = items
-      .map((it) => `<figure data-id="${escapeHtml(it.id)}"><span class="cp-pic"></span><figcaption>${escapeHtml(it.name)}${it.count > 1 ? ` <b>×${it.count}</b>` : ''}</figcaption></figure>`)
-      .join('');
+    const fig = (p) =>
+      `<figure data-id="${escapeHtml(p.id)}"${p.count ? '' : ' class="missing"'}><span class="cp-pic">${p.count > 1 ? `<b>×${p.count}</b>` : ''}</span><figcaption>${escapeHtml(p.name)}</figcaption></figure>`;
+    const html = sets.map(
+      (s) => `<section class="cp-set">
+        <header><b>${escapeHtml(s.name)}</b><span>${s.pieces.filter((p) => p.count).length}/${s.pieces.length}</span>${s.complete ? `<button class="btn primary" type="button" data-turnin="${escapeHtml(s.id)}">Turn in</button>` : ''}</header>
+        <div class="cp-grid">${s.pieces.map(fig).join('')}</div>
+        <p class="cp-for">★ ${s.premiums.map(escapeHtml).join(' or ')}</p>
+      </section>`,
+    );
+    if (others.length) html.push(`<section class="cp-set"><header><b>Also won</b></header><div class="cp-grid">${others.map(fig).join('')}</div></section>`);
+    box.innerHTML = html.join('') || '<p class="cp-empty">Nothing yet.</p>';
     box.querySelectorAll('figure').forEach((f) => {
       picture(f.dataset.id)?.then((url) => {
         if (url) f.querySelector('.cp-pic').style.backgroundImage = `url(${url})`;
+      });
+    });
+    box.querySelectorAll('[data-turnin]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        if (btn.disabled) return;
+        if (!btn.classList.contains('armed')) {
+          btn.classList.add('armed');
+          btn.textContent = 'Swap them?';
+          setTimeout(() => {
+            btn.classList.remove('armed');
+            if (!btn.disabled) btn.textContent = 'Turn in';
+          }, 4000);
+          return;
+        }
+        btn.disabled = true;
+        btn.textContent = 'Turning in…';
+        onTurnIn(btn.dataset.turnin);
       });
     });
   }

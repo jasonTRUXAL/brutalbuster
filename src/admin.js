@@ -4,13 +4,15 @@
 // upload (public/custom/), and "Try it" previews only in this browser.
 //   - Moose Droppings board editor: place nails, check the board the way the daily ones
 //     are checked, drop test balls, try it at the stall, copy it for custom.json.
+//   - Prizes: preview a picture or model as a prize, see what each machine has today, and
+//     make a set (its pieces, its premiums, when it's in) to copy into custom.json.
 //   - Templates: the filler art at the right sizes, to paint over.
 //   - Testing: set this browser's own state for trying things by hand (the front door,
 //     tokens, prizes, the rental's due time, the visit streak, the sky). It changes only
 //     what's kept in this browser, through the `testing` hooks main.js hands the panel.
 import { BOARD, MIN_GAP, cleanPins, createWorld, dateOf, dayNumber, drop, generateBoard, makeCustomBoard, step, PATTERNS } from './droppings-physics.js';
 import { fillerArt, ART_SIZES } from './prizes.js';
-import { MACHINES } from './rewards.js';
+import { MACHINES, customSets } from './rewards.js';
 import { prizeRender } from './prize-models.js';
 import { escapeHtml } from './util.js';
 
@@ -50,6 +52,9 @@ export function tryBoard() {
   }
 }
 
+/** A name as an id: "Mario Party!" → "mario-party". */
+const slugOf = (name) => String(name).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+
 const THEME_COLORS = { tape: '#e3262c', snack: '#1fa64a', game: '#f2c200', tv: '#2a63d8', rare: '#ffcf33' };
 const K = 640; // pixels per metre in the editor
 const M = 0.02; // margin round the play area (m)
@@ -57,13 +62,17 @@ const TOP = BOARD.dropY + 0.05;
 const BOTTOM = BOARD.slots.y0 - 0.02;
 
 export class AdminPanel {
-  /** `renderer`: for prize previews; `pools`: what each machine gives now (rewards.js prizePools). */
-  /** `testing`: { status(), run(action, arg) } from main.js, for the Testing tab. */
-  constructor({ onClose, onOff, renderer, pools, testing }) {
+  /**
+   * `renderer`: for prize previews; `pools`: what each machine gives now (rewards.js
+   * prizePools); `content`: every prize and set (rewards.js prizeContent).
+   * `testing`: { status(), run(action, arg) } from main.js, for the Testing tab.
+   */
+  constructor({ onClose, onOff, renderer, pools, content, testing }) {
     this.onClose = onClose;
     this.onOff = onOff;
     this.renderer = renderer;
     this.pools = pools;
+    this.content = content;
     this.testing = testing;
     this.el = document.createElement('section');
     this.el.id = 'admin';
@@ -109,12 +118,21 @@ export class AdminPanel {
             <label>Picture (PNG with a see-through background) or model (GLB) <input class="ap-file" type="file" accept=".png,.jpg,.jpeg,.webp,.glb"></label>
             <label>It's a <select class="ap-type"><option value="sticker">sticker</option><option value="pin">pin</option><option value="figurine">figurine (GLB)</option></select></label>
             <label>Name <input class="ap-name" maxlength="60" placeholder="Moose sticker"></label>
-            <label class="ap-check"><input class="ap-rare" type="checkbox"> Rare (the jackpot; now and then from a capsule machine)</label>
             <p class="ap-where"></p>
             <div class="ab-row"><button class="btn" data-act="prize-copy" type="button" disabled>Copy for custom.json</button></div>
             <textarea class="ap-out ab-out" readonly hidden></textarea>
-            <h3>What the machines give now</h3>
+            <h3>What the machines have today</h3>
             <div class="ap-pools"></div>
+            <h3>Make a set</h3>
+            <p class="ap-help">A machine gives its sets' pieces; turning in one of each swaps them for a premium (so does the Moose Droppings jackpot). Name the prizes in custom.json first.</p>
+            <label>Name <input class="as-name" maxlength="60" placeholder="Shenmue"></label>
+            <label>Machine <select class="as-machine">${Object.keys(MACHINES).map((m) => `<option value="${m}">${MACHINE_NAMES[m]} (${MACHINES[m]}s)</option>`).join('')}</select></label>
+            <fieldset class="as-pick"><legend>Pieces</legend><div class="as-pieces"></div></fieldset>
+            <fieldset class="as-pick"><legend>Premiums (for turning it in)</legend><div class="as-premiums"></div></fieldset>
+            <div class="ab-row"><label>In from <input class="as-from" type="date"></label><label>until <input class="as-until" type="date"></label></div>
+            <p class="as-check"></p>
+            <div class="ab-row"><button class="btn" data-act="set-copy" type="button" disabled>Copy for custom.json</button></div>
+            <textarea class="as-out ab-out" readonly hidden></textarea>
           </div>
         </div>
         <div class="admin-body" data-page="templates" hidden>
@@ -241,6 +259,7 @@ export class AdminPanel {
       else if (act === 'untry') this._untry();
       else if (act === 'copy') this._copy();
       else if (act === 'prize-copy') this._prizeCopy();
+      else if (act === 'set-copy') this._setCopy();
     });
     this.canvas.addEventListener('click', (e) => {
       const r = this.canvas.getBoundingClientRect();
@@ -452,15 +471,21 @@ export class AdminPanel {
 
   _prizes() {
     const $ = (s) => this.el.querySelector(s);
-    $('.ap-pools').innerHTML = Object.keys(MACHINES)
-      .map((m) => {
-        const pool = this.pools?.[m];
-        const names = [...new Set([...(pool?.regular || []), ...(pool?.rare || [])].map((p) => `${escapeHtml(p.name)}${p.rare ? ' ★' : ''}`))];
-        return `<p><b>${MACHINE_NAMES[m]}</b> (${MACHINES[m]}s): ${names.join(', ') || 'nothing'}</p>`;
-      })
-      .join('');
+    const sets = new Map((this.content?.sets || []).map((s) => [s.id, s]));
+    $('.ap-pools').innerHTML = [
+      ...Object.keys(MACHINES).map((m) => {
+        const names = (this.pools?.[m]?.sets || []).map((id) => sets.get(id)).filter(Boolean).map((s) => `${escapeHtml(s.name)} (${s.pieces.length} → ★${s.premiums.length})`);
+        return `<p><b>${MACHINE_NAMES[m]}</b>: ${names.join(', ') || 'nothing'}</p>`;
+      }),
+      ...(this.content?.problems || []).map((p) => `<p class="bad">Left out: ${escapeHtml(p)}</p>`),
+    ].join('');
     if (this.prizeWired) return;
     this.prizeWired = true;
+    this._setPicks();
+    $('.as-machine').addEventListener('change', () => this._setPicks());
+    for (const sel of ['.as-name', '.as-from', '.as-until']) $(sel).addEventListener('input', () => this._setCheck());
+    $('.as-pieces').addEventListener('change', () => this._setCheck());
+    $('.as-premiums').addEventListener('change', () => this._setCheck());
     const update = () => this._prizePreview();
     $('.ap-file').addEventListener('change', () => {
       const f = $('.ap-file').files[0];
@@ -471,7 +496,6 @@ export class AdminPanel {
       update();
     });
     $('.ap-type').addEventListener('change', update);
-    $('.ap-rare').addEventListener('change', update);
   }
 
   async _prizePreview() {
@@ -495,7 +519,7 @@ export class AdminPanel {
     if (url) img.src = url;
     note.textContent = url ? '' : 'That file would not make a prize (a PNG for stickers and pins, a GLB for figurines).';
     const machines = Object.keys(MACHINES).filter((m) => MACHINES[m] === type).map((m) => MACHINE_NAMES[m]);
-    $('.ap-where').innerHTML = `Upload <b>${escapeHtml(f.name)}</b> to public/custom/. It goes in: ${machines.join(', ')}${$('.ap-rare').checked ? ' (as a rare one)' : ''}. Your own prizes replace the built-in ones of their kind.`;
+    $('.ap-where').innerHTML = `Upload <b>${escapeHtml(f.name)}</b> to public/custom/ and copy this into custom.json's prizes. Then put it in a set (below): as a piece, for ${machines.join(', ')}; or as a premium, in any set.`;
     $('[data-act="prize-copy"]').disabled = !url;
   }
 
@@ -504,9 +528,58 @@ export class AdminPanel {
     const f = $('.ap-file').files[0];
     if (!f) return;
     const name = $('.ap-name').value || f.name;
-    const entry = { id: name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'prize', name, type: $('.ap-type').value, file: f.name, ...($('.ap-rare').checked ? { rare: true } : {}) };
+    const entry = { id: slugOf(name) || 'prize', name, type: $('.ap-type').value, file: f.name };
     const text = JSON.stringify(entry);
     const out = $('.ap-out');
+    out.hidden = false;
+    out.value = text;
+    out.select();
+    navigator.clipboard?.writeText(text).catch(() => {});
+  }
+
+  /** The set maker's choices: the machine's kind of prize for pieces, anything for premiums. */
+  _setPicks() {
+    const $ = (s) => this.el.querySelector(s);
+    const type = MACHINES[$('.as-machine').value];
+    const all = [...(this.content?.prizes.values() || [])];
+    const box = (p, name) => `<label><input type="checkbox" name="${name}" value="${escapeHtml(p.id)}"> ${escapeHtml(p.name)}</label>`;
+    $('.as-pieces').innerHTML = all.filter((p) => p.type === type).map((p) => box(p, 'piece')).join('') || '<p>No prizes of that kind yet.</p>';
+    $('.as-premiums').innerHTML = all.map((p) => box(p, 'premium')).join('');
+    this._setCheck();
+  }
+
+  /** The set as custom.json would have it, and whether it adds up. */
+  _setEntry() {
+    const $ = (s) => this.el.querySelector(s);
+    const picked = (name) => [...this.el.querySelectorAll(`input[name="${name}"]:checked`)].map((i) => i.value);
+    const name = $('.as-name').value.trim();
+    const entry = { id: slugOf(name), name, machine: $('.as-machine').value, pieces: picked('piece'), premiums: picked('premium') };
+    if ($('.as-from').value) entry.from = $('.as-from').value;
+    if ($('.as-until').value) entry.until = $('.as-until').value;
+    const problems = [];
+    const ok = customSets([entry], this.content?.prizes || new Map(), problems).length === 1;
+    return { entry, ok, problems };
+  }
+
+  _setCheck() {
+    const $ = (s) => this.el.querySelector(s);
+    const { entry, ok, problems } = this._setEntry();
+    const taken = (this.content?.sets || []).some((s) => s.id === entry.id);
+    $('.as-check').innerHTML = !entry.name
+      ? 'Give it a name.'
+      : taken
+        ? `<span class="bad">There's already a set called ${escapeHtml(entry.id)}.</span>`
+        : ok
+          ? `${entry.pieces.length} piece${entry.pieces.length > 1 ? 's' : ''}, turned in for ${entry.premiums.length > 1 ? `one of ${entry.premiums.length} premiums` : 'its premium'}.`
+          : `<span class="bad">${escapeHtml(problems[0] || '')}</span>`;
+    $('[data-act="set-copy"]').disabled = !ok || taken;
+  }
+
+  _setCopy() {
+    const { entry, ok } = this._setEntry();
+    if (!ok) return;
+    const text = JSON.stringify(entry);
+    const out = this.el.querySelector('.as-out');
     out.hidden = false;
     out.value = text;
     out.select();
