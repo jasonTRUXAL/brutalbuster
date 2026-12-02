@@ -1,8 +1,8 @@
 // The membership card: tokens for coming back each day (with a streak bonus that tops
-// out), for watching tapes in the lounge, and the card's rental history. Kept in this
-// browser for now (localStorage, through the `storage` you hand it), as one small JSON
-// record, so it could later be synced to a server for sign-in accounts. Every token that
-// changes hands goes through earn(), which also keeps a short log.
+// out), for watching tapes in the lounge, and the card's rental history. Kept as one small
+// JSON record in the `storage` you hand it: a member's Twitch account, or a guest's
+// sessionStorage (account.js). Every token that changes hands goes through earn(), which
+// also keeps a short log.
 // Pure apart from the storage and clock you pass in: the unit tests drive it directly.
 
 export const REWARDS = {

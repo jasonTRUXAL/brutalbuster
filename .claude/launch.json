@@ -31,7 +31,9 @@
         "wrangler",
         "dev",
         "--port",
-        "8787"
+        "8787",
+        "--var",
+        "SITE:http://localhost:8787"
       ],
       "port": 8787,
       "env": {

@@ -128,5 +128,8 @@ jobs:
         with:
           name: site
           path: dist
+      # the accounts database: any new migrations/ first (the token needs D1 Edit)
+      - if: ${{ env.CLOUDFLARE_API_TOKEN != '' }}
+        run: npx wrangler d1 migrations apply brutalbuster --remote
       - if: ${{ env.CLOUDFLARE_API_TOKEN != '' }}
         run: npx wrangler deploy

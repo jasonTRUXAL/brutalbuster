@@ -224,7 +224,9 @@ It's a static site: `npm run build` produces a `dist/` folder you can host anywh
 3. **Settings → Secrets and variables → Actions → New repository secret:** `YOUTUBE_API_KEY`, and `CLOUDFLARE_API_TOKEN` (a Cloudflare API token from the **Edit Cloudflare Workers** template, for brutalbuster.com's account and zone). Without the Cloudflare token the deploy still publishes to GitHub Pages and leaves a warning.
 4. The workflow builds and deploys on every push and **re-syncs the channels daily**. Every hour it also checks the channels' public feeds (no API quota) and restocks straight away if there's a new upload (`scripts/check-new.mjs`), so a new video is on the shelves within the hour without anyone touching the code. GitHub can run a scheduled job up to half an hour late, and pauses scheduled jobs in a repository with no commits for 60 days. You can also trigger it by hand from the Actions tab.
 
-To try the build on Cloudflare's runtime locally: `npm run build`, then `npm run preview:cf` (http://localhost:8787).
+To try the build on Cloudflare's runtime locally: `npm run build`, then `npx wrangler d1 migrations apply brutalbuster --local` (once, and after a new migration), then `npm run preview:cf` (http://localhost:8787).
+
+**Accounts (Sign in with Twitch).** The store's Worker (`worker/`) signs members in with Twitch and keeps their progress in a D1 database (`migrations/`); guests' progress lasts until the browser closes. It needs a Twitch app (dev.twitch.tv/console, with the redirect URLs `https://brutalbuster.com/api/auth/callback` and `http://localhost:8787/api/auth/callback`): its Client ID goes in `wrangler.jsonc` (`TWITCH_CLIENT_ID`), its secret in Cloudflare (Workers & Pages → brutalbuster → Settings → Variables and Secrets → `TWITCH_CLIENT_SECRET`) and, to sign in locally, in a git-ignored `.dev.vars` file (`TWITCH_CLIENT_SECRET=…`). Without them the store works as before, with everyone a guest. The deploy token also needs **D1 Edit**, to apply new migrations.
 
 ## What's next
 

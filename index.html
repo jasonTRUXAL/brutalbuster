@@ -12,10 +12,11 @@
       // (on a phone's connection, about half a second sooner). fetchEarly() in util.js
       // picks them up. (Not the ones a dev-only ?catalog= or ?streams= swaps out.)
       window.__bbFetch = {};
-      for (const [file, param] of [['catalog.json', 'catalog'], ['streams.json', 'streams'], ['custom/custom.json']]) {
+      // (and who's visiting: api/me, account.js)
+      for (const [file, param] of [['catalog.json', 'catalog'], ['streams.json', 'streams'], ['custom/custom.json'], ['api/me']]) {
         if (param && new URLSearchParams(location.search).has(param)) continue;
         const url = new URL(file, location.href).href;
-        const p = fetch(url, { cache: 'no-cache' });
+        const p = fetch(url, { cache: file === 'api/me' ? 'no-store' : 'no-cache', credentials: 'same-origin' });
         p.catch(() => {}); // (an error is dealt with where it's used)
         window.__bbFetch[url] = p;
       }
@@ -100,7 +101,12 @@
           <span class="counter-num" id="splash-count"></span>
         </div>
         <div class="tape-progress"><div id="splash-bar"></div></div>
-        <button id="btn-enter" class="btn primary big" type="button" disabled>Enter the store ▶</button>
+        <!-- a member signs in with Twitch; a guest's progress lasts until the browser closes (account.js) -->
+        <div class="splash-actions">
+          <button id="btn-twitch" class="btn twitch big" type="button" hidden>Sign in with Twitch</button>
+          <button id="btn-enter" class="btn primary big" type="button" disabled>Enter the store ▶</button>
+        </div>
+        <p class="splash-member" hidden></p>
         <div class="controls-legend desktop-only">
           <div><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd><span>walk the aisles</span></div>
           <div><kbd>Mouse</kbd><span>look around</span></div>
