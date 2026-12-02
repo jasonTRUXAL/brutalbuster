@@ -12,6 +12,8 @@ const COLOR_NAMES = {
   '#ff3b3b': 'Red', '#ffb000': 'Orange', '#3ddc84': 'Green', '#29b6f6': 'Blue',
   '#b388ff': 'Purple', '#ff4fa3': 'Pink', '#ff7a00': 'Tangerine', '#ffe14d': 'Yellow',
 };
+const CAPSULE_R = 0.024;
+const LID_GAP = 0.02; // between the prize's top and the open lid's rim, in the capsule's space
 const _v = new THREE.Vector3();
 const _q = new THREE.Quaternion();
 
@@ -141,7 +143,7 @@ export class GachaGame {
         const { top, bottom, glow } = c.userData;
         // (once the prize is out, the lid swings right up out of its way)
         const lift = c.userData.prize ? Math.min(1, (c.userData.prize.userData.t || 0) / 0.5) : 0;
-        top.position.y = k * 0.03 + lift * 0.05;
+        top.position.y = k * 0.03 + lift * (c.userData.prize?.userData.lidLift ?? 0.05);
         top.position.z = -lift * 0.03;
         top.rotation.x = -k * 0.6 - lift * 0.9;
         bottom.position.y = -k * 0.012;
@@ -161,7 +163,7 @@ export class GachaGame {
         if (p) {
           p.userData.t = (p.userData.t || 0) + dt;
           const k2 = easeOut(Math.min(1, p.userData.t / 0.6));
-          p.position.y = 0.004 + k2 * 0.02;
+          p.position.y = p.userData.y0 + k2 * p.userData.rise;
           p.scale.setScalar(p.userData.size * (0.3 + 0.7 * k2));
           p.rotation.y += dt * 1.6;
         }
@@ -175,6 +177,17 @@ export class GachaGame {
       if (!model || this.capsule !== capsule) return;
       // (about 3 cm, before the capsule's own 2.2× while it hovers in front of you)
       model.userData.size = prize.type === 'figurine' ? 0.05 : 0.048;
+      // A figurine stands on its origin (its base), a sticker or pin is centred on it: so a
+      // figurine rises up out of the bowl (the open bottom half, its rim at y -0.012) and
+      // ends standing on the rim, where the others rise from the capsule's middle.
+      if (prize.type === 'figurine') {
+        // The lid swings up out of the way: high enough to clear the figurine's real top
+        // (models come in shapes: a wide one is scaled shorter), with a gap so it never
+        // looks as if the head pokes into it as the capsule turns.
+        Object.assign(model.userData, { y0: -0.024, rise: 0.014 });
+        const top = -0.01 + new THREE.Box3().setFromObject(model).max.y * model.userData.size;
+        model.userData.lidLift = Math.max(0.05, top + LID_GAP + CAPSULE_R - 0.03);
+      } else Object.assign(model.userData, { y0: 0.004, rise: 0.02, lidLift: 0.05 }); // (as they always were)
       model.scale.setScalar(0.001);
       capsule.userData.prize = model;
       capsule.add(model);
@@ -202,7 +215,7 @@ export class GachaGame {
     this.turns++;
     this.restocked = restocked;
 
-    const r = 0.024;
+    const r = CAPSULE_R;
     const group = new THREE.Group();
     const top = new THREE.Mesh(
       new THREE.SphereGeometry(r, 20, 10, 0, Math.PI * 2, 0, Math.PI / 2),
