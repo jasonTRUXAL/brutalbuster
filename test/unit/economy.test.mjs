@@ -143,7 +143,8 @@ test('the board for each day is worked out ahead, so the server needn\'t check i
   const custom = [{ date: '2026-12-05', name: 'Mine', pins: board.pins }];
   const known = boardDays(today, 6, custom);
   assert.equal(known.days.length, 6);
-  assert.equal(known.days[3], 'custom');
+  assert.equal(known.days[3].pinned, true);
+  assert.ok(Number.isInteger(known.days[0].Classic));
   for (let d = today; d < today + 6; d++) {
     const ahead = boardOn(d, custom, known);
     const checked = boardFor(d, custom);

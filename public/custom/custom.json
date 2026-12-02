@@ -1,12 +1,9 @@
 {
-  "help": "Your own art, prizes, prize sets and boards. Upload files into this folder (public/custom/) and name them here. Empty means the store's own painted art. See docs/custom.md.",
-  "art": {
-    "gacha": ["", "", "", ""],
-    "droppingsBoard": ""
-  },
-  "prizes": [],
+  "help": "The store's own content where it has no server of its own (on brutalbuster.com and staging, admin mode keeps it: docs/custom.md). Prize sets with their items, how each machine picks its set, Moose Droppings boards and backdrops, and the car radio. Files go in this folder (public/custom/).",
   "sets": [],
+  "machines": {},
   "boards": [],
+  "backdrops": [],
   "radio": [
     { "file": "radio-1.mp3", "artist": "Car", "title": "Night Drive" },
     { "file": "radio-2.mp3", "artist": "Car", "title": "Slow Rewind" }

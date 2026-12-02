@@ -1,6 +1,6 @@
-// Admin mode's way to the store's live content (worker/content.js): read and save the list,
-// upload files and list them, and publish staging's list to brutalbuster.com. Each answers
-// { ok, …, error }: never throws.
+// Admin mode's way to the store's own content (worker/content.js, worker/catalog.js): read
+// the live list and the records behind it, change them, upload files and list them, and
+// publish staging's content to brutalbuster.com. Each answers { ok, …, error }: never throws.
 const API = (path) => new URL(`${import.meta.env.BASE_URL}api/${path}`, location.href);
 
 async function call(path, init = {}) {
@@ -18,9 +18,6 @@ const asJson = (method, body) => ({ method, headers: { 'Content-Type': 'applicat
 /** The live list: { custom, version, edit, publish }. */
 export const loadLive = () => call('custom', { cache: 'no-store' });
 
-/** Save the whole list over `version`: { version, custom (tidied), problems }. */
-export const saveLive = (custom, version) => call('custom', asJson('PUT', { custom, version }));
-
 /** Copy staging's list to brutalbuster.com. */
 export const publishLive = () => call('publish', asJson('POST', {}));
 
@@ -30,3 +27,9 @@ export const uploadFile = (file) =>
 
 /** The uploaded files: { files: [{ url, name, size, at }] }. */
 export const listFiles = () => call('media', { cache: 'no-store' });
+
+/** Admin mode's records (worker/catalog.js): everything, with who made and changed what. */
+export const loadCatalog = () => call('admin/catalog', { cache: 'no-store' });
+
+/** A change to them: `method` and `path` under api/admin/, e.g. ('POST', 'sets', { name, type }). */
+export const change = (method, path, body) => call(`admin/${path}`, method === 'DELETE' ? { method } : asJson(method, body || {}));
