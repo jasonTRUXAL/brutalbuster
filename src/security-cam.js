@@ -7,7 +7,7 @@
 // scanlines, a rolling hum bar, a torn line now and then, and the VCR's on-screen text
 // (camera, REC, the date and time, the store's head count).
 //
-// The switcher's big buttons pick a camera (1-4) or all four at once (QUAD); pressing the lit
+// The switcher's buttons pick a camera (1-4) or all four at once (QUAD); pressing the lit
 // one again goes back to cycling through them. The feed is only drawn while you're near
 // (FAR), 8 times a second: about one extra pass over the room in view, at 384×288.
 import * as THREE from 'three';
@@ -22,6 +22,7 @@ const FAR = 7; // metres: past this the feed stops
 const FPS = 8;
 const HOLD = 6; // seconds on each camera while cycling
 const BUTTONS = ['1', '2', '3', '4', 'QUAD'];
+const SIT = 0.035; // metres the monitor's lowered by, onto the switcher
 const LIGHT = { top: 1, side: 0.78, front: 0.9, bottom: 0.55 };
 
 function box(w, h, d, x, y, z, color) {
@@ -116,9 +117,9 @@ export class SecurityMonitor {
     const dark = 0x26272b;
     const parts = [
       // the switcher: a sloped desk unit, its five big buttons on top
-      box(0.6, 0.1, 0.5, 0, 0.05, 0.03, dark),
-      box(0.6, 0.012, 0.51, 0, 0.101, 0.03, 0x34353a),
-      box(0.54, 0.03, 0.012, 0, 0.065, 0.286, 0x7a6a3a), // (a brass strip along the front, for the labels)
+      box(0.5, 0.07, 0.42, 0, 0.035, -0.01, dark),
+      box(0.5, 0.01, 0.43, 0, 0.071, -0.01, 0x34353a),
+      box(0.4, 0.022, 0.01, 0, 0.042, 0.2055, 0x7a6a3a), // (a brass strip along the front, for the labels)
       // the monitor: a steel cabinet with a deep bezel, a tube behind
       box(0.48, 0.4, 0.38, 0, 0.31, -0.07, steel),
       box(0.48, 0.4, 0.03, 0, 0.31, 0.13, 0x3c3e44),
@@ -129,28 +130,29 @@ export class SecurityMonitor {
     ];
     for (let i = 0; i < 7; i++) parts.push(box(0.025, 0.004, 0.22, -0.15 + i * 0.05, 0.512, -0.09, 0x1c1c1e)); // vents
     for (const y of [0.4, 0.32, 0.24]) parts.push(box(0.03, 0.03, 0.03, 0.185, y, 0.162, 0x9a9690)); // knobs
+    for (const g of parts.slice(3)) g.translate(0, -SIT, 0); // (the monitor sits down on the low switcher)
     const body = new THREE.Mesh(mergeGeometries(parts), new THREE.MeshBasicMaterial({ vertexColors: true }));
     const screen = new THREE.Mesh(new THREE.PlaneGeometry(0.34, 0.255), this.screenMat);
-    screen.position.set(-0.045, 0.32, 0.153);
+    screen.position.set(-0.045, 0.32 - SIT, 0.153);
     // the buttons (instanced, so a press can sink one) and the lamp behind each
-    this.buttons = new THREE.InstancedMesh(mergeGeometries([box(0.095, 0.05, 0.085, 0, 0, 0, 0xffffff), box(0.075, 0.008, 0.065, 0, 0.028, 0, 0xe8e8e8)]), new THREE.MeshBasicMaterial({ vertexColors: true }), BUTTONS.length);
-    this.lamps = new THREE.InstancedMesh(box(0.03, 0.018, 0.02, 0, 0, 0, 0xffffff), new THREE.MeshBasicMaterial({ vertexColors: true, toneMapped: false }), BUTTONS.length);
-    this.buttonAt = BUTTONS.map((_, i) => new THREE.Vector3(-0.232 + i * 0.116, 0.13, 0.205));
-    const cream = new THREE.Color(0xd8cfb4);
-    const red = new THREE.Color(0xb8352a);
+    this.buttons = new THREE.InstancedMesh(mergeGeometries([box(0.05, 0.022, 0.04, 0, 0, 0, 0xffffff), box(0.04, 0.005, 0.03, 0, 0.012, 0, 0xe8e8e8)]), new THREE.MeshBasicMaterial({ vertexColors: true }), BUTTONS.length);
+    this.lamps = new THREE.InstancedMesh(box(0.016, 0.01, 0.012, 0, 0, 0, 0xffffff), new THREE.MeshBasicMaterial({ vertexColors: true, toneMapped: false }), BUTTONS.length);
+    this.buttonAt = BUTTONS.map((_, i) => new THREE.Vector3(-0.16 + i * 0.08, 0.083, 0.165));
+    const cream = new THREE.Color(0x5a5a60);
+    const red = new THREE.Color(0x7a2a24);
     BUTTONS.forEach((_, i) => this.buttons.setColorAt(i, i === 4 ? red : cream));
     // the numbers, on a strip along the front
     const label = makeCanvas(512, 32);
     const lc = label.getContext('2d');
     lc.fillStyle = '#1a1408';
-    lc.font = `bold 26px ${FONT.vt}`;
+    lc.font = `bold 24px ${FONT.vt}`;
     lc.textAlign = 'center';
     lc.textBaseline = 'middle';
-    BUTTONS.forEach((b, i) => lc.fillText(b, 256 + ((-0.232 + i * 0.116) / 0.54) * 512, 17));
+    BUTTONS.forEach((b, i) => lc.fillText(b, 256 + ((-0.16 + i * 0.08) / 0.4) * 512, 17));
     const labelTex = new THREE.CanvasTexture(label);
     labelTex.colorSpace = THREE.SRGBColorSpace;
-    const strip = new THREE.Mesh(new THREE.PlaneGeometry(0.54, 0.03), new THREE.MeshBasicMaterial({ map: labelTex, transparent: true }));
-    strip.position.set(0, 0.065, 0.293);
+    const strip = new THREE.Mesh(new THREE.PlaneGeometry(0.4, 0.022), new THREE.MeshBasicMaterial({ map: labelTex, transparent: true }));
+    strip.position.set(0, 0.042, 0.212);
     strip.material.userData.decal = true;
     // a maker's plate under the screen
     const plate = makeCanvas(256, 32);
@@ -162,7 +164,7 @@ export class SecurityMonitor {
     const plateTex = new THREE.CanvasTexture(plate);
     plateTex.colorSpace = THREE.SRGBColorSpace;
     const name = new THREE.Mesh(new THREE.PlaneGeometry(0.2, 0.025), new THREE.MeshBasicMaterial({ map: plateTex, transparent: true }));
-    name.position.set(-0.11, 0.155, 0.147);
+    name.position.set(-0.11, 0.155 - SIT, 0.147);
     name.material.userData.decal = true;
     this.group.add(body, screen, this.buttons, this.lamps, strip, name);
     this.screen = screen;
@@ -203,13 +205,13 @@ export class SecurityMonitor {
     const on = new THREE.Color(0xff3a22);
     this.group.updateMatrixWorld(true);
     this.buttonAt.forEach((p, i) => {
-      const sink = i === this.pressed && this.pressTime < 0.18 ? -0.02 : i === this.lit ? -0.012 : 0;
+      const sink = i === this.pressed && this.pressTime < 0.18 ? -0.01 : i === this.lit ? -0.006 : 0;
       m.makeTranslation(p.x, p.y + sink, p.z);
       this.buttons.setMatrixAt(i, m);
-      m.makeTranslation(p.x, p.y - 0.01, p.z - 0.07);
+      m.makeTranslation(p.x, p.y - 0.004, p.z - 0.04);
       this.lamps.setMatrixAt(i, m);
       this.lamps.setColorAt(i, i === this.lit ? on : off);
-      this.boxes[i].setFromCenterAndSize(p.clone().applyMatrix4(this.group.matrixWorld), new THREE.Vector3(0.11, 0.08, 0.1));
+      this.boxes[i].setFromCenterAndSize(p.clone().applyMatrix4(this.group.matrixWorld), new THREE.Vector3(0.075, 0.06, 0.08));
     });
     this.buttons.instanceMatrix.needsUpdate = true;
     this.lamps.instanceMatrix.needsUpdate = true;

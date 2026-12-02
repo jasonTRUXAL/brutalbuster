@@ -376,6 +376,9 @@ export function buildOutside(root, plan, store = {}, feature = null, { catalog =
   // ---- stalls: white lines, a concrete wheel stop at the head of each, and parked cars
   const LINE = 0xe6e2d6;
   const parked = [];
+  // (EXPLORATORY, docs/presence.md: every stall another customer's car could take: not yours,
+  // and not the few right in front of the door, kept clear for the view out)
+  const stalls = [];
   const r = rng(hash('parking-lot'));
   const stallXs = [];
   // (the first row stops where the sidewalk ring turns off the shops' walk)
@@ -399,9 +402,11 @@ export function buildOutside(root, plan, store = {}, feature = null, { catalog =
       const stop = head === ROW1 ? head + 0.55 : head - 0.55;
       B.add(paint, shaded(0xa7a49c, 1.7, 0.12, 0.2, x, g + 0.06, Z(stop)));
       // about a third of the stalls are taken (none right in front of the door: the view out)
+      const into = head === ROW1 ? -1 : 1; // nose toward the wheel stop
+      const pose = { x, z: Z(stop - into * (0.35 + CAR.L / 2)), yaw: into < 0 ? Math.PI / 2 : -Math.PI / 2 };
+      if (Math.abs(x - door.x) > 4 && !(head === ROW1 && x === mine)) stalls.push(pose);
       if (Math.abs(x - door.x) > 4 && r() < 0.36 && !(head === ROW1 && x === mine)) {
-        const into = head === ROW1 ? -1 : 1; // nose toward the wheel stop
-        parked.push({ x, z: Z(stop - into * (0.35 + CAR.L / 2)), yaw: into < 0 ? Math.PI / 2 : -Math.PI / 2, color: CAR_COLORS[Math.floor(r() * CAR_COLORS.length)] });
+        parked.push({ ...pose, color: CAR_COLORS[Math.floor(r() * CAR_COLORS.length)], lot: true });
       }
     }
   }
@@ -531,7 +536,8 @@ export function buildOutside(root, plan, store = {}, feature = null, { catalog =
   for (let d = back.d0 + 0.5; d <= back.d1 - 0.5 + 1e-6; d += LOT.stallW) B.add(marks, flat(LINE, LOT.stall, 0.12, sx0 + LOT.stall / 2, g + 0.006, Z(d)));
   for (let d = back.d0 + 0.5 + LOT.stallW / 2; d < back.d1 - 0.5; d += LOT.stallW) {
     B.add(paint, shaded(0xa7a49c, 0.2, 0.12, 1.7, sx0 + 0.55, g + 0.06, Z(d)));
-    if (r() < 0.45) parked.push({ x: sx0 + 0.55 + 0.35 + CAR.L / 2, z: Z(d), yaw: Math.PI, color: CAR_COLORS[Math.floor(r() * CAR_COLORS.length)] });
+    stalls.push({ x: sx0 + 0.55 + 0.35 + CAR.L / 2, z: Z(d), yaw: Math.PI, back: true });
+    if (r() < 0.45) parked.push({ x: sx0 + 0.55 + 0.35 + CAR.L / 2, z: Z(d), yaw: Math.PI, color: CAR_COLORS[Math.floor(r() * CAR_COLORS.length)], lot: true });
   }
 
   // ---- the street can only be crossed at the crosswalk: a curb you can't step off, along
@@ -667,6 +673,8 @@ export function buildOutside(root, plan, store = {}, feature = null, { catalog =
     yourCar,
     driveIn,
     group,
+    // (EXPLORATORY: the lot's stalls and its parked cars, for other customers' cars)
+    lot: { stalls, parked, bodies, ground: g, colors: CAR_COLORS },
     /** 'dawn' | 'day' | 'dusk' | 'night': the sky, how lit things are, lamps and headlights. */
     setPhase(phase) {
       const P = PHASES[phase];

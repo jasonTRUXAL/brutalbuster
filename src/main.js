@@ -33,7 +33,8 @@ import { CarDresser } from './car-dress.js';
 import { CarRadio, RadioDisplay, radioTracks } from './radio.js';
 import { loadAccount, signIn, signOut } from './account.js';
 import { Presence } from './presence.js';
-import { People, fakeCrowd } from './people.js';
+import { People, fakeCrowd, cashier } from './people.js';
+import { LotCars } from './lot-cars.js';
 import { SecurityMonitor } from './security-cam.js';
 
 const ui = new UI();
@@ -182,11 +183,12 @@ async function main() {
   // with a made-up crowd, people.js)
   let people = null;
   let monitor = null;
+  let lotCars = null;
   if (params.has('people')) {
-    people = new People({ plan, catalog, tapes, scene, hold: params.get('hold') !== '0', gaps: params.get('gaps') !== '0' });
-    people.set(fakeCrowd(plan, { count: Number(params.get('crowd')) || 16 }));
+    people = new People({ plan, catalog, tapes, scene, hold: params.get('hold') !== '0', gaps: params.get('gaps') !== '0', rules: params.get('rules') !== '0' });
     monitor = new SecurityMonitor(plan);
     scene.add(monitor.group);
+    lotCars = new LotCars(store.lot);
   }
   const inspector = new Inspector(catalog);
   // the lounge's VCR, projector screen and couches
@@ -270,6 +272,17 @@ async function main() {
   // (membership.js), the prizes, the car and the front door's keys: kept with a member's
   // Twitch account, or for a guest only until the browser closes (account.js).
   const account = await accountFile;
+  if (people) {
+    // the made-up crowd, with a player's spot at each prize machine (crouched at a capsule
+    // machine, standing at the drop board: where your own camera goes to play)
+    const machines = arcade.games.map((g) => {
+      const { position: p, target: t } = g.pose();
+      const yaw = Math.atan2(t.x - p.x, t.z - p.z);
+      return { x: p.x - Math.sin(yaw) * 0.15, z: p.z - Math.cos(yaw) * 0.15, yaw, crouch: p.y < 1.2 };
+    });
+    people.set(fakeCrowd(plan, { count: Number(params.get('crowd')) || 16, machines, register: store.register }), [cashier(store.register)]);
+    lotCars.set(people.people.map((p) => p.id));
+  }
   const { storage } = account;
   // (only where there's an API to talk to: brutalbuster.com and staging, or ?presence locally)
   if (account.available || params.has('presence')) {
@@ -1242,6 +1255,7 @@ async function main() {
   // Close to it and looking its way (no need to aim at a particular spot).
   const PROMPTS = new Set(['vcr', 'eject', 'vcrlocked', 'vcrfull', 'return', 'checkout', 'rented', 'onerental', 'counter']); // (what a touchscreen gets told about)
   const registerSpot = { x: store.register.front - 0.1, z: store.register.z };
+  const cashierBox = new THREE.Box3(new THREE.Vector3(store.register.x + 0.35, 0, store.register.z - 0.35), new THREE.Vector3(store.register.x + 0.9, 1.95, store.register.z + 0.35));
   const look = new THREE.Vector3();
   function near(spot, dist) {
     const dx = spot.x - camera.position.x;
@@ -1359,7 +1373,10 @@ async function main() {
       const b = monitor.pick(raycaster.ray, DIM.REACH + 1.4);
       if (b) return { kind: 'cctv', key: `cctv:${b.index}`, button: b.index };
     }
-    if (near(registerSpot, 1.5)) {
+    // (with ?people, the cashier's the one to talk to: aiming at them from across the counter is the till)
+    if (people) raycaster.setFromCamera(ndc, camera);
+    const atCashier = people && people.staff[0] && rayHits(raycaster.ray, cashierBox, DIM.REACH + 1.6) !== null;
+    if (atCashier || near(registerSpot, 1.5)) {
       if (!carried) return { kind: 'counter', key: 'counter' };
       const kind = isRented(carried) ? 'rented' : member.rental ? 'onerental' : 'checkout';
       return { kind, key: `${kind}:${carried.slot}` };
@@ -1640,6 +1657,7 @@ async function main() {
     if (mode !== 'splash') presence.update(dt, camera, culling.visible);
     if (people) {
       monitor.update(dt, camera, people.people.length + 1);
+      lotCars.update(dt);
       // (the rooms the security monitor's showing too, when it's drawing its picture this frame)
       people.update(dt, camera, monitor.due ? new Set([...culling.visible, ...monitor.rooms()]) : culling.visible);
     }

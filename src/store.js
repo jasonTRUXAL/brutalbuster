@@ -177,6 +177,7 @@ export function buildStore(scene, plan, catalog, { season = null, phase = 'night
     car, // your car (car.js), parked out front
     driveIn: outside.driveIn, // { screen, car, carAt, feature }: the drive-in (drivein.js)
     outside: outside.group,
+    lot: outside.lot, // (exploratory: the stalls and parked cars, for other customers' cars)
     traffic: outside.traffic, // the cars on the street: { x, v, lane } each
     dropBox, // { x, z }: the returns box by the door (its slot faces into the store)
     doors, // the front doors: { locked, rattle() } (main.js locks them till you've found the keys)

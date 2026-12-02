@@ -232,81 +232,91 @@ The prototype has **one room for everyone**, capped at 200. Past that:
 
 ## How to show them (mock-ups, 2026-12-02)
 
-The floating light read like a ghost, so these mock-ups draw other customers as people.
-Open the store with `?people` to see them (`src/people.js`, `src/security-cam.js`). The
-crowd is made up (`fakeCrowd()`); it isn't the presence room yet.
+Other customers are drawn as PS1-era people. Open the store with `?people` to see them
+(`src/people.js`, `src/security-cam.js`, `src/lot-cars.js`). The crowd is made up
+(`fakeCrowd()`); it isn't the presence room yet. `&rules=0` turns the crowd rules off, for
+comparison.
 
 **Decisions so far:**
-- **Customers are PS1-era people.** There are no prize-figurine members.
-- **Only the store is tracked.** People fade out as they leave through the door; nobody is
-  shown outside.
-- **Cars:** one per customer, up to the lot's size, with no "lot full" sign.
+- No prize-figurine members.
+- Only the store is tracked: people fade out at the door.
+- At most about 50 people shown.
+- Two staff cars stay in the lot.
+- People can crouch, and sit on the couches.
+- A cashier NPC in a moose hat.
 
-**The shoppers.** Blocky but jointed: legs, upper arms, forearms (from the elbow) and the
-head each turn on their own pivot.
-- **Walking:** arms swing against the legs, and the body bobs.
-- **Standing:** they breathe, shift their weight, and look round the shelves now and then.
-- **Holding a tape:** elbows bent, both hands out in front at chest height. The box has its
-  real cover, at true size, turned a little so the cover shows to whoever's passing.
-- **Faces and looks:** eyes, brows, a nose, a mouth and ears; three haircuts (short, long,
-  a baseball cap); and a shirt, trouser, skin and hair colour per person.
-- **Cost:** eight instanced meshes, so eight draw calls for any crowd up to 100. Their
-  shading is baked into vertex colours, so they look the same in HD and PS1 Mode.
+**The shoppers.**
+- **Built:** blocky but jointed. Thighs, shins, upper arms, forearms and the head each turn
+  on their own pivot. Ten instanced meshes, so ten draw calls for the whole crowd, with
+  shading baked in, so they look the same in HD and PS1 Mode.
+- **Poses:**
+  - **Walking:** arms swing against the legs, knees lift.
+  - **Standing:** breathing, a shift of weight, looking round the shelves.
+  - **Holding a tape:** elbows bent, the box out in both hands, at true size.
+  - **Crouching at a capsule machine:** like the player does.
+  - **Sitting on a couch:** hands on their knees.
+- **Faces and looks:** eyes, brows, a nose, a mouth and ears; three haircuts; a shirt,
+  trouser, skin and hair colour per person.
+- **Phasing:** within a foot of you they've dissolved completely. The fade starts at 0.6 m
+  and is a 4×4 dither; arrivals and departures fade the same way.
+- **Gaps:** the tape someone's holding is missing from your shelf too.
 
-**Phasing.** Anyone within a foot (0.3 m) of you has dissolved away completely. They start
-fading at 0.6 m, using a 4×4 dithered fade like the era's games had. People arriving and
-leaving fade the same way.
+**The crowd rules** (who's shown; the presence room would apply them in the real thing):
+- **At most 50 people.**
+- **The doorway:** nobody standing about inside the door. Walking through is fine.
+- **The prize corner:** one player per machine. Anyone else waiting there isn't shown.
+- **The lounge:** one person per seat.
+- **The till:** two queuing at most.
+- **Nobody vanishes while you watch:** whoever's shown stays shown, and a freed slot goes to
+  someone in a quieter part of the store, out of your view.
+- **Your spot always wins.** If you take a machine or a seat someone's shown at, they've
+  phased out for you, because they're within a foot.
 
-**The gap on the shelf.** The tape someone's holding is missing from your shelf too.
+**The cashier.** A clerk behind the till, in a teal uniform and a moose hat: a brown knit
+hat with two big moose ears and stubby felt antlers.
+- **What they do:** tap at the register now and then, and turn their head to follow you
+  while you're near the counter.
+- **Talking to them:** aiming at them from across the counter does what the till does (show
+  your card, rent, and so on). They're never counted as a customer.
 
-**The security monitor.** It sits on the counter's back end, where the winter tree was. The
-tree moved to the counter's front end, by the window.
-- **The set:** a steel CCTV monitor ("SENTRY-VISION") with vents and knobs, on a desk
-  switcher with five big chunky buttons: 1–4 for the cameras, and a red QUAD.
-  - Pressing a button holds that camera and lights its lamp.
-  - Pressing the lit one again goes back to cycling through the cameras (marked SEQ on
-    screen).
-- **The cameras:** four, in the store only: the sales floor, the lounge, Streams and Extras.
-  Each is a camera up in a corner of its room that really renders the room, other
-  customers included, at 384×288.
-- **The picture:** the screen turns that into security footage: black and white, a fish-eye
-  lens, grain, scanlines, a rolling hum bar and a torn line now and then.
-- **The on-screen text:** `CAM 01` and the room's name, a blinking `REC` with `SP`, the date
-  and time, and `CUSTOMERS 0022` (four digits).
-- **Cost:** the picture is only drawn within 7 m of the monitor, 8 times a second. That's one
-  extra pass over a room (four in QUAD).
+**The security monitor.** On the counter's back end; the tree moved to its front end.
+- **The set:** a steel CCTV monitor on a low switcher, with small dark buttons 1–4 and a red
+  QUAD, labelled on a brass strip.
+- **The cameras:** four in-store cameras (sales floor, lounge, Streams, Extras), each really
+  rendering its room.
+- **The picture:** black-and-white security footage with a fish-eye lens, grain, scanlines
+  and a hum bar, and `CUSTOMERS 0040` in four digits.
 
 ## Cars in the lot
 
-**How many fit now** (counted from `outside.js` and `drivein.js`):
+**How many fit:**
+- **The front lot:** 46 stalls. One is yours, and about 5 by the door are kept clear for
+  the view out, so ~40.
+- **The row behind the gas station:** 13 stalls.
+- **The drive-in:** 58 spots. Its decorative cars stay.
 
-| Where | Stalls | Parked there now (decoration) |
-|---|---|---|
-| Front lot, two rows | 46: one is yours, and about 5 by the door are kept clear for the view out, so ~40 | about 1 in 3 at random (~15) |
-| The row behind the gas station | 13 | ~45% (~6) |
-| The drive-in, 4 rows | 59: one is your drive-in car, so 58 | ~30% (~17) |
+**The plan** (built in the mock-up as `LotCars`):
+- **The decorative cars in the lot go.** Two staff cars remain, at the far end of the front
+  lot, where staff park.
+- **Each customer in the store gets a car in a random stall, but the same stall on every
+  screen.** Their id seeds a shuffle of the stalls, and they take the first free one. If
+  two arrive at once, the room's arrival order settles it the same way everywhere.
+- **Your stall is never in the list,** so your car is always where you left it and you never
+  walk further.
+- **When the lot's full, a newcomer simply has no car.**
+- **When someone leaves, their own car dissolves out,** and the stall's free again. It costs
+  next to nothing: the room sends the list of who's in the store whenever someone arrives or
+  leaves, 2 bytes a person, and messages out of the room are free.
+- **It's one more draw call.**
+- **Not done yet:** the cars' colliders. Each stall's would come and go with its car, and the
+  hidden decorative cars' colliders need removing.
 
-**The plan:**
-- **No one is tracked outside.** A customer who walks out of the door fades away there. Cars
-  only stand for the head count, not for where anyone is.
-- **Your car never moves.** Your stall is reserved in everyone's game, and each player only
-  ever sees their *own* car in it. Other customers' cars never take it, so you never walk
-  further to your car.
-- **Cars fill from the door outward:** the front lot, nearest first, then the back row.
-  Past the lot's size it simply stops; there's no sign.
-- **Arrivals and departures fade.** A new customer's car dissolves in, and when someone
-  leaves the site the *last* car in the order dissolves out. The lot fills from the door
-  outward and empties from the far end in, so nobody sees a car vanish from the middle of a
-  row. A car only changes when you're not looking at it, or with the same dithered fade the
-  people use.
-- **It costs nothing extra.** It's the head count the room already sends.
-
-**To decide:**
-- **The decorative cars:** go, or a few stay as "staff cars", so the store never looks
-  closed.
-- **Colliders:** each stall's collider would switch on and off with its car.
-- **Members' cars:** a member's decorated car (`bb.car`) could be shown as theirs later, but
-  only with a person-to-stall link, which the head count alone doesn't give.
+**The lounge's seats**, if it goes ahead:
+- **Sending it:** a seated customer sends their seat number once, when they sit.
+- **One per seat:** the room keeps a seat to the first person in it.
+- **Choosing a seat:** the "Sit" prompt only shows on free seats while there are any.
+- **When every seat's taken:** you can still sit anywhere, and whoever's there phases out for
+  you only. That's the same rule as your car's stall, so there's always a seat for you.
 
 ## If it goes ahead
 

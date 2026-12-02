@@ -1,26 +1,32 @@
 // Other customers, drawn as people (EXPLORATORY MOCK-UP: see docs/presence.md). Not wired to
-// the presence room yet: `fakeCrowd()` makes up a crowd from the plan (some browsing at the
-// shelves, some walking an aisle), so the look can be judged. `?people` turns it on:
+// the presence room yet: `fakeCrowd()` makes up a crowd from the plan (browsing the shelves,
+// walking an aisle, crouched at the capsule machines, on the lounge's couches, queuing at the
+// till, hanging about by the door), so the look and the rules can be judged. `?people` turns
+// it on:
 //
-//   ?people              low-poly shoppers, some holding a tape (its real cover, at arm's
-//                        length), with a gap on the shelf where it came from
+//   ?people              the crowd, with the shelf gaps, the held tapes and the cashier
 //   &hold=0 / &gaps=0    without the held tapes / the shelf gaps
-//   &crowd=N             how many on the sales floor (default 16)
+//   &rules=0             without the crowd rules (everyone shown, even where it'd look odd)
+//   &crowd=N             how many browsing the sales floor (default 16)
 //
-// A shopper is PS1-era blocky but jointed: legs, upper arms, forearms and head each turn on
-// their own pivot, so they walk (arms swinging against the legs), stand about (breathing,
-// shifting their weight, looking round), and hold a tape out in both hands to read it. Each
-// part is one instanced mesh for the whole crowd (eight draw calls, any crowd size), with
-// its shading baked into vertex colours, so they need no lights and look the same in HD and
-// PS1 Mode. Anyone within a foot of you dissolves away (a dither, like the era's games), so
-// you never see the inside of someone's head; arrivals and departures dissolve the same way.
+// A shopper is PS1-era blocky but jointed (thighs, shins, upper arms, forearms and head each
+// turn on their own pivot), so they walk, stand about (breathing, shifting their weight,
+// looking round), hold a tape out in both hands, crouch at a machine and sit on a couch. Each
+// part is one instanced mesh for the whole crowd (ten draw calls, any crowd size), shading
+// baked into vertex colours, so they need no lights and look the same in HD and PS1 Mode.
+// Anyone within a foot of you dissolves away (a dither, like the era's games); arrivals and
+// departures dissolve the same way.
+//
+// Who's shown: at most MAX, and the crowd rules keep the busy spots from looking silly (one
+// player per machine, one per seat, two at the till, nobody standing about in the doorway).
+// In the real thing the presence room would choose, with the same rules.
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { hash, rng } from './util.js';
 import { slotMatrix, slotNormal, roomAt } from './layout.js';
 import { coverCanvas, coverData } from './covers.js';
 
-const MAX = 100;
+export const MAX = 50;
 const NEAR = 0.3; // metres (a foot): closer than this, they're gone
 const FADE_FROM = 0.6; // metres: they start dissolving here
 const SHIRTS = [0xd8423a, 0x3a6fd8, 0x2f9e5a, 0xe8b830, 0x8a4fc8, 0xe8e4da, 0x2a2a30, 0xe07a2a, 0x3ab8c8, 0xc84f8a, 0x6a8a3a, 0x9a2a4a];
@@ -31,8 +37,9 @@ const CAPS = [0xc8302a, 0x2a4ab8, 0x1a1a1e, 0x2a8a4a];
 const LIGHT = { top: 1, side: 0.78, front: 0.9, bottom: 0.55 };
 
 /** A box with its shading baked into vertex colours (lit from above, a little from the front). */
-function box(w, h, d, x, y, z, color = 0xffffff) {
+function box(w, h, d, x, y, z, color = 0xffffff, rot = null) {
   const g = new THREE.BoxGeometry(w, h, d).toNonIndexed();
+  if (rot) g.rotateZ(rot);
   g.translate(x, y, z);
   const n = g.attributes.normal;
   const c = new THREE.Color(color);
@@ -50,14 +57,17 @@ const merge = (...parts) => mergeGeometries(parts);
 // The body, feet at the origin, facing +z, about 1.75 m tall. Each part about its own pivot
 // (white is tinted per person: shirt, trousers, skin or hair; anything else keeps its colour).
 const HIP = 0.92;
+const THIGH = 0.44; // metres, hip to knee
 const SHOULDER = { x: 0.27, y: 1.42 };
 const ELBOW = 0.26; // metres below the shoulder
 const NECK = 1.49;
 const PARTS = {
   // the torso (shirt): a belt, a band across the chest, a collar
   torso: () => merge(box(0.42, 0.5, 0.24, 0, 1.21, 0), box(0.44, 0.06, 0.26, 0, 0.97, 0, 0x2a2a2a), box(0.425, 0.05, 0.245, 0, 1.31, 0, 0xc8c8c8), box(0.2, 0.04, 0.2, 0, 1.47, 0, 0xe0e0e0)),
-  // a leg from the hip (trousers), with half the seat, a turn-up and a shoe
-  leg: () => merge(box(0.21, 0.14, 0.23, 0, -0.02, 0), box(0.15, 0.84, 0.16, 0, -0.46, 0), box(0.16, 0.04, 0.17, 0, -0.85, 0, 0xb0b0b0), box(0.14, 0.08, 0.28, 0, -0.88, 0.05, 0x1e1e22)),
+  // a thigh from the hip (trousers), with half the seat
+  thigh: () => merge(box(0.21, 0.14, 0.23, 0, -0.02, 0), box(0.155, 0.44, 0.165, 0, -0.22, 0)),
+  // a shin from the knee, with a turn-up and a shoe
+  shin: () => merge(box(0.15, 0.42, 0.16, 0, -0.2, 0), box(0.16, 0.04, 0.17, 0, -0.41, 0, 0xb0b0b0), box(0.14, 0.08, 0.28, 0, -0.44, 0.05, 0x1e1e22)),
   // the upper arm from the shoulder (a short sleeve)
   sleeve: () => merge(box(0.12, 0.28, 0.14, 0, -0.12, 0)),
   // the forearm and hand, from the elbow (skin)
@@ -79,30 +89,54 @@ const PARTS = {
   short: () => merge(box(0.24, 0.07, 0.25, 0, 0.31, -0.005), box(0.24, 0.16, 0.05, 0, 0.23, -0.115), box(0.02, 0.07, 0.18, -0.118, 0.255, -0.02), box(0.02, 0.07, 0.18, 0.118, 0.255, -0.02), box(0.22, 0.04, 0.03, 0, 0.29, 0.115)),
   long: () => merge(box(0.245, 0.08, 0.255, 0, 0.31, -0.005), box(0.25, 0.36, 0.06, 0, 0.15, -0.12), box(0.025, 0.27, 0.19, -0.122, 0.18, -0.02), box(0.025, 0.27, 0.19, 0.122, 0.18, -0.02), box(0.22, 0.05, 0.03, 0, 0.285, 0.115)),
   cap: () => merge(box(0.25, 0.1, 0.255, 0, 0.32, -0.005), box(0.21, 0.025, 0.13, 0, 0.285, 0.17), box(0.06, 0.02, 0.06, 0, 0.375, 0), box(0.24, 0.08, 0.05, 0, 0.22, -0.115, 0x2a1c14)),
+  // the cashier's moose hat: a brown knit hat, two big moose ears sticking out sideways (pale
+  // inside), and a pair of stubby felt antlers on top (its own colours: not tinted)
+  moose: () => merge(
+    box(0.25, 0.11, 0.255, 0, 0.32, -0.005, 0x5a3a22),
+    box(0.26, 0.035, 0.265, 0, 0.27, -0.005, 0x4a2e1a),
+    box(0.035, 0.16, 0.09, -0.17, 0.33, 0, 0x5a3a22, 0.95),
+    box(0.012, 0.11, 0.06, -0.163, 0.33, 0.026, 0xd8b890, 0.95),
+    box(0.035, 0.16, 0.09, 0.17, 0.33, 0, 0x5a3a22, -0.95),
+    box(0.012, 0.11, 0.06, 0.163, 0.33, 0.026, 0xd8b890, -0.95),
+    box(0.03, 0.09, 0.03, -0.07, 0.41, 0, 0xc8a46a, 0.3),
+    box(0.09, 0.025, 0.05, -0.115, 0.455, 0, 0xc8a46a),
+    box(0.03, 0.09, 0.03, 0.07, 0.41, 0, 0xc8a46a, -0.3),
+    box(0.09, 0.025, 0.05, 0.115, 0.455, 0, 0xc8a46a),
+  ),
 };
-const STYLES = ['short', 'long', 'cap'];
+const HAIRCUTS = ['short', 'long', 'cap'];
 
-/** A vertex-coloured material that dissolves each instance by its `aFade` (1 shown, 0 gone). */
-function fadeMaterial() {
-  const m = new THREE.MeshBasicMaterial({ vertexColors: true });
-  m.onBeforeCompile = (s) => {
+/** Makes a material dissolve each instance by its `aFade` attribute (1 shown, 0 gone). */
+export function addFade(material) {
+  material.onBeforeCompile = (s) => {
     s.vertexShader = `attribute float aFade;\nvarying float vFade;\n${s.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n\tvFade = aFade;')}`;
     // a 4×4 ordered dither: the screen-door fade of the era
     s.fragmentShader = `varying float vFade;\nfloat bb_bayer2(vec2 a) { a = floor(a); return fract(a.x / 2.0 + a.y * a.y * 0.75); }\nfloat bb_bayer4(vec2 a) { return bb_bayer2(0.5 * a) * 0.25 + bb_bayer2(a); }\n${s.fragmentShader.replace('void main() {', 'void main() {\n\tif (vFade < 0.999 && vFade <= bb_bayer4(gl_FragCoord.xy)) discard;')}`;
   };
-  return m;
+  return material;
 }
 
+// The poses, as joint angles (radians): how far the body drops, the lean, the thighs and the
+// knees, and the arms (upper arm forward, out, elbow bend). Walking and idling add to these.
+const POSES = {
+  stand: { drop: 0, lean: 0, thigh: 0, knee: 0, arm: 0, out: -0.06, elbow: -0.15, nod: 0.1 },
+  hold: { drop: 0, lean: 0, thigh: 0, knee: 0, arm: -0.55, out: 0.38, elbow: -1.05, nod: 0.35 },
+  crouch: { drop: 0.42, lean: 0.28, thigh: -1.45, knee: 1.95, arm: -0.95, out: 0.12, elbow: -0.55, nod: 0.15 },
+  sit: { drop: 0.45, lean: -0.08, thigh: -1.5, knee: 1.5, arm: -0.45, out: 0.1, elbow: -0.75, nod: 0.05 },
+  cashier: { drop: 0, lean: 0.05, thigh: 0, knee: 0, arm: -0.4, out: 0.1, elbow: -0.9, nod: 0.15 },
+};
+
 export class People {
-  constructor({ plan, catalog, tapes, scene, hold = true, gaps = true }) {
-    Object.assign(this, { plan, catalog, tapes, hold, gaps });
+  constructor({ plan, catalog, tapes, scene, hold = true, gaps = true, rules = true }) {
+    Object.assign(this, { plan, catalog, tapes, hold, gaps, rules });
     this.group = new THREE.Group();
     this.group.name = 'people';
     scene.add(this.group);
+    const cap = MAX + 4; // (and the staff)
     const mesh = (part, n) => {
       const geo = PARTS[part]();
       geo.setAttribute('aFade', new THREE.InstancedBufferAttribute(new Float32Array(n).fill(1), 1));
-      const m = new THREE.InstancedMesh(geo, fadeMaterial(), n);
+      const m = new THREE.InstancedMesh(geo, addFade(new THREE.MeshBasicMaterial({ vertexColors: true })), n);
       m.count = 0;
       m.frustumCulled = false;
       m.name = `people: ${part}`;
@@ -110,35 +144,45 @@ export class People {
       return m;
     };
     this.parts = {
-      torso: mesh('torso', MAX),
-      leg: mesh('leg', MAX * 2),
-      sleeve: mesh('sleeve', MAX * 2),
-      forearm: mesh('forearm', MAX * 2),
-      head: mesh('head', MAX),
-      short: mesh('short', MAX),
-      long: mesh('long', MAX),
-      cap: mesh('cap', MAX),
+      torso: mesh('torso', cap),
+      thigh: mesh('thigh', cap * 2),
+      shin: mesh('shin', cap * 2),
+      sleeve: mesh('sleeve', cap * 2),
+      forearm: mesh('forearm', cap * 2),
+      head: mesh('head', cap),
+      short: mesh('short', cap),
+      long: mesh('long', cap),
+      cap: mesh('cap', cap),
+      moose: mesh('moose', 4),
     };
     this.people = [];
+    this.staff = [];
     this.held = new Map(); // person id → the tape in their hands
     this.time = 0;
     this.m = new THREE.Matrix4();
+    this.body = new THREE.Matrix4();
     this.part = new THREE.Matrix4();
+    this.joint = new THREE.Matrix4();
     this.q = new THREE.Quaternion();
     this.e = new THREE.Euler();
     this.v = new THREE.Vector3();
     this.w = new THREE.Vector3();
-    this.elbow = new THREE.Matrix4();
     this.s = new THREE.Vector3();
     this.one = new THREE.Vector3(1, 1, 1);
     this.c = new THREE.Color();
+    this.shownCount = 0;
   }
 
-  /** The crowd to show: [{ id, x, z, yaw, walk: null | { ax, az, bx, bz, speed }, slot }]. */
-  set(people) {
+  /**
+   * The crowd: [{ id, x, z, yaw, walk: null | { ax, az, bx, bz, speed }, slot, pose, at }],
+   * `pose` 'stand' (default), 'crouch' (at a machine: `at` is which), 'sit' (`at`: the seat),
+   * or 'queue' (at the till). `staff`: the same, always shown and never counted (the cashier).
+   */
+  set(people, staff = []) {
     for (const p of this.people) if (p.slot != null && this.gaps) this.tapes.show(p.slot);
-    this.people = people.slice(0, MAX);
-    for (const p of this.people) {
+    this.people = people;
+    this.staff = staff;
+    for (const p of [...people, ...staff]) {
       p.fade ??= 0; // (everyone dissolves in)
       if (p.slot != null && this.gaps) this.tapes.hide(p.slot);
       if (p.slot != null && this.hold && !this.held.has(p.id)) this.held.set(p.id, this.tapeFor(p.slot));
@@ -158,23 +202,61 @@ export class People {
     return tape;
   }
 
-  /** Puts instance `i` of a part at `pivot` in the current body (this.m), turned by rx, ry, rz. */
-  place(mesh, i, pivot, rx, ry, rz, fade, color) {
+  /**
+   * The crowd rules: who's shown. Nobody standing about in the doorway (walking through's
+   * fine); one player per machine; one per seat; two queuing at the till; then the first
+   * MAX of the rest. (A real version keeps whoever's already shown, so nobody pops out while
+   * you watch: see docs/presence.md.)
+   */
+  choose() {
+    const { door, D } = this.plan;
+    const taken = new Set();
+    let queue = 0;
+    let shown = 0;
+    for (const p of this.people) {
+      let ok = true;
+      if (this.rules) {
+        const doorway = !p.walk && !p.pose && Math.abs(p.x - door.x) < 2.6 && p.z > D / 2 - 3;
+        if (doorway) ok = false;
+        else if (p.pose === 'crouch' || p.pose === 'sit' || p.pose === 'play') {
+          const k = `${p.pose === 'sit' ? 'seat' : 'machine'}:${p.at}`;
+          ok = !taken.has(k);
+          taken.add(k);
+        } else if (p.pose === 'queue') ok = queue++ < 2;
+      }
+      p.shown = ok && shown < MAX;
+      if (p.shown) shown++;
+    }
+    this.shownCount = shown;
+  }
+
+  /** Puts instance `i` of a part at `pivot` in `frame` (a matrix), turned by rx, ry, rz. Leaves it in this.part. */
+  place(mesh, i, frame, pivot, rx, ry, rz, fade, color) {
     this.e.set(rx, ry, rz, 'YXZ');
-    this.part.compose(pivot, this.q.setFromEuler(this.e), this.one).premultiply(this.m);
+    this.part.compose(pivot, this.q.setFromEuler(this.e), this.one).premultiply(frame);
     mesh.setMatrixAt(i, this.part);
     mesh.geometry.attributes.aFade.array[i] = fade;
     if (color !== undefined) mesh.setColorAt(i, this.c.setHex(color));
   }
 
+  /** Hangs the next joint off the part just placed (this.part): `drop` below its pivot, turned by `rx`. */
+  hang(mesh, i, drop, rx, fade, color) {
+    this.e.set(rx, 0, 0, 'YXZ');
+    this.part.multiply(this.joint.compose(this.w.set(0, -drop, 0), this.q.setFromEuler(this.e), this.one));
+    mesh.setMatrixAt(i, this.part);
+    mesh.geometry.attributes.aFade.array[i] = fade;
+    mesh.setColorAt(i, this.c.setHex(color));
+  }
+
   /** Where everyone is and what they're doing, this frame. `visibleRooms`: only those rooms' people are drawn. */
   update(dt, camera, visibleRooms) {
     this.time += dt;
+    this.choose();
     const T = this.time;
     const P = this.parts;
-    const counts = { short: 0, long: 0, cap: 0 };
+    const counts = { short: 0, long: 0, cap: 0, moose: 0 };
     let n = 0;
-    for (const p of this.people) {
+    for (const p of [...this.staff, ...this.people]) {
       // where they are now: walkers pace their stretch of aisle, there and back
       let x = p.x, z = p.z, yaw = p.yaw, moving = false;
       if (p.walk) {
@@ -187,63 +269,78 @@ export class People {
         yaw = Math.atan2(w.bx - w.ax, w.bz - w.az) + (t < len ? 0 : Math.PI);
         moving = true;
       }
+      const staff = this.staff.includes(p);
+      const num = typeof p.id === 'number' ? p.id : 3;
+      // the cashier keeps an eye on you while you're near the till
+      let look = 0;
+      if (staff) {
+        const toYou = Math.atan2(camera.position.x - x, camera.position.z - z) - yaw;
+        const a = Math.atan2(Math.sin(toYou), Math.cos(toYou));
+        if (Math.hypot(camera.position.x - x, camera.position.z - z) < 4.5 && Math.abs(a) < 1.4) look = a * 0.8;
+      }
       p.now = { x, z, yaw }; // (for the security monitor)
-      // dissolve away within a foot of you (and in, when they arrive)
+      // dissolve away within a foot of you (and in, when they arrive; out, when not chosen)
       const d = Math.hypot(camera.position.x - x, camera.position.z - z);
-      const want = Math.max(0, Math.min(1, (d - NEAR) / (FADE_FROM - NEAR)));
+      const want = staff || p.shown ? Math.max(0, Math.min(1, (d - NEAR) / (FADE_FROM - NEAR))) : 0;
       p.fade += Math.sign(want - p.fade) * Math.min(Math.abs(want - p.fade), dt * 3);
       const shown = (!visibleRooms || visibleRooms.has(roomAt(this.plan, { x, z }))) && p.fade > 0.01;
       const tape = this.held.get(p.id);
-      if (tape) tape.visible = shown && p.fade > 0.5;
-      if (!shown || n >= MAX) continue;
+      const holding = tape && !moving && !p.pose;
+      if (tape) tape.visible = shown && holding && p.fade > 0.5;
+      if (!shown) continue;
 
       // the body: a bob in the step, or breathing and a slow shift of weight standing still
-      const r = p.id * 2.39;
+      const pose = POSES[staff ? 'cashier' : holding ? 'hold' : p.pose === 'crouch' || p.pose === 'sit' ? p.pose : 'stand'];
+      const r = num * 2.39;
       const step = T * 7.5 + r;
+      const still = !moving && pose === POSES.stand;
       const bob = moving ? Math.abs(Math.sin(step)) * 0.035 : 0;
-      const sway = moving ? 0 : Math.sin(T * 0.6 + r) * 0.025;
-      this.m.makeRotationY(yaw).setPosition(x, bob, z);
-      this.e.set(0, 0, sway);
-      this.part.compose(this.v.set(0, 0, 0), this.q.setFromEuler(this.e), this.s.set(1, 1 + (moving ? 0 : Math.sin(T * 1.7 + r) * 0.008), 1));
-      this.m.multiply(this.part);
+      const sway = still ? Math.sin(T * 0.6 + r) * 0.025 : 0;
+      this.m.makeRotationY(yaw).setPosition(x, bob - pose.drop, z);
+      // (the upper body leans from the hips: the torso, arms and head hang off this)
+      this.e.set(pose.lean + (staff ? Math.max(0, Math.sin(T * 0.4)) * 0.08 : 0), 0, sway, 'YXZ');
+      this.body
+        .copy(this.m)
+        .multiply(this.joint.makeTranslation(0, HIP, 0))
+        .multiply(this.part.compose(this.v.set(0, 0, 0), this.q.setFromEuler(this.e), this.s.set(1, 1 + (still ? Math.sin(T * 1.7 + r) * 0.008 : 0), 1)))
+        .multiply(this.joint.makeTranslation(0, -HIP, 0));
       const f = p.fade;
-      const shirt = SHIRTS[p.id % SHIRTS.length];
-      const skin = SKIN[(p.id * 7) % SKIN.length];
-      this.place(P.torso, n, this.v.set(0, 0, 0), 0, 0, 0, f, shirt);
+      const shirt = staff ? 0x1e6a5a : SHIRTS[num % SHIRTS.length];
+      const skin = SKIN[(num * 7) % SKIN.length];
+      const pants = staff ? 0x2a2a30 : PANTS[(num * 3) % PANTS.length];
+      this.place(P.torso, n, this.body, this.v.set(0, 0, 0), 0, 0, 0, f, shirt);
 
       // legs: a stride walking; standing, one knee a little looser than the other
       const stride = moving ? Math.sin(step) * 0.5 : 0;
+      const folded = pose === POSES.sit || pose === POSES.crouch;
       for (const [k, side] of [[0, -1], [1, 1]]) {
-        this.place(P.leg, n * 2 + k, this.v.set(side * 0.1, HIP, 0), stride * side + (moving ? 0 : side * sway * 2), 0, 0, f, PANTS[(p.id * 3) % PANTS.length]);
+        const thigh = pose.thigh + stride * side + (still ? side * sway * 2 : 0);
+        const knee = pose.knee + (moving ? Math.max(0, -Math.sin(step) * side) * 0.6 : 0);
+        this.place(P.thigh, n * 2 + k, this.m, this.v.set(side * 0.1, HIP, 0), thigh, 0, folded ? side * 0.08 : 0, f, pants);
+        this.hang(P.shin, n * 2 + k, THIGH, knee, f, pants);
       }
 
       // arms: swinging against the legs; holding a tape, elbows bent and both hands out in
-      // front at chest height, holding it up to read
-      const holding = tape && !moving;
+      // front at chest height; crouched, out to the machine's crank; seated, on the knees;
+      // the cashier, on the till (tapping at it now and then)
       for (const [k, side] of [[0, -1], [1, 1]]) {
-        const rx = holding ? -0.55 : moving ? -stride * side * 0.8 : Math.sin(T * 1.1 + r + side) * 0.04;
-        const rz = holding ? -side * 0.38 : side * 0.06;
-        const bend = holding ? -1.05 : moving ? -0.35 : -0.15;
-        this.place(P.sleeve, n * 2 + k, this.v.set(side * SHOULDER.x, SHOULDER.y, 0), rx, 0, rz, f, shirt);
-        // (the forearm hangs from the elbow, at the end of the upper arm just placed)
-        this.e.set(bend, 0, 0, 'YXZ');
-        this.part.multiply(this.elbow.compose(this.w.set(0, -ELBOW, 0), this.q.setFromEuler(this.e), this.one));
-        P.forearm.setMatrixAt(n * 2 + k, this.part);
-        P.forearm.geometry.attributes.aFade.array[n * 2 + k] = f;
-        P.forearm.setColorAt(n * 2 + k, this.c.setHex(skin));
+        const tap = staff && Math.sin(T * 0.4) > 0.3 ? Math.max(0, Math.sin(T * 9 + side)) * 0.12 : 0;
+        const rx = pose.arm + (moving ? -stride * side * 0.8 : still ? Math.sin(T * 1.1 + r + side) * 0.04 : 0) - tap;
+        this.place(P.sleeve, n * 2 + k, this.body, this.v.set(side * SHOULDER.x, SHOULDER.y, 0), rx, 0, -side * pose.out, f, shirt);
+        this.hang(P.forearm, n * 2 + k, ELBOW, pose.elbow + (moving ? -0.2 : 0), f, skin);
       }
 
-      // the head: looking down at the tape, or round the shelves now and then
-      const look = holding || moving ? 0 : Math.sin(T * 0.37 + r) * 0.6 * Math.max(0, Math.sin(T * 0.21 + r * 3));
-      const nod = holding ? 0.35 : moving ? 0.05 : 0.1 + Math.sin(T * 0.5 + r) * 0.05;
-      this.place(P.head, n, this.v.set(0, NECK, 0), nod, look, 0, f, skin);
-      const style = STYLES[(p.id * 5) % STYLES.length];
-      const hair = style === 'cap' ? CAPS[p.id % CAPS.length] : HAIR[(p.id * 11) % HAIR.length];
-      this.place(P[style], counts[style]++, this.v.set(0, NECK, 0), nod, look, 0, f, hair);
+      // the head: looking down at the tape, at the machine, or round the shelves now and then
+      if (still) look = Math.sin(T * 0.37 + r) * 0.6 * Math.max(0, Math.sin(T * 0.21 + r * 3));
+      const nod = pose.nod + (still ? Math.sin(T * 0.5 + r) * 0.05 : 0);
+      this.place(P.head, n, this.body, this.v.set(0, NECK, 0), nod, look, 0, f, skin);
+      const style = staff ? 'moose' : HAIRCUTS[(num * 5) % HAIRCUTS.length];
+      const hair = staff ? 0xffffff : style === 'cap' ? CAPS[num % CAPS.length] : HAIR[(num * 11) % HAIR.length];
+      this.place(P[style], counts[style]++, this.body, this.v.set(0, NECK, 0), nod, look, 0, f, hair);
 
-      if (tape) {
+      if (tape && holding) {
         // between the hands, tipped up to read
-        tape.position.set(0, 1.24, 0.42).applyMatrix4(this.m);
+        tape.position.set(0, 1.24, 0.42).applyMatrix4(this.body);
         tape.rotation.set(-0.5, yaw - 0.6, 0, 'YXZ'); // (turned a little, so the cover shows past them)
       }
       n++;
@@ -257,30 +354,38 @@ export class People {
   }
 }
 
+/** The cashier: behind the till, facing the shop floor, in the uniform and the moose hat. */
+export function cashier(register) {
+  return { id: 'cashier', x: register.x + 0.62, z: register.z, yaw: -Math.PI / 2, walk: null, slot: null };
+}
+
 /**
- * A made-up crowd for the mock-up: people browsing the sales floor's shelves (standing
- * 0.75 m out, facing a tape: some of them holding it) and walking along them, plus a few in
- * the other rooms (for the security monitor). Nobody's outside: the store only shows people
- * in the store.
+ * A made-up crowd for the mock-up: people browsing the sales floor's shelves (some holding
+ * a tape) and walking along them; at the prize corner (more than one at a machine, to show
+ * the rule); on the lounge's couches (two on one seat, ditto); queuing at the till (three);
+ * standing about in the doorway (four); and a few in the other rooms. Nobody's outside.
+ * `machines`: [{ x, z, yaw, crouch }], where a player stands at each.
  */
-export function fakeCrowd(plan, { count = 16, seed = 'crowd' } = {}) {
+export function fakeCrowd(plan, { count = 16, seed = 'crowd', machines = [], register = null } = {}) {
   const r = rng(hash(seed));
   const main = plan.slots.map((s, i) => [s, i]).filter(([s]) => s.face && !s.box && roomAt(plan, s.face.origin) === 'main');
   const people = [];
   const m = new THREE.Matrix4();
   const pos = new THREE.Vector3();
-  for (let id = 1; people.length < count && id < count * 20; id++) {
+  const free = (x, z, gap = 1.2) => !people.some((p) => Math.hypot(p.x - x, p.z - z) < gap) && !machines.some((g) => Math.hypot(g.x - x, g.z - z) < 1.4);
+  let id = 1;
+  for (let tries = 0; people.length < count && tries < count * 20; tries++) {
     const [slot, index] = main[Math.floor(r() * main.length)];
     pos.setFromMatrixPosition(slotMatrix(slot, m));
     const nrm = slotNormal(slot);
     const x = pos.x + nrm.x * 0.75;
     const z = pos.z + nrm.z * 0.75;
-    if (people.some((p) => Math.hypot(p.x - x, p.z - z) < 1.2)) continue; // (not on top of each other)
+    if (!free(x, z) || z > plan.D / 2 - 3) continue; // (not on top of each other, nor in the doorway)
     const walking = r() < 0.35;
     const t = { x: -nrm.z, z: nrm.x }; // along the shelf
     const reach = 1 + r() * 1.5;
     people.push({
-      id,
+      id: id++,
       x,
       z,
       yaw: Math.atan2(-nrm.x, -nrm.z), // facing the shelf
@@ -288,11 +393,23 @@ export function fakeCrowd(plan, { count = 16, seed = 'crowd' } = {}) {
       slot: !walking && r() < 0.45 ? index : null,
     });
   }
-  for (const room of plan.rooms.filter((q) => q.id !== 'main' && q.id !== 'hall')) {
-    const k = 1 + Math.floor(r() * 3);
-    for (let i = 0; i < k; i++) {
-      people.push({ id: people.length + 100, x: room.x0 + 0.6 + r() * (room.x1 - room.x0 - 1.2), z: room.z0 + 0.6 + r() * (room.z1 - room.z0 - 1.2), yaw: r() * 6.28, walk: null, slot: null });
-    }
+  // the prize corner: one playing at each machine, and a second at the first two
+  machines.forEach((g, i) => {
+    for (let k = 0; k < (i < 2 ? 2 : 1); k++) people.push({ id: id++, x: g.x + k * 0.12, z: g.z, yaw: g.yaw, walk: null, slot: null, pose: g.crouch ? 'crouch' : 'play', at: i });
+  });
+  // the lounge: four on the couches, and a fifth on a seat that's taken
+  const seats = plan.lounge?.seats || [];
+  [0, 2, 4, 5, 2].forEach((s) => {
+    const seat = seats[s];
+    if (seat) people.push({ id: id++, x: seat.x + 0.12, z: seat.z, yaw: -Math.PI / 2, walk: null, slot: null, pose: 'sit', at: s });
+  });
+  // the till: three queuing
+  if (register) for (let k = 0; k < 3; k++) people.push({ id: id++, x: register.front - 0.55 - k * 0.75, z: register.z + 0.05, yaw: Math.PI / 2, walk: null, slot: null, pose: 'queue' });
+  // the doorway: four standing about
+  for (let k = 0; k < 4; k++) people.push({ id: id++, x: plan.door.x - 1.6 + k * 1.05, z: plan.D / 2 - 1.2 - (k % 2) * 0.8, yaw: r() * 6.28, walk: null, slot: null });
+  // and a few in the other rooms
+  for (const room of plan.rooms.filter((q) => q.id === 'streams' || q.id === 'extras')) {
+    for (let i = 0; i < 2; i++) people.push({ id: id++, x: room.x0 + 0.8 + r() * (room.x1 - room.x0 - 1.6), z: room.z0 + 0.8 + r() * (room.z1 - room.z0 - 1.6), yaw: r() * 6.28, walk: null, slot: null });
   }
   return people;
 }
