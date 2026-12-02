@@ -2,10 +2,13 @@
 // the cup along the drop rail, let go, and watch one ball drift down through today's
 // nails into a prize slot. Every slot wins something (the narrow gold slot is the
 // jackpot). Each landing calls onPrize, same as the gacha machines.
+// Letting go asks the arcade's `play` hook for the drop (the server, for a member): it
+// takes the tokens, plays the drop itself (droppings-physics.js simulateDrop) and answers
+// with its seed and prize. The ball's released once that's in, and falls the same way.
 // It's played for drama: the ball glows and leaves a trail, the camera follows it down,
 // it slows right down for the last stretch into the slots, and every nail it hits tinks.
 import * as THREE from 'three';
-import { BOARD, createWorld, drop, step } from './droppings-physics.js';
+import { BOARD, DROP_STEP, createWorld, drop, step } from './droppings-physics.js';
 import { clamp, makeCanvas } from './util.js';
 import { toTexture } from './textures.js';
 import { prizeModel } from './prize-models.js';
@@ -15,7 +18,7 @@ const SHOW_RESULT = 2.6; // seconds the landed ball stays before a fresh one app
 const PACE = 0.7; // the fall runs at this share of real time...
 const SLOW_MO = 0.45; // ...and this, over the last stretch into the slots (settling in one is real time)
 const SLOW_FROM = BOARD.field.y0 + 0.03;
-const SIM_STEP = 1 / 120; // the physics always runs in steps this long (tiny ones stop it landing)
+const SIM_STEP = DROP_STEP; // the physics always runs in steps this long (as the server plays it)
 const TRAIL = 14; // ghost balls behind it
 const FOLLOW = 0.42; // how far the camera moves in toward the ball (share of the way)
 const THEME_NAMES = { tape: 'Tape Pals', snack: 'Snack Pals', game: 'Game Pals', tv: 'TV Pals', rare: 'Jackpot' };
@@ -58,7 +61,7 @@ export class DroppingsGame {
     this.onChange = onChange;
     this.broke = false;
     this.world = createWorld(refs.board, seed >>> 0);
-    this.state = 'aim'; // aim | falling | landed
+    this.state = 'aim'; // aim | waiting (for the drop's answer) | falling | landed
     this.aim = 0;
     this.aimDir = 0;
     this.t = 0;
@@ -118,7 +121,7 @@ export class DroppingsGame {
   }
 
   get busy() {
-    return this.state === 'falling';
+    return this.state === 'falling' || this.state === 'waiting';
   }
 
   get aimRange() {
@@ -126,7 +129,7 @@ export class DroppingsGame {
   }
 
   setAim(x) {
-    if (this.state === 'falling') return;
+    if (this.busy) return;
     this.aim = clamp(x, -BOARD.aim, BOARD.aim);
     this.refs.holder.position.x = this.aim;
     if (this.state === 'aim') this.refs.ball.position.set(this.aim, BOARD.dropY, BOARD.ball + 0.002);
@@ -139,7 +142,7 @@ export class DroppingsGame {
 
   /** Aim with the mouse: wherever the pointer crosses the board's face. */
   pointer(ndc, camera) {
-    if (this.state === 'falling') return;
+    if (this.busy) return;
     const g = this.refs.boardGroup;
     g.updateMatrixWorld();
     _n.set(0, 0, 1).transformDirection(g.matrixWorld);
@@ -155,24 +158,42 @@ export class DroppingsGame {
   }
 
   letGo() {
-    if (this.state === 'falling') return false;
-    this.broke = !this.hooks.pay(this);
+    if (this.busy) return false;
+    const ticket = this.hooks.play(this, { aim: this.aim, day: this.board.day });
+    this.broke = !ticket;
     if (this.broke) {
       this.onChange?.(this);
       return false;
     }
     if (this.state === 'landed') this.reset();
-    const b = drop(this.world, this.aim);
+    this.state = 'waiting';
+    this.result = null;
+    this.message = 'Here it goes…';
+    this.onChange?.(this);
+    const asked = (this.asked = {});
+    ticket.then((o) => this.asked === asked && this._release(o || { error: 'No drop' }));
+    return true;
+  }
+
+  /** The drop's answer is in: let go of the ball (with the drop's own seed), or say why not. */
+  _release(outcome) {
+    if (this.state !== 'waiting') return;
+    if (outcome.error) {
+      this.state = 'aim';
+      this.message = outcome.error;
+      this.setAim(this.aim);
+      this.onChange?.(this);
+      return;
+    }
+    this.outcome = outcome;
+    const b = drop(this.world, this.aim, outcome.seed);
     this.prev.x = b.x;
     this.prev.y = b.y;
     this.simLeft = 0;
     this.world.hits.length = 0;
     this.state = 'falling';
-    this.result = null;
     this.stats.drops++;
-    this.message = 'Here it goes…';
     this.onChange?.(this);
-    return true;
   }
 
   reset() {
@@ -184,12 +205,12 @@ export class DroppingsGame {
   }
 
   exit() {
-    this.aimDir = 0; // a ball already falling still lands (and still counts)
+    this.aimDir = 0; // a ball already falling (or asked for) still lands, and still counts
   }
 
   /** `focused`: you're settled at this machine (the camera's the game's to move). */
   update(dt, camera, focused = false) {
-    if (this.aimDir && this.state !== 'falling') this.setAim(this.aim + this.aimDir * AIM_SPEED * dt);
+    if (this.aimDir && !this.busy) this.setAim(this.aim + this.aimDir * AIM_SPEED * dt);
     this.halo.material.opacity = 0.8 + Math.sin(performance.now() / 180) * 0.15;
 
     this.clock += dt;
@@ -321,7 +342,9 @@ export class DroppingsGame {
     glow.scale.x = slot.x1 - slot.x0;
     glow.material.color.set(slot.jackpot ? 0xffd84a : 0xfff1b0);
     if (slot.jackpot) this.stats.jackpots++;
-    const won = this.hooks.award(this, { slot: slot.index, jackpot: slot.jackpot });
+    // (the prize is the drop's answer; it played out the same here, so it's this slot's)
+    const won = this.outcome?.prize ? this.outcome : null;
+    if (this.outcome && this.outcome.slot !== slot.index) console.warn(`[droppings] landed in slot ${slot.index}, the drop said ${this.outcome.slot}`);
     this.result = { slot: slot.index, theme: slot.theme, themeName: THEME_NAMES[slot.theme], jackpot: slot.jackpot, prize: won?.prize || null, count: won?.count || 0 };
     this.message = slot.jackpot ? '★ JACKPOT! ★' : 'A winner!';
     if (won) this._reveal(slot, won.prize);

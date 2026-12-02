@@ -4,7 +4,12 @@
 //
 // This module is pure (no three.js, no DOM) so the painted board, the 3D nails and the
 // simulation share one definition, and so every day's board can be checked by
-// simulation, here and in the unit tests, before anyone plays it.
+// simulation, here and in the unit tests, before anyone plays it. The store's Worker runs
+// it too: a member's drop is played on the server first (simulateDrop), and the game then
+// plays the same drop, so where it lands is the server's call. That needs the physics to
+// come out the same to the last bit in every browser: only + - * / and sqrt (exact
+// everywhere), nails rounded to a micron's thousandth (Math.sin and cos, used to lay some
+// out, may differ in the last bit), and each drop starts from its own seed, at time 0.
 //
 // Units are metres on the board's face. Origin is the centre of the board, +x right,
 // +y up the board.
@@ -32,6 +37,7 @@ const SUBSTEP = 1 / 360;
 const HIT_SPEED = 0.04; // m/s into a nail: slower than this is rolling over it, not a hit
 export const MIN_GAP = 2 * (0.0095 + 0.0028) + 0.007; // nails never close enough to cradle a ball
 const BOARD_ONE = Date.UTC(2026, 9, 1) / 86400000; // board #1 was 1 Oct 2026
+export const DROP_STEP = 1 / 120; // a drop is always played in steps this long (the game and the server alike)
 
 /** UTC day number: everyone in the world sees the same board at the same moment. */
 export function dayNumber(date = new Date()) {
@@ -77,10 +83,10 @@ export function cleanPins(pins) {
  * for `day`: its nails with that day's slots. Checked like every other board: returns
  * it, with `check`, either way; use it only if `check.ok`.
  */
-export function makeCustomBoard(day, entry) {
+export function makeCustomBoard(day, entry, { check = true } = {}) {
   const base = generateBoard(day, 0);
   const b = { ...base, pattern: String(entry.name || 'Special').slice(0, 24), pins: cleanPins(entry.pins), custom: true };
-  b.check = validateBoard(b);
+  if (check) b.check = validateBoard(b);
   return b;
 }
 
@@ -93,6 +99,32 @@ export function boardFor(day, customBoards = []) {
     console.warn(`[custom] the board for ${entry.date} fails the check (${b.check.reasons.join('; ')}): using the day's own`);
   }
   return boardForDay(day);
+}
+
+/**
+ * Which board each day has: `{ first, days }`, `days[i]` for day `first + i` being the
+ * generated board's attempt number (-1 the fallback), or 'custom' for custom.json's.
+ * Checking a board takes ~20 ms of simulation, more than the Worker has to answer a
+ * request, so the build works this out ahead (scripts/board-days.mjs) and the Worker
+ * reads it (boardOn).
+ */
+export function boardDays(first, count, customBoards = []) {
+  const days = [];
+  for (let day = first; day < first + count; day++) {
+    const b = boardFor(day, customBoards);
+    days.push(b.custom ? 'custom' : b.attempt);
+  }
+  return { first, days };
+}
+
+/** The board for `day`, using boardDays()'s answers to skip the check (or checking it, for a day they don't cover). */
+export function boardOn(day, customBoards = [], known = null) {
+  const which = known?.days?.[day - known.first];
+  if (which === 'custom') {
+    const entry = customBoards.find((e) => e?.date === dateOf(day));
+    if (entry) return makeCustomBoard(day, entry, { check: false });
+  } else if (Number.isInteger(which)) return generateBoard(day, which);
+  return boardFor(day, customBoards);
 }
 
 /** attempt -1 is the fixed fallback: Classic, no jitter, jackpot in a tested spot. */
@@ -198,7 +230,8 @@ const key = (cx, cy) => `${cx},${cy}`;
 /** Static colliders for a board: nails, divider caps, divider walls, side rails, floor. */
 export function createWorld(board, seed = 1) {
   const { inner, pin, slots, ball } = BOARD;
-  const posts = board.pins.map(([x, y]) => ({ x, y, r: pin }));
+  const q = (v) => Math.round(v * 1e9) / 1e9; // (the same nails in every browser: see the top)
+  const posts = board.pins.map(([x, y]) => ({ x: q(x), y: q(y), r: pin }));
   const walls = [
     { x0: -inner, y0: slots.y0, x1: -inner, y1: BOARD.H / 2 }, // side rails
     { x0: inner, y0: slots.y0, x1: inner, y1: BOARD.H / 2 },
@@ -223,8 +256,16 @@ export function createWorld(board, seed = 1) {
   return { board, posts, walls, grid, balls: [], hits: [], rand: rng(seed >>> 0), time: 0, nextId: 1 };
 }
 
-/** Let go of a ball at `x` (clamped to the drop range). */
-export function drop(world, x) {
+/**
+ * Let go of a ball at `x` (clamped to the drop range). With a `seed` (a uint32), the drop
+ * is a fresh start, so it plays out the same wherever it's run (simulateDrop).
+ */
+export function drop(world, x, seed) {
+  if (seed !== undefined) {
+    world.rand = rng(seed >>> 0);
+    world.time = 0;
+    world.balls.length = 0;
+  }
   const b = {
     id: world.nextId++,
     x: clamp(x, -BOARD.aim, BOARD.aim),
@@ -238,6 +279,20 @@ export function drop(world, x) {
   b.anchor = { x: b.x, y: b.y, t: world.time };
   world.balls.push(b);
   return b;
+}
+
+/**
+ * Play one drop to the end: the slot it lands in (or null if it never does: never, on a
+ * checked board). Steps of DROP_STEP, as the game plays them.
+ */
+export function simulateDrop(board, x, seed, world = createWorld(board)) {
+  drop(world, x, seed);
+  while (world.time < 30) {
+    const ev = step(world, DROP_STEP);
+    if (ev.length) return ev[0].type === 'landed' ? ev[0].slot : null;
+  }
+  world.balls.length = 0;
+  return null;
 }
 
 /** Which slot an x position falls in. */
@@ -341,7 +396,9 @@ function advance(world, b, h) {
 
   // a ball that makes no progress for a second gets a nudge; after a few it's cleared
   if (world.time - b.anchor.t > 1) {
-    if (b.y > slots.y1 && Math.hypot(b.x - b.anchor.x, b.y - b.anchor.y) < 0.005) {
+    const mx = b.x - b.anchor.x;
+    const my = b.y - b.anchor.y;
+    if (b.y > slots.y1 && mx * mx + my * my < 0.005 * 0.005) {
       if (++b.nudges > 4) return { type: 'lost' };
       b.vx += (world.rand() - 0.5) * 0.25;
       b.vy += 0.08;

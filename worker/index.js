@@ -6,7 +6,8 @@
 //   GET  /api/auth/login      off to Twitch to sign in (?return=/path to come back to)
 //   GET  /api/auth/callback   Twitch sends them back here: make the account and the session
 //   POST /api/auth/logout     sign out (this browser)
-//   PUT  /api/save            save progress: { set: { key: value }, remove: [key] }
+//   PUT  /api/save            save progress: { set: { key: value }, remove: [key] } (the car, the front door)
+//   POST /api/act             tokens and prizes: the game's actions, decided here (economy.js)
 //
 // Bindings (wrangler.jsonc): DB (D1, migrations/), ASSETS (dist/), SITE (the store's own
 // address, for Twitch to send people back to: wrangler dev's request URLs name the live
@@ -15,6 +16,7 @@
 // Signed in is a random id in an HttpOnly cookie; only its hash is in the database.
 import { checkSave } from '../src/saves.js';
 import { cookie, json, parseCookies, randomId, safeReturn, sha256 } from './http.js';
+import { actions, isAdmin, savedEconomy } from './economy.js';
 
 const SESSION = '__Host-bb_session';
 const STATE = 'bb_oauth'; // (the sign-in in progress: Twitch's `state`, and where to return)
@@ -47,6 +49,8 @@ async function route(request, url, env, ctx) {
       return m === 'POST' ? logout(request, env) : notAllowed();
     case '/api/save':
       return m === 'PUT' ? save(request, env) : notAllowed();
+    case '/api/act':
+      return m === 'POST' ? act(request, url, env) : notAllowed();
     default:
       return json({ error: 'Not found' }, 404);
   }
@@ -89,9 +93,9 @@ async function me(request, env) {
     ]);
   }
   const { results } = await env.DB.prepare('SELECT key, value FROM saves WHERE user_id = ?').bind(s.user.id).all();
-  const saved = Object.fromEntries(results.map((r) => [r.key, r.value]));
+  const saved = { ...Object.fromEntries(results.map((r) => [r.key, r.value])), ...(await savedEconomy(env, s.user.id)) };
   return json({
-    user: { id: s.user.id, login: s.user.login, name: s.user.display_name, avatar: s.user.avatar },
+    user: { id: s.user.id, login: s.user.login, name: s.user.display_name, avatar: s.user.avatar, admin: isAdmin(env, s.user) },
     save: saved,
     signIn: true,
   });
@@ -170,6 +174,14 @@ async function logout(request, env) {
   const s = await session(request, env);
   if (s) await env.DB.prepare('DELETE FROM sessions WHERE id_hash = ?').bind(s.hash).run();
   return json({ ok: true }, 200, { 'Set-Cookie': cookie(SESSION, '', { maxAge: 0 }) });
+}
+
+async function act(request, url, env) {
+  // (JSON only, as for saving)
+  if (!(request.headers.get('Content-Type') || '').startsWith('application/json')) return json({ error: 'Send JSON' }, 415);
+  const s = await session(request, env);
+  if (!s) return json({ error: 'Not signed in' }, 401);
+  return actions(request, url, env, s.user);
 }
 
 async function save(request, env) {

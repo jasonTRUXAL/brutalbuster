@@ -1,9 +1,11 @@
 // The membership card: tokens for coming back each day (with a streak bonus that tops
 // out), for watching tapes in the lounge, and the card's rental history. Kept as one small
-// JSON record in the `storage` you hand it: a member's Twitch account, or a guest's
-// sessionStorage (account.js). Every token that changes hands goes through earn(), which
-// also keeps a short log.
-// Pure apart from the storage and clock you pass in: the unit tests drive it directly.
+// JSON record in the `storage` you hand it. Every token that changes hands goes through
+// earn(), which also keeps a short log. It's only ever changed through economy.js: in the
+// browser for a guest, and by the store's Worker for a member (the server's copy is the
+// real one).
+// Pure apart from the storage and clock you pass in: the unit tests drive it directly, and
+// the Worker runs it too (on UTC, so it's told the member's time zone: `tz`).
 
 export const REWARDS = {
   WELCOME: 25, // the first visit ever
@@ -28,10 +30,38 @@ const HISTORY = 40;
 const LOG = 30;
 const STAMPS = 28;
 
-/** The visitor's local calendar day, as 'YYYY-MM-DD'. */
-export function dayKey(now) {
-  const d = new Date(now);
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+const formats = new Map();
+/** The wall-clock date and time at `now` in time zone `tz` (or this computer's own, if none). */
+function wall(now, tz) {
+  if (!tz) {
+    const d = new Date(now);
+    return { y: d.getFullYear(), m: d.getMonth() + 1, d: d.getDate(), h: d.getHours(), mi: d.getMinutes(), s: d.getSeconds() };
+  }
+  let f = formats.get(tz);
+  if (!f) {
+    f = new Intl.DateTimeFormat('en-US', { timeZone: tz, hourCycle: 'h23', year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric', minute: 'numeric', second: 'numeric' });
+    formats.set(tz, f);
+  }
+  const o = {};
+  for (const p of f.formatToParts(new Date(now))) o[p.type] = Number(p.value);
+  return { y: o.year, m: o.month, d: o.day, h: o.hour % 24, mi: o.minute, s: o.second };
+}
+
+/** True if `tz` is a time zone this JavaScript knows ('America/Chicago'). */
+export function validZone(tz) {
+  if (typeof tz !== 'string' || !tz || tz.length > 64) return false;
+  try {
+    wall(0, tz);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** The visitor's local calendar day, as 'YYYY-MM-DD' (in time zone `tz`, if given). */
+export function dayKey(now, tz) {
+  const d = wall(now, tz);
+  return `${d.y}-${String(d.m).padStart(2, '0')}-${String(d.d).padStart(2, '0')}`;
 }
 
 /** Whole days from one day key to another. */
@@ -47,9 +77,19 @@ export function daysBetween(a, b) {
  * When a tape rented at `now` is due back: the end of the next day, 11:59:59 PM, the
  * visitor's own time (rent it at 8 PM Monday, it's due by midnight Tuesday).
  */
-export function dueFor(now) {
+export function dueFor(now, tz) {
   const d = new Date(now);
-  return new Date(d.getFullYear(), d.getMonth(), d.getDate() + 1, 23, 59, 59, 999).getTime();
+  if (!tz) return new Date(d.getFullYear(), d.getMonth(), d.getDate() + 1, 23, 59, 59, 999).getTime();
+  // (that wall-clock time in `tz`: its offset from UTC, checked again at the answer in
+  // case the clocks change in between)
+  const w = wall(now, tz);
+  const target = Date.UTC(w.y, w.m - 1, w.d + 1, 23, 59, 59, 999);
+  const offset = (t) => {
+    const x = wall(t, tz);
+    return Date.UTC(x.y, x.m - 1, x.d, x.h, x.mi, x.s) - Math.floor(t / 1000) * 1000;
+  };
+  const guess = target - offset(now);
+  return target - offset(guess);
 }
 
 /** What a day's visit adds for the streak (on top of REWARDS.VISIT). */
@@ -81,9 +121,10 @@ export class Membership {
    * `storage` is localStorage or anything like it (getItem / setItem). It may throw (a
    * private window): then the card still works for this visit, it just isn't kept.
    */
-  constructor({ storage = null, random = Math.random } = {}) {
+  constructor({ storage = null, random = Math.random, tz = undefined } = {}) {
     this.storage = storage;
     this.random = random;
+    this.tz = tz; // (the member's time zone, where that isn't this computer's: the Worker)
     this.state = null;
     this.onEarn = null; // (event) — for the toast
     this.onChange = null;
@@ -110,7 +151,7 @@ export class Membership {
   }
 
   _today(now) {
-    const day = dayKey(now);
+    const day = dayKey(now, this.tz);
     if (this.state.today?.day !== day) this.state.today = { day, watchSec: 0, watchTokens: 0, finishes: 0, returns: 0 };
     return this.state.today;
   }
@@ -133,7 +174,7 @@ export class Membership {
    */
   visit(now = Date.now()) {
     const s = this.state;
-    const day = dayKey(now);
+    const day = dayKey(now, this.tz);
     if (s.lastDay === day) return [];
     const events = [];
     if (s.visits === 0) {
@@ -179,7 +220,7 @@ export class Membership {
   checkout(video, slot = -1, now = Date.now()) {
     const s = this.state;
     s.checkouts = (s.checkouts || 0) + 1;
-    s.rental = { id: video.id, title: video.title, slot, at: new Date(now).toISOString(), due: dueFor(now) };
+    s.rental = { id: video.id, title: video.title, slot, at: new Date(now).toISOString(), due: dueFor(now, this.tz) };
     s.history.unshift({ id: video.id, title: video.title, area: video.area || null, at: new Date(now).toISOString(), watchSec: 0, finished: false, checkedOut: true, watched: false });
     s.history.length = Math.min(s.history.length, HISTORY);
     this.save();

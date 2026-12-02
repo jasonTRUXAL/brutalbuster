@@ -1,6 +1,7 @@
 // Playing a capsule-toy machine: pay, the crank turns a full circle, a capsule drops out
 // of the prize flap, floats up in front of you and splits open, and your prize rises out
-// of it (which prize is rewards.js's call, via the arcade's `award` hook).
+// of it. Which prize is decided as you turn the crank (the arcade's `play` hook: the
+// server, for a member), and it's waited for, if it isn't in yet, before the capsule opens.
 import * as THREE from 'three';
 import { easeInOut, easeOut } from './util.js';
 import { prizeModel } from './prize-models.js';
@@ -63,11 +64,14 @@ export class GachaGame {
   /** Turn the crank (ignored while a capsule is still on its way). */
   turn() {
     if (this.busy) return false;
-    this.broke = !this.hooks.pay(this);
+    const ticket = this.hooks.play(this);
+    this.broke = !ticket;
     if (this.broke) {
       this.onChange?.(this);
       return false;
     }
+    this.outcome = null;
+    ticket.then((o) => (this.outcome = o || { error: 'No prize' }));
     this.clearCapsule();
     this.result = null;
     this.state = 'turning';
@@ -143,10 +147,11 @@ export class GachaGame {
         bottom.position.y = -k * 0.012;
         // (the glow gives way to the prize once it's out)
         glow.scale.setScalar(c.userData.prize ? Math.max(0.001, glow.scale.x - dt * 3) : 0.2 + k * (0.9 + Math.sin(this.t * 6) * 0.08));
-        if (this.state === 'opening' && this.t >= T.open) {
+        // (opens once the prize is known: the server's answer, for a member)
+        if (this.state === 'opening' && this.t >= T.open && this.outcome) {
           this.state = 'done';
-          const won = this.hooks.award(this, {});
-          this.result = { machine: this.title, color: c.userData.color, colorName: COLOR_NAMES[c.userData.color] || 'Mystery', turn: this.turns, prize: won?.prize || null, count: won?.count || 0 };
+          const won = this.outcome.prize ? this.outcome : null;
+          this.result = { machine: this.title, color: c.userData.color, colorName: COLOR_NAMES[c.userData.color] || 'Mystery', turn: this.turns, prize: won?.prize || null, count: won?.count || 0, error: this.outcome.error || null };
           if (won) this._reveal(c, won.prize);
           this.onPrize?.({ kind: 'capsule', ...this.result });
           this.onChange?.(this);

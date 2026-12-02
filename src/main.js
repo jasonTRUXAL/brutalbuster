@@ -17,13 +17,15 @@ import { setMaxAnisotropy, setRenderer } from './textures.js';
 import { DIM } from './config.js';
 import { mapLimit } from './util.js';
 import { UI } from './ui.js';
-import { Membership, REWARDS, dayKey, dueFor } from './membership.js';
+import { Membership, REWARDS } from './membership.js';
 import { phaseFor, seasonFor, PHASES, SEASON_IDS, featureFor, showtime } from './calendar.js';
 import { StoreAudio } from './audio.js';
 import { DebugOverlay } from './debug.js';
 import { loadCustom, customUrl } from './custom.js';
 import { adminEnabled, setAdminEnabled, tryBoard, AdminPanel } from './admin.js';
-import { PRICES, FILLER_PRIZES, customPrizes, prizePools, pickPrize, Collection } from './rewards.js';
+import { PRICES, FILLER_PRIZES, customPrizes, prizePools, Collection } from './rewards.js';
+import { boardFor } from './droppings-physics.js';
+import { Economy } from './economy-client.js';
 import { prizePicture } from './prize-models.js';
 import { applyCustomArt } from './prizes.js';
 import { CarSeat, CarDecor, SPOTS, dressCar, showPrizes, radioButtonAt } from './car.js';
@@ -176,17 +178,17 @@ async function main() {
   });
   // The prize corner's machines: a play costs tokens (rewards.js PRICES), and every play
   // wins a prize from that machine's pool (your own from custom.json, or the built-in
-  // ones), kept in your collection. Each win is announced as a `bb:prize` event too.
-  const droppingsPrizes = store.prizes.droppings?.slotPrizes || [];
+  // ones), kept in your collection: decided by economy.js (the server, for a member). Each
+  // win is announced as a `bb:prize` event too.
   const arcade = new Arcade(store.prizes, {
     onPrize: (prize) => window.dispatchEvent(new CustomEvent('bb:prize', { detail: prize })),
     onChange: () => ui.refreshPlay(),
     price: (game) => PRICES[game.kind] ?? 0,
-    pay: (game) => member.spend(PRICES[game.kind] ?? 0, game.kind === 'gacha' ? `${game.title} machine` : 'Moose Droppings'),
-    award: (game, { slot } = {}) => {
-      const prize = game.kind === 'droppings' ? droppingsPrizes[slot] : pickPrize(pools[game.id]);
-      if (!prize) return null;
-      return { prize, count: collection.add(prize) };
+    play: (game, info = {}) => {
+      // (a board being tried out in admin mode: free, and wins nothing)
+      if (game.board?.trial) return Promise.resolve({ seed: (Math.random() * 2 ** 32) >>> 0, slot: -1 });
+      if (!economy.canAfford(PRICES[game.kind] ?? 0)) return null;
+      return economy.play({ type: 'play', machine: game.id, ...info });
     },
   });
   // Graphics: HD draws at up to 1.75× the screen's pixels (1.5× on a touchscreen), SD at
@@ -248,6 +250,18 @@ async function main() {
   const member = new Membership({ storage }).load();
   const collection = new Collection(storage); // the prizes you've won (rewards.js)
   const known = new Map([...FILLER_PRIZES, ...customPrizes(custom.prizes)].map((p) => [p.id, p])); // every prize there is, by id
+  // every token and prize goes through here (economy-client.js): decided in this browser for
+  // a guest, by the server for a member
+  const shownBoard = store.prizes.droppings?.board;
+  const economy = new Economy({
+    member,
+    collection,
+    remote: Boolean(account.user),
+    context: () => ({ pools, prizes: [...known.values()], board: (day) => (day === shownBoard?.day && !shownBoard.trial ? shownBoard : boardFor(day, boards)) }),
+  });
+  if (account.user) economy.onError = (note) => ui.notice(note);
+  /** A tape, as the card keeps it. */
+  const tapeOf = (video) => ({ id: video.id, title: video.title, area: video.area || null });
   // your car, and what you've put on show in it (car.js)
   const carSeat = new CarSeat();
   const decor = new CarDecor(storage);
@@ -265,7 +279,7 @@ async function main() {
   const lcd = new RadioDisplay(); // the radio's display, in both cars
   for (const car of [store.car, store.driveIn.car]) car.userData.radioLcd.material = lcd.material;
   window.addEventListener('bb:prize', () => sound('prize'));
-  member.onEarn = (event) => {
+  member.onEarn = economy.onEarn = (event) => {
     ui.toast(event);
     if (event.amount > 0) setTimeout(() => sound('token'), 350);
   };
@@ -543,7 +557,7 @@ async function main() {
     syncAddress();
     inspector.release();
     theater.insert(inVcr.video);
-    member.rent(inVcr.video);
+    economy.do({ type: 'rent', video: tapeOf(inVcr.video) });
     sound('vcr');
     setTarget(null);
     holdTheMouse();
@@ -584,7 +598,7 @@ async function main() {
   theater.onPicture = holdTheMouse;
   // at the end of the tape it stays in the VCR, for you to take out and return
   theater.onEnded = (video) => {
-    if (video) member.finish(video);
+    if (video) economy.do({ type: 'finish', video: tapeOf(video) });
   };
 
   /**
@@ -602,7 +616,7 @@ async function main() {
     inspector.release();
     setTarget(null);
     const due = member.rental?.due;
-    if (rented && member.returned(video).late) ui.notice(`Due back ${dueText(due)}. No tokens this time.`, 'LATE RETURN');
+    if (rented && economy.do({ type: 'returned', video: tapeOf(video) }).late) ui.notice(`Due back ${dueText(due)}. No tokens this time.`, 'LATE RETURN');
     if (rented) overdueReminders(0, true);
     window.dispatchEvent(new CustomEvent('bb:sound', { detail: { name: 'dropbox' } }));
   }
@@ -650,7 +664,7 @@ async function main() {
     // (where it came from, or another copy if the shelves have changed since)
     let slot = plan.slots[r.slot]?.video.id === r.id ? r.slot : plan.slots.findIndex((s) => s.video.id === r.id && !s.box);
     if (slot < 0) slot = plan.slots.findIndex((s) => s.video.id === r.id);
-    if (slot < 0) return member.forgetRental(); // (it's gone from the store)
+    if (slot < 0) return economy.do({ type: 'forgetRental' }); // (it's gone from the store)
     if (slot !== r.slot) {
       r.slot = slot;
       member.save();
@@ -669,7 +683,9 @@ async function main() {
     const video = carried.video;
     const now = new Date();
     const no = member.state.memberNo;
-    const due = new Date(member.checkout(video, carried.slot, now.getTime()).due);
+    const rental = economy.do({ type: 'checkout', video: tapeOf(video), slot: carried.slot }).rental;
+    if (!rental) return;
+    const due = new Date(rental.due);
     overdueReminders(0, true); // (the register's screen: your rental, and when it's due)
     window.dispatchEvent(new CustomEvent('bb:sound', { detail: { name: 'register' } }));
     setMode('receipt');
@@ -699,7 +715,7 @@ async function main() {
     if (carried) tapes.show(carried.slot);
     if (inVcr) tapes.show(inVcr.slot);
     carried = inVcr = null;
-    if (!keepRental) member.forgetRental();
+    if (!keepRental) economy.do({ type: 'forgetRental' });
     syncAddress();
     inspector.dropCarry();
     theater.eject();
@@ -727,17 +743,14 @@ async function main() {
       };
     },
     run(action, arg) {
-      const s = member.state;
-      const now = Date.now();
-      const DAY = 86400000;
-      const visitAfter = (daysAgo, streak = s.streak) => {
-        s.lastDay = dayKey(now - daysAgo * DAY);
-        s.streak = streak;
-        member.visit(now);
-      };
-      const setDue = (due) => {
-        s.rental.due = due;
-        member.save();
+      // (the card and prizes: economy.js's admin ops, on the server for a member, where
+      // they work only for ADMINS)
+      const asAdmin = (then) =>
+        economy.admin(action, arg).then((r) => {
+          if (r.error) return ui.notice(r.error);
+          return then?.();
+        });
+      const reminders = () => {
         remindedAtCounter = false; // (so the clerk says so again)
         overdueReminders(0, true);
       };
@@ -745,57 +758,36 @@ async function main() {
         case 'door':
           return setDoor(arg || '');
         case 'tokens':
-          member.earn(Number(arg), 'admin', 'Admin', now);
-          return member.save();
         case 'zero':
-          s.tokens = 0;
-          return member.save();
-        case 'prizes': {
-          const all = [...known.values()];
-          for (let i = 0; i < Number(arg); i++) collection.add(all[Math.floor(Math.random() * all.length)]);
-          return ui.notice(`${arg} random prize${arg === '1' ? '' : 's'} added`);
-        }
-        case 'allPrizes':
-          for (const p of known.values()) collection.add(p);
-          return ui.notice('One of every prize added');
         case 'clearPrizes':
-          return collection.clear();
+        case 'nextDay':
+        case 'missDay':
+        case 'streakDay':
+        case 'resetToday':
+          return asAdmin();
+        case 'prizes':
+          return asAdmin(() => ui.notice(`${arg} random prize${arg === '1' ? '' : 's'} added`));
+        case 'allPrizes':
+          return asAdmin(() => ui.notice('One of every prize added'));
         case 'rent': {
           if (member.rental) return;
           const slots = plan.slots.map((sl, i) => (sl.video.youtubeId && !sl.box ? i : -1)).filter((i) => i >= 0);
           if (!slots.length) return;
           emptyHands();
           const slot = slots[Math.floor(Math.random() * slots.length)];
-          member.checkout(plan.slots[slot].video, slot, now);
+          economy.do({ type: 'checkout', video: tapeOf(plan.slots[slot].video), slot });
           restoreRental(); // (it's in your hands, as on coming back with a tape out)
           return overdueReminders(0, true);
         }
         case 'due':
           if (!member.rental) return;
-          return setDue(arg === 'overdue' ? now - 3600000 : arg === 'soon' ? now + 60000 : dueFor(now));
+          return asAdmin(reminders);
         case 'unrent':
           emptyHands();
           return overdueReminders(0, true);
-        case 'nextDay':
-          return visitAfter(1);
-        case 'missDay':
-          return visitAfter(2);
-        case 'streakDay':
-          return visitAfter(1, Number(arg) - 1);
-        case 'resetToday':
-          s.today = null;
-          return member.save();
         case 'resetCard':
           emptyHands();
-          try {
-            storage?.removeItem('bb.member');
-          } catch {
-            // (storage blocked)
-          }
-          member.load(now);
-          member.save();
-          member.visit(now); // (the welcome, as on a first visit)
-          return overdueReminders(0, true);
+          return asAdmin(() => overdueReminders(0, true));
         case 'phase':
           skyFixed = arg === 'clock' ? null : arg;
           return store.setPhase(skyFixed || phaseFor(new Date()));
@@ -904,7 +896,7 @@ async function main() {
   ui.on('enter', () => {
     audio.start(); // (the click lets the page make sound)
     sound('chime');
-    member.visit(); // (the day's visit and streak; nothing if you've been in today)
+    economy.do({ type: 'visit' }); // (the day's visit and streak; nothing if you've been in today)
     restoreRental();
     overdueReminders(0, true);
     if (pendingTape) {
@@ -1563,7 +1555,7 @@ async function main() {
     });
     edgeDread(dt, room);
     // lounge watching earns tokens (only while the picture's up and not paused)
-    if (theater.stage === 'playing' && !theater.paused && (theater.venue.id === 'lounge' || theater.level > 0)) member.watch(dt);
+    if (theater.stage === 'playing' && !theater.paused && (theater.venue.id === 'lounge' || theater.level > 0)) economy.watch(dt);
     // back inside, the drive-in's film stops (it'd only be using the player for nothing)
     if (theater.venue.id === 'drivein' && theater.video && room !== 'outside') theater.eject();
     showPrizes(store.driveIn.car, camera.position.distanceToSquared(store.driveIn.car.position) < 18 * 18);
@@ -1571,7 +1563,7 @@ async function main() {
     // a visit that runs past midnight counts for the new day too
     if (mode !== 'splash' && (dayCheck += dt) > 30) {
       dayCheck = 0;
-      member.visit();
+      economy.do({ type: 'visit' });
       if (!skyFixed) store.setPhase(phaseFor(new Date())); // (the sky follows the clock)
     }
     store.update(dt, time, camera);

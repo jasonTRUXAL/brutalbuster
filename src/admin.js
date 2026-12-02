@@ -229,8 +229,8 @@ export class AdminPanel {
       if (tab) this._tab(tab);
       const test = e.target.closest('[data-test]');
       if (test) {
-        this.testing?.run(test.dataset.test, test.dataset.arg);
-        this._status();
+        // (it may wait on the server: then the status follows once it's done)
+        Promise.resolve(this.testing?.run(test.dataset.test, test.dataset.arg)).then(() => this._status());
       }
       if (act === 'close') this.onClose?.();
       else if (act === 'off') this.onOff?.();

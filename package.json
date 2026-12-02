@@ -6,9 +6,9 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "vite build && node scripts/tape-pages.mjs",
+    "build": "vite build && node scripts/tape-pages.mjs && node scripts/board-days.mjs",
     "preview": "vite preview",
-    "preview:cf": "wrangler dev --port 8787 --var SITE:http://localhost:8787",
+    "preview:cf": "wrangler dev --port 8787 --var SITE:http://localhost:8787 --var ADMINS:*",
     "sync": "node scripts/sync-youtube.mjs",
     "lint": "eslint .",
     "test": "node --test test/unit/*.test.mjs",
