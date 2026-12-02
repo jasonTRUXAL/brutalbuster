@@ -34,7 +34,7 @@
     "SITE": "https://brutalbuster.com",
     // the Twitch app's Client ID (public). Its secret, TWITCH_CLIENT_SECRET, is set in
     // Cloudflare's dashboard (and in .dev.vars for wrangler dev), never here.
-    "TWITCH_CLIENT_ID": ""
+    "TWITCH_CLIENT_ID": "n7kaiw0vp6x6y4ds5jf4hsbh8epduy"
   },
   "routes": [{ "pattern": "brutalbuster.com", "custom_domain": true }],
   // (no *.workers.dev address: the store lives on its own domain)
