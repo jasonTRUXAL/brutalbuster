@@ -30,6 +30,7 @@ const titleCase = (s) => s.charAt(0).toUpperCase() + s.slice(1);
  *   seed      () => a uint32, for a Moose Droppings drop
  *   pools     rewards.js prizePools()
  *   board     (day) => that day's Moose Droppings board
+ *   world     (day) => its physics world, kept to drop in again (optional: saves the Worker building it each time)
  *   prizes    every prize there is (admin: random prizes)
  *   admin     true if this visitor may run ADMIN_OPS
  * Returns `{ events, ...result }` (events: the tokens earned or spent, for the toasts), or
@@ -113,7 +114,7 @@ function play(member, collection, a, ctx) {
     if (!Number.isFinite(aim)) return { error: 'Pick a spot' };
     seed = ctx.seed() >>> 0;
     const board = ctx.board(day);
-    landed = simulateDrop(board, aim, seed);
+    landed = simulateDrop(board, aim, seed, ctx.world?.(day));
     // (never, on a checked board: nothing's charged, and they can drop again)
     if (!landed) return { error: 'It bounced out! Have another go.' };
     landed.prize = slotPrizes(pool, board.slots, board.day)[landed.index];

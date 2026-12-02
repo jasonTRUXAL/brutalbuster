@@ -11,7 +11,7 @@
 import { Membership, validZone } from '../src/membership.js';
 import { Collection, FILLER_PRIZES, customPrizes, prizePools } from '../src/rewards.js';
 import { act, ACTIONS, MAX_WATCH } from '../src/economy.js';
-import { boardOn } from '../src/droppings-physics.js';
+import { boardOn, createWorld } from '../src/droppings-physics.js';
 import { json } from './http.js';
 
 const MAX_ACTIONS = 20;
@@ -48,6 +48,7 @@ async function storeContent(env, url) {
   const [custom, days] = await Promise.all([get('/custom/custom.json'), get('/board-days.json')]);
   const boards = Array.isArray(custom?.boards) ? custom.boards : [];
   const boardCache = new Map();
+  const worlds = new Map();
   content = {
     at: Date.now(),
     pools: prizePools(custom?.prizes),
@@ -55,6 +56,11 @@ async function storeContent(env, url) {
     board(day) {
       if (!boardCache.has(day)) boardCache.set(day, boardOn(day, boards, days));
       return boardCache.get(day);
+    },
+    // (a drop starts afresh from its seed, so the day's world can be dropped in again and again)
+    world(day) {
+      if (!worlds.has(day)) worlds.set(day, createWorld(this.board(day)));
+      return worlds.get(day);
     },
   };
   return content;
@@ -97,7 +103,7 @@ export async function actions(request, url, env, user) {
     const storage = memory({ 'bb.member': row.member, 'bb.prizes': row.prizes });
     const member = new Membership({ storage, tz: tz || 'UTC', random: () => random() / 4294967296 }).load(now);
     const collection = new Collection(storage);
-    const ctx = { now, rand: () => random() / 4294967296, seed: random, pools: store.pools, board: (d) => store.board(d), prizes: store.prizes, admin };
+    const ctx = { now, rand: () => random() / 4294967296, seed: random, pools: store.pools, board: (d) => store.board(d), world: (d) => store.world(d), prizes: store.prizes, admin };
 
     // lounge watching: no more than the time since it was last counted (and a little over)
     let budget = row.watch_at ? Math.min(MAX_WATCH * 5, (now - row.watch_at) / 1000 + 10) : 60;
