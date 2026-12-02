@@ -1,8 +1,14 @@
-# Restocks the shelves from YouTube and publishes the store to brutalbuster.com (Cloudflare)
-# and GitHub Pages (the old address, kept up during the move) —
-# on every push, once a day, or on demand from the Actions tab. Every hour it also
-# checks the channels' public feeds (no API quota) and restocks only if there's a new
-# upload, so a new video is on the shelves within the hour.
+# Restocks the shelves from YouTube and publishes the store, in two places:
+#
+#   staging.brutalbuster.com  the test store: whatever's on main, on every push
+#   brutalbuster.com          the real one: whatever's on the `production` branch
+#
+# main reaches brutalbuster.com only by a release: Actions → Restock & deploy → Run
+# workflow, with "Release" ticked, moves `production` up to main and deploys it.
+# Restocking never waits for that: once a day both stores are rebuilt from YouTube
+# (each from its own code), and every hour the channels' public feeds are checked (no
+# API quota) and brutalbuster.com is restocked if there's a new upload. GitHub Pages (the
+# old address, kept up during the move) gets the same build as brutalbuster.com.
 name: Restock & deploy
 
 on:
@@ -10,45 +16,91 @@ on:
     branches: [main]
     paths-ignore: ['docs/**', '**/*.md']
   schedule:
-    - cron: '17 9 * * *' # the daily restock: everything
-    - cron: '47 * * * *' # hourly: only if there's something new (the check job)
+    - cron: '17 9 * * *' # the daily restock: both stores
+    - cron: '47 * * * *' # hourly: brutalbuster.com, only if there's something new
   workflow_dispatch:
+    inputs:
+      release:
+        description: 'Release: put main (what staging has) live on brutalbuster.com'
+        type: boolean
+        default: false
 
 permissions:
   contents: read
-  pages: write
-  id-token: write
-  actions: read
 
 concurrency:
-  group: pages
-  # (an hourly check waits for a deploy that's under way rather than cancelling it)
-  cancel-in-progress: ${{ github.event_name != 'schedule' }}
+  # (pushes replace each other's staging deploys; anything that deploys brutalbuster.com
+  # queues instead, so a release or a restock is never cut off halfway)
+  group: deploy-${{ github.event_name == 'push' && 'staging' || 'stores' }}
+  cancel-in-progress: ${{ github.event_name == 'push' }}
 
 jobs:
-  # The hourly run: has a channel uploaded something the live store doesn't have?
-  check:
-    if: github.event_name == 'schedule' && github.event.schedule == '47 * * * *'
+  # Which stores this run rebuilds. The hourly run first asks: has a channel uploaded
+  # something the live store doesn't have?
+  plan:
     runs-on: ubuntu-latest
     outputs:
-      new: ${{ steps.feeds.outputs.new }}
+      targets: ${{ steps.targets.outputs.targets }}
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
         with:
           node-version: 22
       - id: feeds
+        if: github.event.schedule == '47 * * * *'
         run: node scripts/check-new.mjs --site https://brutalbuster.com/
+      - id: targets
+        env:
+          EVENT: ${{ github.event_name }}
+          HOURLY: ${{ github.event.schedule == '47 * * * *' }}
+          NEW: ${{ steps.feeds.outputs.new }}
+        run: |
+          if [ "$EVENT" = push ]; then t='["staging"]'
+          elif [ "$HOURLY" = true ]; then
+            if [ "$NEW" = true ]; then t='["production"]'; else t='[]'; fi
+          else t='["staging","production"]'
+          fi
+          echo "targets=$t" >> "$GITHUB_OUTPUT"
+          echo "Rebuilding: $t"
 
-  build:
-    needs: check
-    # (every push, the daily restock and a run by hand; the hourly one only if there's something new)
-    if: ${{ !cancelled() && (needs.check.result == 'skipped' || needs.check.outputs.new == 'true') }}
+  # A release: the `production` branch moves up to the main this run started from. Only
+  # ever forward (no force): if someone committed straight to `production`, this stops and
+  # says so, rather than throwing their change away.
+  release:
+    needs: plan
+    if: github.event_name == 'workflow_dispatch' && inputs.release && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
-    env:
-      YOUTUBE_API_KEY: ${{ secrets.YOUTUBE_API_KEY }}
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - run: git push origin "$GITHUB_SHA:refs/heads/production"
+
+  # Each store: its code (main, or the `production` branch), restocked, checked, built and
+  # uploaded as the static files of its Worker (wrangler.jsonc: `brutalbuster`, or
+  # `brutalbuster-staging` for --env staging).
+  deploy:
+    needs: [plan, release]
+    if: ${{ !cancelled() && needs.plan.result == 'success' && needs.release.result != 'failure' && needs.plan.outputs.targets != '[]' }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false # (one store failing doesn't stop the other)
+      matrix:
+        target: ${{ fromJSON(needs.plan.outputs.targets) }}
+    environment:
+      name: ${{ matrix.target }}
+      url: ${{ matrix.target == 'production' && 'https://brutalbuster.com/' || 'https://staging.brutalbuster.com/' }}
+    env:
+      YOUTUBE_API_KEY: ${{ secrets.YOUTUBE_API_KEY }}
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      # (wrangler's flag for the staging Worker; nothing for brutalbuster.com)
+      CF_ENV: ${{ matrix.target == 'staging' && '--env staging' || '' }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ matrix.target == 'production' && 'production' || github.sha }}
       - uses: actions/setup-node@v7
         with:
           node-version: 22
@@ -62,6 +114,7 @@ jobs:
         continue-on-error: true
         run: node scripts/check-new.mjs --write public/feed-seen.json
       # what's on the live shelves now, in place of the small samples committed in public/
+      # (staging too: it's behind a sign-in, and the live shelves are the ones to test with)
       - name: Start from the live store's catalogs
         continue-on-error: true
         run: node scripts/fetch-live.mjs --site https://brutalbuster.com/
@@ -74,62 +127,30 @@ jobs:
       # lint + catalog contract + unit tests; the browser smoke tests run in ci.yml
       - run: npm run check:fast
       - run: npm run build
-      - uses: actions/upload-pages-artifact@v5
+      - if: matrix.target == 'production'
+        uses: actions/upload-pages-artifact@v5
         with:
           path: dist
-      # the same build for Cloudflare (hidden files included: dist/.assetsignore)
-      - uses: actions/upload-artifact@v7
-        with:
-          name: site
-          path: dist
-          include-hidden-files: true
-          retention-days: 1
+      - if: ${{ env.CLOUDFLARE_API_TOKEN == '' }}
+        run: echo "::warning::No CLOUDFLARE_API_TOKEN secret, so ${{ matrix.target }} wasn't updated."
+      # the accounts database: any new migrations/ first (the token needs D1 Edit)
+      - if: ${{ env.CLOUDFLARE_API_TOKEN != '' && hashFiles('migrations/*.sql') != '' }}
+        run: npx wrangler d1 migrations apply DB --remote $CF_ENV
+      - if: ${{ env.CLOUDFLARE_API_TOKEN != '' }}
+        run: npx wrangler deploy $CF_ENV
 
-  deploy:
-    needs: build
-    # (said outright: a skipped check job would otherwise skip this too, two jobs down)
-    if: ${{ !cancelled() && needs.build.result == 'success' }}
+  # The old GitHub Pages address: brutalbuster.com's build.
+  pages:
+    needs: [plan, deploy]
+    if: ${{ !cancelled() && contains(needs.plan.outputs.targets, 'production') }}
     runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+      actions: read
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - id: deployment
         uses: actions/deploy-pages@v5
-
-  # brutalbuster.com: the build above, uploaded as the static files of the `brutalbuster`
-  # Worker (wrangler.jsonc). Needs the repo secret CLOUDFLARE_API_TOKEN; until it's set,
-  # this job says so and does nothing, so the GitHub Pages deploy carries on as before.
-  deploy-cloudflare:
-    needs: build
-    if: ${{ !cancelled() && needs.build.result == 'success' }}
-    runs-on: ubuntu-latest
-    environment:
-      name: cloudflare
-      url: https://brutalbuster.com/
-    env:
-      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-    steps:
-      - if: ${{ env.CLOUDFLARE_API_TOKEN == '' }}
-        run: echo "::warning::No CLOUDFLARE_API_TOKEN secret yet, so brutalbuster.com wasn't updated."
-      - if: ${{ env.CLOUDFLARE_API_TOKEN != '' }}
-        uses: actions/checkout@v7
-      - if: ${{ env.CLOUDFLARE_API_TOKEN != '' }}
-        uses: actions/setup-node@v7
-        with:
-          node-version: 22
-          cache: npm
-      - if: ${{ env.CLOUDFLARE_API_TOKEN != '' }}
-        run: npm ci
-        env:
-          PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: '1'
-      - if: ${{ env.CLOUDFLARE_API_TOKEN != '' }}
-        uses: actions/download-artifact@v8
-        with:
-          name: site
-          path: dist
-      # the accounts database: any new migrations/ first (the token needs D1 Edit)
-      - if: ${{ env.CLOUDFLARE_API_TOKEN != '' }}
-        run: npx wrangler d1 migrations apply brutalbuster --remote
-      - if: ${{ env.CLOUDFLARE_API_TOKEN != '' }}
-        run: npx wrangler deploy
