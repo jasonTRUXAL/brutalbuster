@@ -5,9 +5,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { Membership, REWARDS, dayKey, dueFor, validZone } from '../../src/membership.js';
-import { Collection, PRICES, prizePools, FILLER_PRIZES } from '../../src/rewards.js';
+import { Collection, PRICES, prizeContent, prizePools, FILLER_PRIZES, FILLER_SETS } from '../../src/rewards.js';
 import { act, ACTIONS, ADMIN_OPS, MAX_WATCH } from '../../src/economy.js';
-import { BOARD, DROP_STEP, boardFor, boardDays, boardOn, createWorld, dayNumber, drop, simulateDrop, step } from '../../src/droppings-physics.js';
+import { BOARD, DROP_STEP, boardFor, boardDays, boardOn, createWorld, dateOf, dayNumber, drop, simulateDrop, step } from '../../src/droppings-physics.js';
 import { rng } from '../../src/util.js';
 import { isAdmin } from '../../worker/economy.js';
 
@@ -25,7 +25,8 @@ function setup({ tokens = 0, admin = false, tz = 'America/Chicago' } = {}) {
   member.state.tokens = tokens;
   const collection = new Collection(storage);
   const r = rng(7);
-  const ctx = { now: NOW, rand: r, seed: () => 12345, pools: prizePools([]), board: (d) => (d === today ? board : boardFor(d)), prizes: FILLER_PRIZES, admin };
+  const content = prizeContent({});
+  const ctx = { now: NOW, rand: r, seed: () => 12345, pools: (d) => prizePools(content, dateOf(d)), sets: content.sets, prizes: content.prizes, board: (d) => (d === today ? board : boardFor(d)), admin };
   return { member, collection, ctx, storage, run: (a) => act(member, collection, a, ctx) };
 }
 
@@ -98,6 +99,21 @@ test('Moose Droppings: the drop is played here, and the game plays it the same w
   assert.equal(member.state.tokens, 100 - PRICES.droppings);
 });
 
+test('turning in a set: one of each piece for a premium, and only a whole set', () => {
+  const { run, collection } = setup();
+  const set = FILLER_SETS[1]; // the Pals pins
+  for (const id of set.pieces.slice(0, 3)) collection.add({ id, name: id, type: 'pin' });
+  assert.equal(run({ type: 'turnIn', set: set.id }).error, 'You haven’t got the whole set yet');
+  collection.add({ id: set.pieces[3], name: 'x', type: 'pin' });
+  collection.add({ id: set.pieces[0], name: 'x', type: 'pin' }); // (a spare)
+  const r = run({ type: 'turnIn', set: set.id });
+  assert.equal(r.prize.id, 'filler-pin-moose');
+  assert.equal(r.set, set.id);
+  assert.equal(collection.count('filler-pin-moose'), 1);
+  assert.deepEqual(set.pieces.map((id) => collection.count(id)), [1, 0, 0, 0], 'one of each used up; the spare kept');
+  assert.equal(run({ type: 'turnIn', set: 'nope' }).error, 'No such set');
+});
+
 test('a seeded drop comes out the same however the game steps it, and after other drops', () => {
   for (const [i, aim] of [-0.24, -0.11, 0, 0.0731, 0.19, 0.25].entries()) {
     const seed = 1000 + i * 7919;
@@ -146,6 +162,8 @@ test('admin mode\'s Testing tab: admins only', () => {
   assert.equal(admin.member.state.tokens, 50);
   admin.run({ type: 'admin', op: 'allPrizes' });
   assert.equal(admin.collection.list().length, FILLER_PRIZES.length);
+  admin.run({ type: 'admin', op: 'prizes', arg: '3' });
+  assert.equal(admin.collection.list().reduce((n, p) => n + p.count, 0), FILLER_PRIZES.length + 3);
   admin.run({ type: 'admin', op: 'resetCard' });
   assert.equal(admin.member.state.visits, 1);
   assert.equal(member.state.tokens, 0);

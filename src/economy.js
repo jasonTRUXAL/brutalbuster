@@ -8,11 +8,11 @@
 // clock, the dice and the prize pools. That's what lets the Worker run it, and the unit
 // tests drive it.
 import { dayKey, dueFor } from './membership.js';
-import { PRICES, MACHINES, pickPrize, slotPrizes } from './rewards.js';
+import { PRICES, MACHINES, pickPrize, slotPrizes, setProgress } from './rewards.js';
 import { dayNumber, simulateDrop } from './droppings-physics.js';
 
 /** What a visitor's game may ask for. */
-export const ACTIONS = ['visit', 'watch', 'rent', 'finish', 'checkout', 'returned', 'forgetRental', 'play'];
+export const ACTIONS = ['visit', 'watch', 'rent', 'finish', 'checkout', 'returned', 'forgetRental', 'play', 'turnIn'];
 /** What admin mode's Testing tab may (admins only, on the server). */
 export const ADMIN_OPS = ['tokens', 'zero', 'prizes', 'allPrizes', 'clearPrizes', 'due', 'nextDay', 'missDay', 'streakDay', 'resetToday', 'resetCard'];
 export const MAX_WATCH = 120; // seconds of lounge watching one action may claim (the game sends every 20 s or so)
@@ -28,10 +28,11 @@ const titleCase = (s) => s.charAt(0).toUpperCase() + s.slice(1);
  *   now       the time (ms)
  *   rand      () => 0..1, for picking prizes
  *   seed      () => a uint32, for a Moose Droppings drop
- *   pools     rewards.js prizePools()
+ *   pools     (day) => rewards.js prizePools() for that UTC day number
+ *   sets      every set there is (rewards.js prizeContent().sets), to turn in
+ *   prizes    every prize there is, by id (a Map)
  *   board     (day) => that day's Moose Droppings board
  *   world     (day) => its physics world, kept to drop in again (optional: saves the Worker building it each time)
- *   prizes    every prize there is (admin: random prizes)
  *   admin     true if this visitor may run ADMIN_OPS
  * Returns `{ events, ...result }` (events: the tokens earned or spent, for the toasts), or
  * `{ error, events: [] }`.
@@ -89,6 +90,8 @@ function run(member, collection, a, ctx) {
       return {};
     case 'play':
       return play(member, collection, a, ctx);
+    case 'turnIn':
+      return turnIn(collection, a, ctx);
     case 'admin':
       if (!ctx.admin) return { error: 'Admins only' };
       return adminOp(member, collection, a, ctx);
@@ -102,8 +105,8 @@ function play(member, collection, a, ctx) {
   const { now } = ctx;
   const machine = String(a.machine || '');
   if (!(machine in MACHINES)) return { error: 'No such machine' };
-  const pool = ctx.pools[machine];
   const droppings = machine === 'droppings';
+  let pool = ctx.pools(dayNumber(new Date(now)))[machine];
   let landed = null;
   let seed;
   if (droppings) {
@@ -114,6 +117,7 @@ function play(member, collection, a, ctx) {
     if (!Number.isFinite(aim)) return { error: 'Pick a spot' };
     seed = ctx.seed() >>> 0;
     const board = ctx.board(day);
+    pool = ctx.pools(day)[machine]; // (what that day’s slots pay)
     landed = simulateDrop(board, aim, seed, ctx.world?.(day));
     // (never, on a checked board: nothing's charged, and they can drop again)
     if (!landed) return { error: 'It bounced out! Have another go.' };
@@ -124,6 +128,21 @@ function play(member, collection, a, ctx) {
   const prize = droppings ? landed.prize : pickPrize(pool, ctx.rand);
   const count = collection.add(prize, now);
   return droppings ? { prize, count, seed, slot: landed.index, jackpot: Boolean(landed.jackpot) } : { prize, count };
+}
+
+/**
+ * Turning in a set: one of each of its pieces, swapped for one of its premium prizes (any
+ * set there is, even one that's left the machines). Returns { prize, count, set }.
+ */
+function turnIn(collection, a, ctx) {
+  const set = ctx.sets.find((s) => s.id === a.set);
+  if (!set) return { error: 'No such set' };
+  if (!setProgress(set, collection).complete) return { error: 'You haven’t got the whole set yet' };
+  const premiums = set.premiums.map((id) => ctx.prizes.get(id)).filter(Boolean);
+  if (!premiums.length) return { error: 'This set has nothing to turn it in for' };
+  for (const id of set.pieces) collection.remove(id);
+  const prize = premiums[Math.floor(ctx.rand() * premiums.length) % premiums.length];
+  return { prize, count: collection.add(prize, ctx.now), set: set.id };
 }
 
 /** Admin mode's Testing tab: set the card and collection by hand. */
@@ -146,13 +165,13 @@ function adminOp(member, collection, a, ctx) {
       member.save();
       return {};
     case 'prizes': {
-      const all = ctx.prizes || [];
+      const all = [...(ctx.prizes?.values() || [])];
       const n = Math.min(100, Math.max(0, Math.trunc(Number(arg)) || 0));
       for (let i = 0; i < n && all.length; i++) collection.add(all[Math.floor(ctx.rand() * all.length)], now);
       return {};
     }
     case 'allPrizes':
-      for (const p of ctx.prizes || []) collection.add(p, now);
+      for (const p of ctx.prizes?.values() || []) collection.add(p, now);
       return {};
     case 'clearPrizes':
       collection.clear();

@@ -76,28 +76,40 @@ a stream night), make it in **admin mode** (`?admin`, or Ctrl+Shift+A):
 On that date (UTC, like the daily boards) it replaces the day's own board. A board in the
 file that doesn't pass the check is skipped and the day's own is used.
 
-## Prizes
+## Prizes and sets
 
 Every play in the prize corner costs tokens (10 a capsule, 15 a Moose Droppings drop:
 `PRICES` in `src/rewards.js`) and wins a prize, kept in your collection (the membership
-card shows it). What each machine gives:
+card shows it, a set at a time). Prizes come in **sets**:
 
-| Machine | Gives |
+- A set is in one or more machines, always or between two dates, and those machines give
+  its **pieces** (one at random each play; on Moose Droppings, each slot pays the piece
+  standing in front of it).
+- Collect one of each piece and you can **turn the set in** on the membership card: the
+  pieces are used up and you get one of the set's **premium** prizes. The Moose Droppings
+  jackpot slot pays a premium outright. Those are the only ways to get one.
+- A machine with none of your sets in it gives the store's built-in one: the four Pals,
+  turned in for the Golden Moose.
+
+| Machine | Its pieces are |
 |---|---|
-| Capsule machine 1 | stickers |
-| Capsule machine 2 | pins |
-| Capsule machines 3 and 4 | figurines |
-| Moose Droppings | figurines: each slot pays the figurine standing in front of it; the jackpot slot a rare one |
+| Capsule machine 1 (`gacha-1`) | stickers |
+| Capsule machine 2 (`gacha-2`) | pins |
+| Capsule machines 3 and 4 (`gacha-3`, `gacha-4`) | figurines |
+| Moose Droppings (`droppings`) | figurines |
 
-The store has built-in ones (the four mascots and a golden moose). Add your own and they
-replace the built-in ones of their kind:
+Name every prize once in `prizes`, then put it in sets in `sets`:
 
 ```json
 "prizes": [
-  { "id": "moose-sticker", "name": "Moose sticker", "type": "sticker", "file": "moose.png" },
-  { "id": "star-pin", "name": "Star pin", "type": "pin", "file": "star.png" },
-  { "id": "wizard", "name": "Wizard", "type": "figurine", "file": "wizard.glb", "machines": ["gacha-3"] },
-  { "id": "gold-moose", "name": "Gold moose", "type": "figurine", "file": "gold-moose.glb", "rare": true }
+  { "id": "ryo", "name": "Ryo", "type": "figurine", "file": "ryo.glb" },
+  { "id": "nozomi", "name": "Nozomi", "type": "figurine", "file": "nozomi.glb" },
+  { "id": "ryo-gold", "name": "Gold Ryo", "type": "figurine", "file": "ryo-gold.glb" },
+  { "id": "moose-pin", "name": "Moose pin", "type": "pin", "file": "moose-pin.png" }
+],
+"sets": [
+  { "id": "shenmue", "name": "Shenmue", "machine": "gacha-3", "pieces": ["ryo", "nozomi"], "premiums": ["ryo-gold"], "from": "2026-12-01", "until": "2026-12-31" },
+  { "id": "moose-pins", "name": "Moose pins", "machine": "gacha-2", "pieces": ["moose-pin"], "premiums": ["ryo-gold"] }
 ]
 ```
 
@@ -107,9 +119,15 @@ replace the built-in ones of their kind:
 - **Figurines: a GLB model** (glTF; Blender exports it: File → Export → glTF 2.0, format
   "glTF Binary"). It's scaled to stand on a little base. Keep it under about 2 MB and 20,000
   triangles, with textures 1024 px or smaller.
-- `rare: true`: the Moose Droppings jackpot, and now and then (8%) from a capsule machine.
-- `machines` (optional): which of `gacha-1` … `gacha-4` and `droppings` it's in; leave it
-  out for every machine of its kind.
+- A set's **pieces** must be what its machine gives (figurines for machines 3, 4 and Moose
+  Droppings); its **premiums** can be anything (turn in pins for a figurine). `machine`
+  can be `machines`, a list, for one set in several machines of the same kind.
+- `from` / `until` (optional): the first and last day it's in the machines (UTC). Leave them
+  out and it's always in. A set that's left the machines can still be turned in by anyone
+  holding its pieces.
+- A set that doesn't add up (a prize it names isn't in `prizes`, a sticker in the figurine
+  machine, no premiums) is left out; admin mode's Prizes tab says which and why.
 
 Admin mode's **Prizes** tab shows what a file will look like as a prize before you upload
-it, and copies its entry.
+it and copies its entry, shows which sets each machine has today, and makes a set: pick the
+machine, tick its pieces and premiums, set the dates, and copy it into `sets`.

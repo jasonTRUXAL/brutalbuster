@@ -25,7 +25,7 @@ export class Economy {
   /**
    * `member` (membership.js) and `collection` (rewards.js) are this browser's copies;
    * `remote`: true for a member (the server decides). `context()` gives economy.js's ctx
-   * for deciding here: { pools, board(day), prizes }.
+   * for deciding here: { pools(day), sets, prizes, board(day) }.
    */
   constructor({ member, collection, remote = false, context }) {
     this.member = member;
@@ -98,6 +98,13 @@ export class Economy {
    * wins ({ prize, count, seed?, slot? }) or { error }.
    */
   play(action) {
+    if (!this.remote) return Promise.resolve(this._local(action));
+    return this._ask(action);
+  }
+
+  /** Turn in a whole set for one of its premium prizes: a promise of { prize, count, set } or { error }. */
+  turnIn(set) {
+    const action = { type: 'turnIn', set };
     if (!this.remote) return Promise.resolve(this._local(action));
     return this._ask(action);
   }

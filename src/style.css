@@ -955,15 +955,29 @@ body.drag-look #crosshair { display: none; }
   .ab-canvas { height: auto; width: 100%; }
 }
 
-/* the membership card's prizes */
-.cp-prizes { display: grid; grid-template-columns: repeat(auto-fill, minmax(84px, 1fr)); gap: 10px; }
+/* the membership card's prizes, a set at a time */
+.cp-prizes { display: flex; flex-direction: column; gap: 14px; }
+.cp-set header { display: flex; align-items: center; gap: 10px; margin-bottom: 8px; }
+.cp-set header span { color: var(--muted); }
+.cp-set header .btn { margin-left: auto; font-size: 0.95rem; padding: 0.4em 0.9em 0.34em; }
+.cp-set header .btn.armed { background: var(--yellow); }
+.cp-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(84px, 1fr)); gap: 10px; }
 .cp-prizes figure { margin: 0; text-align: center; font-size: 0.8rem; color: var(--muted); }
-.cp-prizes .cp-pic { display: block; aspect-ratio: 1; border-radius: 10px; background: rgba(255, 255, 255, 0.05) center / contain no-repeat; }
-.cp-prizes b { color: var(--yellow); }
-.cp-empty { grid-column: 1 / -1; margin: 0; color: var(--muted); font-size: 0.92rem; } /* (the whole row, not one 84px cell) */
+.cp-prizes figure.missing { opacity: 0.35; filter: grayscale(1); }
+.cp-prizes .cp-pic { position: relative; display: block; aspect-ratio: 1; border-radius: 10px; background: rgba(255, 255, 255, 0.05) center / contain no-repeat; }
+.cp-prizes .cp-pic b { position: absolute; top: 4px; right: 6px; color: var(--yellow); font-size: 0.85rem; text-shadow: 0 1px 3px rgba(0, 0, 0, 0.8); }
+.cp-set header b { color: var(--yellow); }
+.cp-for { margin: 6px 0 0; color: var(--muted); font-size: 0.85rem; }
+.cp-empty { margin: 0; color: var(--muted); font-size: 0.92rem; }
 .ap-preview { flex: none; width: min(320px, 40vw); aspect-ratio: 1; display: grid; place-items: center; border-radius: 12px; background: radial-gradient(circle, #2a2f5a, #0c0d22); text-align: center; color: var(--muted); padding: 12px; }
 .ap-preview img { width: 100%; height: 100%; object-fit: contain; }
 .ap-check { flex-direction: row !important; align-items: center; gap: 8px !important; }
 .ap-where, .ap-pools p { margin: 0; }
 .ap-pools { display: flex; flex-direction: column; gap: 6px; font-size: 0.88rem; }
+.ap-pools .bad, .as-check .bad { color: #ff6b6b; }
+.ap-help, .as-check { margin: 0; color: var(--muted); font-size: 0.88rem; }
+.as-pick { border: 1px solid var(--line); border-radius: 10px; padding: 6px 10px 8px; margin: 0; }
+.as-pick legend { color: var(--muted); font-size: 0.85rem; padding: 0 4px; }
+.as-pick div { display: flex; flex-wrap: wrap; gap: 4px 14px; max-height: 140px; overflow-y: auto; font-size: 0.88rem; }
+.as-pick label { flex-direction: row !important; align-items: center; gap: 5px !important; }
 .ab-side h3 { margin: 10px 0 0; font: 400 1.1rem/1 var(--display); letter-spacing: 0.06em; color: var(--yellow); }

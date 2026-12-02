@@ -9,9 +9,9 @@
 // own time zone, which may only change once a week, and admin mode's Testing tab works
 // only for ADMINS (a var: Twitch user ids, or * for everyone, as on staging).
 import { Membership, validZone } from '../src/membership.js';
-import { Collection, FILLER_PRIZES, customPrizes, prizePools } from '../src/rewards.js';
+import { Collection, prizeContent, prizePools } from '../src/rewards.js';
 import { act, ACTIONS, MAX_WATCH } from '../src/economy.js';
-import { boardOn, createWorld } from '../src/droppings-physics.js';
+import { boardOn, createWorld, dateOf } from '../src/droppings-physics.js';
 import { json } from './http.js';
 
 const MAX_ACTIONS = 20;
@@ -34,7 +34,7 @@ export async function savedEconomy(env, userId) {
 
 let content = null;
 
-/** The prize pools and Moose Droppings boards, from the site's own custom.json and board-days.json. */
+/** The prizes, sets and Moose Droppings boards, from the site's own custom.json and board-days.json. */
 async function storeContent(env, url) {
   if (content && Date.now() - content.at < CONTENT_TTL) return content;
   const get = async (path) => {
@@ -49,10 +49,16 @@ async function storeContent(env, url) {
   const boards = Array.isArray(custom?.boards) ? custom.boards : [];
   const boardCache = new Map();
   const worlds = new Map();
+  const poolCache = new Map();
+  const prizes = prizeContent(custom || {});
   content = {
     at: Date.now(),
-    pools: prizePools(custom?.prizes),
-    prizes: [...FILLER_PRIZES, ...customPrizes(custom?.prizes)],
+    prizes: prizes.prizes,
+    sets: prizes.sets,
+    pools(day) {
+      if (!poolCache.has(day)) poolCache.set(day, prizePools(prizes, dateOf(day)));
+      return poolCache.get(day);
+    },
     board(day) {
       if (!boardCache.has(day)) boardCache.set(day, boardOn(day, boards, days));
       return boardCache.get(day);
@@ -103,7 +109,7 @@ export async function actions(request, url, env, user) {
     const storage = memory({ 'bb.member': row.member, 'bb.prizes': row.prizes });
     const member = new Membership({ storage, tz: tz || 'UTC', random: () => random() / 4294967296 }).load(now);
     const collection = new Collection(storage);
-    const ctx = { now, rand: () => random() / 4294967296, seed: random, pools: store.pools, board: (d) => store.board(d), world: (d) => store.world(d), prizes: store.prizes, admin };
+    const ctx = { now, rand: () => random() / 4294967296, seed: random, pools: (d) => store.pools(d), sets: store.sets, board: (d) => store.board(d), world: (d) => store.world(d), prizes: store.prizes, admin };
 
     // lounge watching: no more than the time since it was last counted (and a little over)
     let budget = row.watch_at ? Math.min(MAX_WATCH * 5, (now - row.watch_at) / 1000 + 10) : 60;
@@ -123,6 +129,7 @@ export async function actions(request, url, env, user) {
       }
       const r = act(member, collection, a, ctx);
       for (const e of r.events) if (e.amount) ledger.push([e.kind, e.amount, e.note || null]);
+      if (r.set) ledger.push(['turnin', 0, r.set]);
       if (r.prize) ledger.push(['prize', 0, r.prize.id]);
       results.push(r);
     }

@@ -1,10 +1,11 @@
 {
-  "help": "Your own art, prizes and boards. Upload files into this folder (public/custom/) and name them here. Empty means the store's own painted art. See docs/custom.md.",
+  "help": "Your own art, prizes, prize sets and boards. Upload files into this folder (public/custom/) and name them here. Empty means the store's own painted art. See docs/custom.md.",
   "art": {
     "gacha": ["", "", "", ""],
     "droppingsBoard": ""
   },
   "prizes": [],
+  "sets": [],
   "boards": [],
   "radio": [
     { "file": "radio-1.mp3", "artist": "Car", "title": "Night Drive" },
