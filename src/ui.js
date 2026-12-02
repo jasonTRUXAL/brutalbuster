@@ -559,7 +559,8 @@ export class UI {
   /**
    * The card's prizes, a set at a time: `sets` ({ id, name, pieces, premiums, complete },
    * pieces and premiums [{ id, name, count }]): its pieces, then under a line the premiums
-   * it's turned in for, each you haven't got dimmed, and Turn in once you've every piece (a
+   * it's turned in for (no words: a little mystery), the ones you have with a slow golden
+   * glint round them, each you haven't got dimmed, and Turn in once you've every piece (a
    * second press to be sure: `onTurnIn(id)`). `others`: the rest of what you've won (pieces
    * of sets that have gone).
    */
@@ -571,8 +572,8 @@ export class UI {
       (s) => `<section class="cp-set">
         <header><b>${escapeHtml(s.name)}</b><span>${s.pieces.filter((p) => p.count).length}/${s.pieces.length}</span>${s.complete ? `<button class="btn primary" type="button" data-turnin="${escapeHtml(s.id)}">Turn in</button>` : ''}</header>
         <div class="cp-grid cp-pieces">${s.pieces.map(fig).join('')}</div>
-        <p class="cp-for">★ Turn in for ${s.premiums.length > 1 ? `one of ${s.premiums.length}` : 'this'}</p>
-        <div class="cp-grid">${s.premiums.map(fig).join('')}</div>
+        <hr class="cp-for">
+        <div class="cp-grid cp-prem">${s.premiums.map(fig).join('')}</div>
       </section>`,
     );
     if (others.length) html.push(`<section class="cp-set"><header><b>Also won</b></header><div class="cp-grid">${others.map(fig).join('')}</div></section>`);
