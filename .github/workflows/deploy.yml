@@ -3,8 +3,9 @@
 #   staging.brutalbuster.com  the test store: whatever's on main, on every push
 #   brutalbuster.com          the real one: whatever's on the `production` branch
 #
-# main reaches brutalbuster.com only by a release: Actions → Restock & deploy → Run
-# workflow, with "Release" ticked, moves `production` up to main and deploys it.
+# main reaches brutalbuster.com only by a release: moving `production` up to main, which
+# deploys it straight away. Either push it (git push origin main:production) or here:
+# Actions → Restock & deploy → Run workflow, with "Release" ticked.
 # Restocking never waits for that: once a day both stores are rebuilt from YouTube
 # (each from its own code), and every hour the channels' public feeds are checked (no
 # API quota) and brutalbuster.com is restocked if there's a new upload. GitHub Pages (the
@@ -13,7 +14,7 @@ name: Restock & deploy
 
 on:
   push:
-    branches: [main]
+    branches: [main, production]
     paths-ignore: ['docs/**', '**/*.md']
   schedule:
     - cron: '17 9 * * *' # the daily restock: both stores
@@ -29,10 +30,10 @@ permissions:
   contents: read
 
 concurrency:
-  # (pushes replace each other's staging deploys; anything that deploys brutalbuster.com
-  # queues instead, so a release or a restock is never cut off halfway)
-  group: deploy-${{ github.event_name == 'push' && 'staging' || 'stores' }}
-  cancel-in-progress: ${{ github.event_name == 'push' }}
+  # (pushes to main replace each other's staging deploys; anything that deploys
+  # brutalbuster.com queues instead, so a release or a restock is never cut off halfway)
+  group: deploy-${{ github.ref == 'refs/heads/main' && github.event_name == 'push' && 'staging' || 'stores' }}
+  cancel-in-progress: ${{ github.ref == 'refs/heads/main' && github.event_name == 'push' }}
 
 jobs:
   # Which stores this run rebuilds. The hourly run first asks: has a channel uploaded
@@ -52,10 +53,12 @@ jobs:
       - id: targets
         env:
           EVENT: ${{ github.event_name }}
+          REF: ${{ github.ref }}
           HOURLY: ${{ github.event.schedule == '47 * * * *' }}
           NEW: ${{ steps.feeds.outputs.new }}
         run: |
-          if [ "$EVENT" = push ]; then t='["staging"]'
+          if [ "$EVENT" = push ] && [ "$REF" = refs/heads/production ]; then t='["production"]'
+          elif [ "$EVENT" = push ]; then t='["staging"]'
           elif [ "$HOURLY" = true ]; then
             if [ "$NEW" = true ]; then t='["production"]'; else t='[]'; fi
           else t='["staging","production"]'
@@ -140,9 +143,11 @@ jobs:
         run: npx wrangler deploy $CF_ENV
 
   # The old GitHub Pages address: brutalbuster.com's build.
+  # (not on a push to `production`: GitHub Pages only takes deploys from main's runs; it
+  # catches up at the next daily restock)
   pages:
     needs: [plan, deploy]
-    if: ${{ !cancelled() && contains(needs.plan.outputs.targets, 'production') }}
+    if: ${{ !cancelled() && contains(needs.plan.outputs.targets, 'production') && github.event_name != 'push' }}
     runs-on: ubuntu-latest
     permissions:
       pages: write
