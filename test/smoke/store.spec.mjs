@@ -498,7 +498,7 @@ test('out of the front door to your car: get in, put a prize on the dash, get ou
   await expect(page.locator('#car .car-mark:not([hidden])')).toHaveCount(5);
   await page.locator('#car .car-mark[data-spot="dash-2"]').click();
   await expect.poll(() => page.evaluate(() => window.__bb.store.car.userData.spots['dash-2'].children.length)).toBe(1);
-  expect(await page.evaluate(() => JSON.parse(localStorage.getItem('bb.car'))), 'kept in this browser').toEqual({ 'dash-2': 'filler-figurine-burger' });
+  expect(await page.evaluate(() => JSON.parse(sessionStorage.getItem('bb.car'))), 'kept for this guest (until the browser closes)').toEqual({ 'dash-2': 'filler-figurine-burger' });
   await expect(page.locator('#car .car-marks')).toBeHidden();
   // one burger: it can't go in two places at once
   await expect(burger).toBeDisabled();

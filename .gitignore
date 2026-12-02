@@ -16,3 +16,6 @@ public/feed-seen.json
 
 # Wrangler's local state (wrangler dev)
 .wrangler/
+# Wrangler's local secrets (TWITCH_CLIENT_SECRET for wrangler dev): never commit
+.dev.vars
+.dev.vars.*

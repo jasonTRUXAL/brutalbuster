@@ -1,22 +1,73 @@
 // The live store on Cloudflare: brutalbuster.com serves the built site (dist/) as static
-// assets. The deploy workflow (.github/workflows/deploy.yml) runs `wrangler deploy` after
-// each build. www.brutalbuster.com isn't a second copy: a Cloudflare redirect rule on the
-// zone sends it to brutalbuster.com, so the store only ever has one address (and, once
-// there are accounts, one set of sign-in cookies).
+// assets, and a small Worker (worker/index.js) answers /api/* (Twitch sign-in and saved
+// progress, kept in the D1 database below). The deploy workflow
+// (.github/workflows/deploy.yml) applies migrations/ and runs `wrangler deploy` after each
+// build. www.brutalbuster.com isn't a second copy: a Cloudflare redirect rule on the zone
+// sends it to brutalbuster.com, so the store only ever has one address (and one set of
+// sign-in cookies).
+//
+// `env.staging` (at the bottom) is the test store, staging.brutalbuster.com: a second
+// Worker with its own database, so trying things out never touches players' progress.
+// Every push to main goes there (`wrangler deploy --env staging`); brutalbuster.com gets
+// what's on the `production` branch, moved on by a release (README, Putting it online).
 {
   "$schema": "./node_modules/wrangler/config-schema.json",
   "name": "brutalbuster",
   "account_id": "4b0e7237f893967661fe10bb3111ffc8",
   "compatibility_date": "2026-11-17",
+  "main": "worker/index.js",
   "assets": {
     "directory": "./dist",
+    "binding": "ASSETS",
+    // only the API reaches the Worker; every other request is a static file
+    "run_worker_first": ["/api/*"],
     // t/<id>/ (a tape's share page) is a folder with an index.html, as on GitHub Pages
     "html_handling": "auto-trailing-slash",
     "not_found_handling": "none"
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "brutalbuster",
+      "database_id": "36f6e80b-102a-4b2c-9c3b-811692ca21f3",
+      "migrations_dir": "migrations"
+    }
+  ],
+  "vars": {
+    // the store's address: where Twitch sends people back to after signing in (wrangler
+    // dev overrides it with --var SITE:http://localhost:8787, package.json's preview:cf)
+    "SITE": "https://brutalbuster.com",
+    // the Twitch app's Client ID (public). Its secret, TWITCH_CLIENT_SECRET, is set in
+    // Cloudflare's dashboard (and in .dev.vars for wrangler dev), never here.
+    "TWITCH_CLIENT_ID": "n7kaiw0vp6x6y4ds5jf4hsbh8epduy"
   },
   "routes": [{ "pattern": "brutalbuster.com", "custom_domain": true }],
   // (no *.workers.dev address: the store lives on its own domain)
   "workers_dev": false,
   "preview_urls": false,
-  "observability": { "enabled": true }
+  "observability": { "enabled": true },
+
+  "env": {
+    "staging": {
+      "name": "brutalbuster-staging",
+      // (bindings and vars aren't inherited from above: each environment lists its own)
+      "d1_databases": [
+        {
+          "binding": "DB",
+          "database_name": "brutalbuster-staging",
+          "database_id": "20720b70-a75f-428a-abbc-e1cfcb7e88de",
+          "migrations_dir": "migrations"
+        }
+      ],
+      "vars": {
+        "SITE": "https://staging.brutalbuster.com",
+        // the same Twitch app, with staging's callback added to its OAuth Redirect URLs
+        "TWITCH_CLIENT_ID": "n7kaiw0vp6x6y4ds5jf4hsbh8epduy"
+      },
+      // (behind Cloudflare Access: only the people its policy names get in)
+      "routes": [{ "pattern": "staging.brutalbuster.com", "custom_domain": true }],
+      "workers_dev": false,
+      "preview_urls": false
+    }
+  }
 }

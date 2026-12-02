@@ -8,7 +8,7 @@
     "dev": "vite",
     "build": "vite build && node scripts/tape-pages.mjs",
     "preview": "vite preview",
-    "preview:cf": "wrangler dev",
+    "preview:cf": "wrangler dev --port 8787 --var SITE:http://localhost:8787",
     "sync": "node scripts/sync-youtube.mjs",
     "lint": "eslint .",
     "test": "node --test test/unit/*.test.mjs",

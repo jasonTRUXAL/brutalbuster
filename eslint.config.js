@@ -10,8 +10,13 @@ export default [
   },
   {
     // shared with Node (sync script + tests) — must not touch browser or Node APIs
-    files: ['src/catalog-schema.js'],
+    files: ['src/catalog-schema.js', 'src/saves.js'],
     languageOptions: { globals: {} },
+  },
+  {
+    // the Worker (Cloudflare's runtime: fetch, Response, crypto…, like a service worker)
+    files: ['worker/**/*.js'],
+    languageOptions: { globals: globals.serviceworker },
   },
   {
     files: ['scripts/**/*.mjs', 'test/**/*.mjs', '*.config.js'],

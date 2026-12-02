@@ -29,6 +29,7 @@ import { applyCustomArt } from './prizes.js';
 import { CarSeat, CarDecor, SPOTS, dressCar, showPrizes, radioButtonAt } from './car.js';
 import { CarDresser } from './car-dress.js';
 import { CarRadio, RadioDisplay, radioTracks } from './radio.js';
+import { loadAccount, signIn, signOut } from './account.js';
 
 const ui = new UI();
 const isTouch = matchMedia('(pointer: coarse)').matches || 'ontouchstart' in window;
@@ -59,6 +60,9 @@ async function main() {
     return null;
   }));
   const customFile = loadCustom(); // your own art, prizes and boards (custom.js)
+  const accountFile = loadAccount(); // who's visiting, and where their progress is kept (account.js)
+  // (the splash's buttons wait for the answer, so they come up once, as they'll stay)
+  accountFile.then((a) => ui.splashAccount(a, { signIn, signOut: () => signOut(a.storage) }));
   const mainFile = loadCatalog(fileFor('catalog', 'catalog.json')).then(
     (catalog) => ({ catalog }),
     (error) => ({ error }),
@@ -235,14 +239,12 @@ async function main() {
   await compiled;
   mark('shaders compiled');
 
-  // The membership card: tokens for daily visits (with a streak) and lounge watching.
-  // Kept in this browser (membership.js).
-  let storage = null;
-  try {
-    storage = window.localStorage;
-  } catch {
-    // (storage blocked: the card lasts this visit)
-  }
+  // The membership card: tokens for daily visits (with a streak) and lounge watching
+  // (membership.js), the prizes, the car and the front door's keys: kept with a member's
+  // Twitch account, or for a guest only until the browser closes (account.js).
+  const account = await accountFile;
+  const { storage } = account;
+  if ('onError' in storage) storage.onError = (note) => ui.notice(note);
   const member = new Membership({ storage }).load();
   const collection = new Collection(storage); // the prizes you've won (rewards.js)
   const known = new Map([...FILLER_PRIZES, ...customPrizes(custom.prizes)].map((p) => [p.id, p])); // every prize there is, by id

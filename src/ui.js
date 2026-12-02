@@ -148,13 +148,37 @@ export class UI {
     p.hidden = !video;
     if (!video) return;
     $('strong', p).textContent = video.title;
-    $('#btn-enter').textContent = 'Enter and find it ▶';
+    if (!this.guestChoice) $('#btn-enter').textContent = 'Enter and find it ▶';
+  }
+
+  /**
+   * Who's at the door (account.js): a member ("Signed in as …", and Sign out), or, where
+   * there are accounts, the choice: sign in with Twitch, or come in as a guest.
+   */
+  splashAccount({ available, user }, { signIn, signOut }) {
+    const line = $('.splash-member');
+    const twitch = $('#btn-twitch');
+    const enter = $('#btn-enter');
+    this.guestChoice = available && !user;
+    $('.splash-actions').classList.remove('pending');
+    twitch.hidden = !this.guestChoice;
+    if (user) {
+      line.hidden = false;
+      line.innerHTML = `Signed in as <b>${escapeHtml(user.name)}</b> · <button type="button" class="link">Sign out</button>`;
+      $('button', line).addEventListener('click', signOut);
+    } else if (this.guestChoice) {
+      enter.textContent = 'Enter as guest';
+      enter.classList.replace('primary', 'ghost');
+      line.hidden = false;
+      line.textContent = 'Guest tokens and prizes are gone once the browser closes.';
+      twitch.addEventListener('click', signIn);
+    }
   }
 
   splashReady() {
     const b = $('#btn-enter');
     b.disabled = false;
-    b.focus({ preventScroll: true });
+    (this.guestChoice ? $('#btn-twitch') : b).focus({ preventScroll: true });
   }
 
   setMode(mode) {
