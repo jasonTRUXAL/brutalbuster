@@ -1,0 +1,4 @@
+# Files in dist/ that `wrangler deploy` leaves out (same format as .gitignore).
+# Scratch catalogs previewed locally with ?catalog=_name.json (never in a CI build, but
+# a deploy from a dev machine would otherwise publish them)
+_*.json

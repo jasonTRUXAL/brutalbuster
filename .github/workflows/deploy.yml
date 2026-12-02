@@ -1,4 +1,5 @@
-# Restocks the shelves from YouTube and publishes the store to GitHub Pages —
+# Restocks the shelves from YouTube and publishes the store to brutalbuster.com (Cloudflare)
+# and GitHub Pages (the old address, kept up during the move) —
 # on every push, once a day, or on demand from the Actions tab. Every hour it also
 # checks the channels' public feeds (no API quota) and restocks only if there's a new
 # upload, so a new video is on the shelves within the hour.
@@ -72,6 +73,13 @@ jobs:
       - uses: actions/upload-pages-artifact@v5
         with:
           path: dist
+      # the same build for Cloudflare (hidden files included: dist/.assetsignore)
+      - uses: actions/upload-artifact@v7
+        with:
+          name: site
+          path: dist
+          include-hidden-files: true
+          retention-days: 1
 
   deploy:
     needs: build
@@ -84,3 +92,37 @@ jobs:
     steps:
       - id: deployment
         uses: actions/deploy-pages@v5
+
+  # brutalbuster.com: the build above, uploaded as the static files of the `brutalbuster`
+  # Worker (wrangler.jsonc). Needs the repo secret CLOUDFLARE_API_TOKEN; until it's set,
+  # this job says so and does nothing, so the GitHub Pages deploy carries on as before.
+  deploy-cloudflare:
+    needs: build
+    if: ${{ !cancelled() && needs.build.result == 'success' }}
+    runs-on: ubuntu-latest
+    environment:
+      name: cloudflare
+      url: https://brutalbuster.com/
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+    steps:
+      - if: ${{ env.CLOUDFLARE_API_TOKEN == '' }}
+        run: echo "::warning::No CLOUDFLARE_API_TOKEN secret yet, so brutalbuster.com wasn't updated."
+      - if: ${{ env.CLOUDFLARE_API_TOKEN != '' }}
+        uses: actions/checkout@v7
+      - if: ${{ env.CLOUDFLARE_API_TOKEN != '' }}
+        uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+      - if: ${{ env.CLOUDFLARE_API_TOKEN != '' }}
+        run: npm ci
+        env:
+          PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: '1'
+      - if: ${{ env.CLOUDFLARE_API_TOKEN != '' }}
+        uses: actions/download-artifact@v8
+        with:
+          name: site
+          path: dist
+      - if: ${{ env.CLOUDFLARE_API_TOKEN != '' }}
+        run: npx wrangler deploy

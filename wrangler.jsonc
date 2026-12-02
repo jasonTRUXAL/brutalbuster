@@ -1,0 +1,22 @@
+// The live store on Cloudflare: brutalbuster.com serves the built site (dist/) as static
+// assets. The deploy workflow (.github/workflows/deploy.yml) runs `wrangler deploy` after
+// each build. www.brutalbuster.com isn't a second copy: a Cloudflare redirect rule on the
+// zone sends it to brutalbuster.com, so the store only ever has one address (and, once
+// there are accounts, one set of sign-in cookies).
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "brutalbuster",
+  "account_id": "4b0e7237f893967661fe10bb3111ffc8",
+  "compatibility_date": "2026-11-17",
+  "assets": {
+    "directory": "./dist",
+    // t/<id>/ (a tape's share page) is a folder with an index.html, as on GitHub Pages
+    "html_handling": "auto-trailing-slash",
+    "not_found_handling": "none"
+  },
+  "routes": [{ "pattern": "brutalbuster.com", "custom_domain": true }],
+  // (no *.workers.dev address: the store lives on its own domain)
+  "workers_dev": false,
+  "preview_urls": false,
+  "observability": { "enabled": true }
+}

@@ -213,16 +213,18 @@ This runs everything: lint, the catalog check, unit tests, a production build, a
 
 ## Putting it online
 
-It's a static site: `npm run build` produces a `dist/` folder you can host anywhere (GitHub Pages, Netlify, Cloudflare Pages, any web host).
+It's a static site: `npm run build` produces a `dist/` folder you can host anywhere.
 
-**GitHub Pages with automatic restocking** (already set up in `.github/workflows/deploy.yml`):
+**The live store is [brutalbuster.com](https://brutalbuster.com/)**, on Cloudflare: the build is the static files of a Worker named `brutalbuster` (`wrangler.jsonc`). `www.brutalbuster.com` redirects to it. The old address, [jasontruxal.github.io/brutalbuster](https://jasontruxal.github.io/brutalbuster/), is deployed from the same build while the store moves.
+
+**Automatic restocking** (already set up in `.github/workflows/deploy.yml`):
 
 1. Push this folder to a GitHub repository (branch `main`).
 2. **Settings → Pages → Source: GitHub Actions.**
-3. **Settings → Secrets and variables → Actions → New repository secret:** `YOUTUBE_API_KEY`.
+3. **Settings → Secrets and variables → Actions → New repository secret:** `YOUTUBE_API_KEY`, and `CLOUDFLARE_API_TOKEN` (a Cloudflare API token from the **Edit Cloudflare Workers** template, for brutalbuster.com's account and zone). Without the Cloudflare token the deploy still publishes to GitHub Pages and leaves a warning.
 4. The workflow builds and deploys on every push and **re-syncs the channels daily**. Every hour it also checks the channels' public feeds (no API quota) and restocks straight away if there's a new upload (`scripts/check-new.mjs`), so a new video is on the shelves within the hour without anyone touching the code. GitHub can run a scheduled job up to half an hour late, and pauses scheduled jobs in a repository with no commits for 60 days. You can also trigger it by hand from the Actions tab.
 
-**Netlify or Cloudflare Pages:** use build command `npm run build` and output directory `dist`. To restock, run `npm run sync` locally and push, or add the sync to the build command (`npm run sync && npm run build`) with `YOUTUBE_API_KEY` set as an environment variable.
+To try the build on Cloudflare's runtime locally: `npm run build`, then `npm run preview:cf` (http://localhost:8787).
 
 ## What's next
 
