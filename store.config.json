@@ -5,7 +5,7 @@
     "tagline": "Be Kind, Please Rewind"
   },
   "youtube": {
-    "channel": "https://www.youtube.com/brutalmoose",
+    "channel": "UC18ju52OET36bdewLRHzPdQ",
     "aislesFromPlaylists": true,
     "defaultAisle": "Rare Finds",
     "skipShorts": true,
@@ -37,7 +37,7 @@
       "name": "Streams",
       "out": "public/streams.json",
       "youtube": {
-        "channel": "https://www.youtube.com/moose2",
+        "channel": "UCd6Tp3QcHhagsbSpyxmlzpg",
         "aislesBy": "year",
         "defaultAisle": "Undated",
         "skipShorts": true
