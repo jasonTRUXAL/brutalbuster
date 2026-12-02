@@ -323,8 +323,23 @@ hat with two big moose ears and stubby felt antlers.
   - Example: front centre gets up. The person who'd sat in front right while it was full now
     shows there, and front centre is your spot.
 - **Sitting on the cushions:** sitters' hips rest on the seat cushion just in front of the
-  back cushions, with their thighs clear of its front edge. Their feet hang a few
-  centimetres off the floor; the couch is a little tall for a person's lower leg.
+  back cushions, with their thighs clear of its front edge. The couch seat is 8 cm lower
+  than it was, so their feet rest on the floor (within 2 cm). Your seated view hasn't
+  moved: the camera's height is `DIM.SEATED_EYE`, not the cushion's.
+- **What sitters get up to** (`People.sitting()`): a mood every 14 s, picked from their id
+  and the clock, so every screen shows the same. They ease from one mood to the next.
+  - **Watching:** they look at the screen, and some jiggle a knee.
+  - **Laughing:** the head goes back and the shoulders shake.
+  - **Looking round:** they look about the room.
+  - **Glancing:** if you're within 5 m, they look over at you and give a small nod.
+  - **Dozing:** the chin drops, the head lolls to one side, the body slumps, the eyes close
+    and the mouth falls open.
+  - **Shifting:** every half minute or so they shift their weight from one hip to the other,
+    with a little settle.
+  - **Blinking:** everyone blinks every few seconds, shoppers and the cashier too. A shut eye
+    is the dozing face, one more instanced mesh (one draw call).
+  - **Cost:** it's arithmetic on the joints they already have. There are at most 5 sitters,
+    and there's no new geometry beyond the face.
 - **The throw pillows:** each corner one is its own instance (one draw call for all four),
   put away while anyone, you included, is in its seat.
 

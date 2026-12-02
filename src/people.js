@@ -86,6 +86,19 @@ const PARTS = {
     box(0.03, 0.06, 0.05, -0.115, 0.165, 0),
     box(0.03, 0.06, 0.05, 0.115, 0.165, 0),
   ),
+  // the same head dozing: eyes shut (two dark slits), brows down, the mouth fallen open
+  dozing: () => merge(
+    box(0.1, 0.07, 0.1, 0, 0.02, 0),
+    box(0.22, 0.25, 0.23, 0, 0.165, 0),
+    box(0.04, 0.05, 0.05, 0, 0.15, 0.125, 0xd8d8d8),
+    box(0.045, 0.008, 0.01, -0.052, 0.185, 0.118, 0x141414),
+    box(0.045, 0.008, 0.01, 0.052, 0.185, 0.118, 0x141414),
+    box(0.05, 0.012, 0.01, -0.052, 0.21, 0.118, 0x3a2a20),
+    box(0.05, 0.012, 0.01, 0.052, 0.21, 0.118, 0x3a2a20),
+    box(0.04, 0.03, 0.01, 0, 0.08, 0.118, 0x4a1a1a),
+    box(0.03, 0.06, 0.05, -0.115, 0.165, 0),
+    box(0.03, 0.06, 0.05, 0.115, 0.165, 0),
+  ),
   // three haircuts, from the neck too (tinted per person)
   short: () => merge(box(0.24, 0.07, 0.25, 0, 0.31, -0.005), box(0.24, 0.16, 0.05, 0, 0.23, -0.115), box(0.02, 0.07, 0.18, -0.118, 0.255, -0.02), box(0.02, 0.07, 0.18, 0.118, 0.255, -0.02), box(0.22, 0.04, 0.03, 0, 0.29, 0.115)),
   long: () => merge(box(0.245, 0.08, 0.255, 0, 0.31, -0.005), box(0.25, 0.36, 0.06, 0, 0.15, -0.12), box(0.025, 0.27, 0.19, -0.122, 0.18, -0.02), box(0.025, 0.27, 0.19, 0.122, 0.18, -0.02), box(0.22, 0.05, 0.03, 0, 0.285, 0.115)),
@@ -126,9 +139,15 @@ const POSES = {
   stand: { drop: 0, lean: 0, thigh: 0, knee: 0, arm: 0, out: -0.06, elbow: -0.15, nod: 0.1 },
   hold: { drop: 0, lean: 0, thigh: 0, knee: 0, arm: -0.55, out: 0.38, elbow: -1.05, nod: 0.35 },
   crouch: { drop: 0.42, lean: 0.28, thigh: -1.45, knee: 1.95, arm: -0.95, out: 0.12, elbow: -0.55, nod: 0.15 },
-  sit: { drop: 0.29, lean: 0, thigh: -1.48, knee: 1.58, arm: -0.5, out: 0.1, elbow: -0.7, nod: 0.05 }, // (hips on the cushion, thighs just clear of its front edge)
+  sit: { drop: 0.4, lean: 0, thigh: -1.48, knee: 1.58, arm: -0.5, out: 0.1, elbow: -0.7, nod: 0.05 }, // (hips on the cushion, thighs just clear of its front edge, feet on the floor)
   cashier: { drop: 0, lean: 0.05, thigh: 0, knee: 0, arm: -0.4, out: 0.1, elbow: -0.9, nod: 0.15 },
 };
+
+// What the people on the couches get up to (People.sitting()), most often just watching.
+const MOODS = ['watch', 'watch', 'watch', 'fidget', 'laugh', 'around', 'glance', 'glance', 'doze'];
+const MOOD_TIME = 14; // seconds, each
+const QUICK = new Set(['look', 'nod', 'tilt', 'slide']); // (eased quickly; the rest, slumping and dropping off, slowly)
+const BLINK = 4.3; // seconds between blinks (about)
 
 export class People {
   constructor({ plan, catalog, tapes, scene, hold = true, gaps = true, rules = true }) {
@@ -154,6 +173,7 @@ export class People {
       sleeve: mesh('sleeve', cap * 2),
       forearm: mesh('forearm', cap * 2),
       head: mesh('head', cap),
+      dozing: mesh('dozing', cap),
       short: mesh('short', cap),
       long: mesh('long', cap),
       cap: mesh('cap', cap),
@@ -240,6 +260,82 @@ export class People {
     this.shownCount = shown;
   }
 
+  /**
+   * What someone on the couch is up to: a mood every 14 s or so (from their id and the clock,
+   * so every screen agrees), eased into, plus the odd shift of weight and fidget. Returns
+   * their eased offsets: { look, nod, roll (head), lean, tilt (body), slide, knee0, knee1,
+   * arm, elbow, doze, breathe }.
+   */
+  sitting(p, dt, T, x, z, yaw, camera) {
+    const id = String(p.id);
+    const off = (hash(`mood-off:${id}`) % 1000) / 1000 * MOOD_TIME;
+    const k = Math.floor((T + off) / MOOD_TIME);
+    const t = (T + off) % MOOD_TIME; // (into this mood)
+    const mood = MOODS[hash(`mood:${id}:${k}`) % MOODS.length];
+    const r = hash(`fidget:${id}`) % 997;
+    const side = r % 2 ? 1 : -1;
+    // the angles to the screen and to you, from where they face
+    const turn = (tx, tz) => {
+      const a = Math.atan2(tx - x, tz - z) - yaw;
+      return Math.max(-1.35, Math.min(1.35, Math.atan2(Math.sin(a), Math.cos(a))));
+    };
+    const s = this.plan.lounge.screen;
+    const screen = turn(s.x, s.z) * 0.85;
+    const you = camera.position;
+    const near = Math.hypot(you.x - x, you.z - z) < 5;
+    const want = { look: screen, nod: -0.06, roll: 0, lean: 0, tilt: 0, slide: 0, arm: 0, elbow: 0, doze: 0, breathe: 0.01, laugh: 0, fidget: 0 };
+    if (mood === 'around') {
+      // looking round the room, at the posters, at the door
+      want.look = Math.sin(t * 0.55 + r) * 1.1;
+      want.nod = -0.08 + Math.sin(t * 0.31 + r) * 0.14;
+    } else if (mood === 'glance' && near && t > 4 && t < 7.5) {
+      // a look over at you, a little nod, then back to the film
+      want.look = turn(you.x, you.z);
+      want.nod = 0.06 * Math.sin((t - 4) * 1.8);
+      want.roll = side * 0.08;
+    } else if (mood === 'doze') {
+      // nodded off: chin down, head lolled to one side, slumped, arms gone slack, breathing slow
+      want.look = side * 0.25;
+      want.nod = 0.55;
+      want.roll = side * 0.35;
+      want.lean = -0.08;
+      want.tilt = side * 0.05;
+      want.arm = 0.2;
+      want.elbow = 0.3;
+      want.doze = 1;
+      want.breathe = 0.022;
+    } else if (mood === 'laugh') {
+      // watching, and something's funny: head back, shoulders going
+      const fit = Math.max(0, Math.sin(t * 0.9)) ** 2;
+      want.nod = -0.06 - fit * 0.2;
+      want.lean = -0.04 * fit;
+      want.laugh = fit;
+    } else if (mood === 'fidget') {
+      want.fidget = 1; // (watching, one knee going)
+    }
+    let settle = 0;
+    if (mood !== 'doze') {
+      // now and then they shift their weight, from one hip to the other, with a little settle
+      const shift = Math.sin(T * 0.09 + r);
+      want.tilt = Math.sign(shift) * 0.04;
+      want.slide = Math.sign(shift) * 0.025;
+      settle = Math.max(0, 1 - Math.abs(shift) * 8);
+    }
+    // ease towards it: the head and the body's shifts quickly, slumping (and dropping off) slowly
+    const a = (p.act ??= { ...want });
+    const quick = 1 - Math.exp(-dt * 4);
+    const slow = 1 - Math.exp(-dt * 1.2);
+    for (const key in want) a[key] += (want[key] - a[key]) * (QUICK.has(key) ? quick : slow);
+    // the quick wiggles go on top, eased only in how much
+    const bounce = Math.max(0, Math.sin(T * 11 + r)) * 0.12 * a.fidget;
+    return {
+      ...a,
+      tilt: a.tilt + Math.sin(T * 16) * 0.03 * a.laugh + Math.sin(T * 13) * 0.03 * settle,
+      knee0: side < 0 ? bounce : 0,
+      knee1: side > 0 ? bounce : 0,
+    };
+  }
+
   /** Puts instance `i` of a part at `pivot` in `frame` (a matrix), turned by rx, ry, rz. Leaves it in this.part. */
   place(mesh, i, frame, pivot, rx, ry, rz, fade, color) {
     this.e.set(rx, ry, rz, 'YXZ');
@@ -264,7 +360,7 @@ export class People {
     this.choose(mySeat);
     const T = this.time;
     const P = this.parts;
-    const counts = { short: 0, long: 0, cap: 0, moose: 0 };
+    const counts = { head: 0, dozing: 0, short: 0, long: 0, cap: 0, moose: 0 };
     let n = 0;
     for (const p of [...this.staff, ...this.people]) {
       // where they are now: walkers pace their stretch of aisle, there and back
@@ -312,14 +408,18 @@ export class People {
       const step = T * 7.5 + r;
       const still = !moving && pose === POSES.stand;
       const bob = moving ? Math.abs(Math.sin(step)) * 0.035 : 0;
-      const sway = still ? Math.sin(T * 0.6 + r) * 0.025 : 0;
-      this.m.makeRotationY(yaw).setPosition(x, bob - pose.drop, z);
+      // seated, what they're up to: watching, looking round, glancing at you, dozing, shifting about
+      const act = pose === POSES.sit ? this.sitting(p, dt, T, x, z, yaw, camera) : null;
+      const sway = still ? Math.sin(T * 0.6 + r) * 0.025 : act ? act.tilt : 0;
+      const slide = act ? act.slide : 0; // (sideways along the seat)
+      this.m.makeRotationY(yaw).setPosition(x + Math.cos(yaw) * slide, bob - pose.drop, z - Math.sin(yaw) * slide);
       // (the upper body leans from the hips: the torso, arms and head hang off this)
-      this.e.set(pose.lean + (staff ? Math.max(0, Math.sin(T * 0.4)) * 0.08 : 0), 0, sway, 'YXZ');
+      this.e.set(pose.lean + (act ? act.lean : 0) + (staff ? Math.max(0, Math.sin(T * 0.4)) * 0.08 : 0), 0, sway, 'YXZ');
+      const breathe = still ? Math.sin(T * 1.7 + r) * 0.008 : act ? Math.sin(T * (act.doze > 0.5 ? 1.1 : 1.7) + r) * act.breathe : 0;
       this.body
         .copy(this.m)
         .multiply(this.joint.makeTranslation(0, HIP, 0))
-        .multiply(this.part.compose(this.v.set(0, 0, 0), this.q.setFromEuler(this.e), this.s.set(1, 1 + (still ? Math.sin(T * 1.7 + r) * 0.008 : 0), 1)))
+        .multiply(this.part.compose(this.v.set(0, 0, 0), this.q.setFromEuler(this.e), this.s.set(1, 1 + breathe, 1)))
         .multiply(this.joint.makeTranslation(0, -HIP, 0));
       const f = p.fade;
       const shirt = staff ? 0x1e6a5a : SHIRTS[num % SHIRTS.length];
@@ -332,7 +432,7 @@ export class People {
       const folded = pose === POSES.sit || pose === POSES.crouch;
       for (const [k, side] of [[0, -1], [1, 1]]) {
         const thigh = pose.thigh + stride * side + (still ? side * sway * 2 : 0);
-        const knee = pose.knee + (moving ? Math.max(0, -Math.sin(step) * side) * 0.6 : 0);
+        const knee = pose.knee + (moving ? Math.max(0, -Math.sin(step) * side) * 0.6 : 0) + (act ? act[`knee${k}`] : 0);
         this.place(P.thigh, n * 2 + k, this.m, this.v.set(side * 0.1, HIP, 0), thigh, 0, folded ? side * 0.08 : 0, f, pants);
         this.hang(P.shin, n * 2 + k, THIGH, knee, f, pants);
       }
@@ -343,17 +443,22 @@ export class People {
       for (const [k, side] of [[0, -1], [1, 1]]) {
         const tap = staff && Math.sin(T * 0.4) > 0.3 ? Math.max(0, Math.sin(T * 9 + side)) * 0.12 : 0;
         const rx = pose.arm + (moving ? -stride * side * 0.8 : still ? Math.sin(T * 1.1 + r + side) * 0.04 : 0) - tap;
-        this.place(P.sleeve, n * 2 + k, this.body, this.v.set(side * SHOULDER.x, SHOULDER.y, 0), rx, 0, -side * pose.out, f, shirt);
-        this.hang(P.forearm, n * 2 + k, ELBOW, pose.elbow + (moving ? -0.2 : 0), f, skin);
+        this.place(P.sleeve, n * 2 + k, this.body, this.v.set(side * SHOULDER.x, SHOULDER.y, 0), rx + (act ? act.arm : 0), 0, -side * pose.out, f, shirt);
+        this.hang(P.forearm, n * 2 + k, ELBOW, pose.elbow + (moving ? -0.2 : 0) + (act ? act.elbow : 0), f, skin);
       }
 
-      // the head: looking down at the tape, at the machine, or round the shelves now and then
+      // the head: looking down at the tape, at the machine, or round the shelves now and then;
+      // seated, as they're up to. Everyone blinks now and then (the dozing face, for a moment)
       if (still) look = Math.sin(T * 0.37 + r) * 0.6 * Math.max(0, Math.sin(T * 0.21 + r * 3));
-      const nod = pose.nod + (still ? Math.sin(T * 0.5 + r) * 0.05 : 0);
-      this.place(P.head, n, this.body, this.v.set(0, NECK, 0), nod, look, 0, f, skin);
+      if (act) look = act.look;
+      const nod = pose.nod + (still ? Math.sin(T * 0.5 + r) * 0.05 : 0) + (act ? act.nod : 0);
+      const roll = act ? act.roll : 0;
+      const shut = (act && act.doze > 0.5) || (T + r * 1.3) % BLINK < 0.13;
+      const face = shut ? 'dozing' : 'head';
+      this.place(P[face], counts[face]++, this.body, this.v.set(0, NECK, 0), nod, look, roll, f, skin);
       const style = staff ? 'moose' : HAIRCUTS[(num * 5) % HAIRCUTS.length];
       const hair = staff ? 0xffffff : style === 'cap' ? CAPS[num % CAPS.length] : HAIR[(num * 11) % HAIR.length];
-      this.place(P[style], counts[style]++, this.body, this.v.set(0, NECK, 0), nod, look, 0, f, hair);
+      this.place(P[style], counts[style]++, this.body, this.v.set(0, NECK, 0), nod, look, roll, f, hair);
 
       if (tape && holding) {
         // between the hands, tipped up to read
@@ -363,7 +468,7 @@ export class People {
       n++;
     }
     for (const [name, mesh] of Object.entries(P)) {
-      mesh.count = name in counts ? counts[name] : name === 'torso' || name === 'head' ? n : n * 2;
+      mesh.count = name in counts ? counts[name] : name === 'torso' ? n : n * 2;
       mesh.instanceMatrix.needsUpdate = true;
       if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
       mesh.geometry.attributes.aFade.needsUpdate = true;
