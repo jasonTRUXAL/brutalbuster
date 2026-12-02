@@ -92,6 +92,33 @@ export function dueFor(now, tz) {
   return target - offset(guess);
 }
 
+/**
+ * A member's card number, from their Twitch account: when they started following the
+ * channel (or, if they don't, when they joined Twitch) as YYMM, their Twitch user id (unique
+ * to them) as ten digits, and a check digit (Luhn's, as on a credit card): 15 digits, set
+ * out 4-6-5 like an American Express card. "1608 002512 17234".
+ */
+export function memberNumber(twitchId, since) {
+  const d = new Date(since);
+  const yymm = `${String(d.getUTCFullYear() % 100).padStart(2, '0')}${String(d.getUTCMonth() + 1).padStart(2, '0')}`;
+  const body = `${yymm}${String(twitchId).replace(/\D/g, '').slice(-10).padStart(10, '0')}`;
+  return `${body}${luhn(body)}`;
+}
+
+/** The digit that makes `digits` + it pass Luhn's check. */
+export function luhn(digits) {
+  let sum = 0;
+  [...digits].reverse().forEach((ch, i) => {
+    let n = Number(ch);
+    if (i % 2 === 0) n *= 2; // (every other one from the right, counting the check digit to come)
+    sum += n > 9 ? n - 9 : n;
+  });
+  return String((10 - (sum % 10)) % 10);
+}
+
+/** A card number as printed: 4-6-5 for a member's 15 digits, 4-4 for a guest's 8. */
+export const cardNumber = (no) => (String(no).length === 15 ? String(no).replace(/(\d{4})(\d{6})(\d{5})/, '$1 $2 $3') : String(no).replace(/(\d{4})(\d{4})/, '$1 $2'));
+
 /** What a day's visit adds for the streak (on top of REWARDS.VISIT). */
 export const streakBonus = (streak) => Math.min(REWARDS.STREAK_CAP, Math.max(0, streak - 1) * REWARDS.STREAK_STEP);
 

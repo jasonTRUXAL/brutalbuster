@@ -813,22 +813,32 @@ body.drag-look #crosshair { display: none; }
   animation: cardIn 0.45s cubic-bezier(0.2, 0.8, 0.2, 1);
 }
 @keyframes cardIn { from { opacity: 0; transform: translateY(16px) rotate(-6deg); } }
+/* a Tier 2 (PREMIUM) or Tier 3 (PLATINUM) subscriber's card: a sheen sweeps across it now and then */
+.member-card { position: relative; overflow: hidden; }
+.member-card.tier-2::after, .member-card.tier-3::after {
+  content: '';
+  position: absolute;
+  inset: -20% -10%;
+  background: linear-gradient(105deg, transparent 38%, rgba(255, 236, 170, 0.5) 48%, rgba(255, 255, 255, 0.75) 50%, rgba(255, 236, 170, 0.5) 52%, transparent 62%);
+  transform: translateX(-110%);
+  animation: sheen 5s ease-in-out infinite;
+  pointer-events: none;
+}
+.member-card.tier-3::after { background: linear-gradient(105deg, transparent 38%, rgba(214, 228, 255, 0.55) 48%, rgba(255, 255, 255, 0.85) 50%, rgba(214, 228, 255, 0.55) 52%, transparent 62%); }
+.member-card.tier-2 .mc-kind, .member-card.tier-3 .mc-kind { box-shadow: 0 0 10px rgba(255, 198, 26, 0.45); }
+@keyframes sheen { 0%, 55% { transform: translateX(-110%); } 100% { transform: translateX(110%); } }
+@media (prefers-reduced-motion: reduce) { .member-card::after { animation: none; opacity: 0; } }
 .mc-top { display: flex; justify-content: space-between; align-items: baseline; font: 400 1.5rem/1 var(--display); letter-spacing: 0.06em; }
 .mc-brand .brand-sub { font-size: 0.7em; }
 .mc-kind { padding: 2px 8px; border-radius: 6px; background: var(--navy-deep); color: var(--yellow); font-size: 0.8em; }
 .mc-mid { color: #fff; }
-.mc-name { font: 400 1.8rem/1 var(--display); letter-spacing: 0.05em; }
+.mc-name { font: 400 1.8rem/1 var(--display); letter-spacing: 0.05em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mc-row { display: flex; justify-content: space-between; align-items: flex-end; gap: 10px; }
 .mc-no, .mc-since { font: 1.05rem/1.2 var(--mono); color: #cfd6ff; }
-.mc-bottom { display: flex; justify-content: space-between; align-items: flex-end; color: #fff; }
-.mc-barcode {
-  width: 44%;
-  height: 34px;
-  border-radius: 4px;
-  background: #fff repeating-linear-gradient(90deg, #111 0 2px, transparent 2px 4px, #111 4px 5px, transparent 5px 8px, #111 8px 11px, transparent 11px 12px);
-  background-origin: content-box;
-  padding: 4px;
-}
-.mc-tokens { font: 400 1.5rem/1 var(--display); letter-spacing: 0.04em; }
+/* the barcode: the card's whole width, so each bar's wide enough for a phone to read */
+.mc-barcode { height: 30px; padding: 3px 0; border-radius: 4px; background: #fff; color: #111; }
+.mc-barcode svg { display: block; width: 100%; height: 100%; shape-rendering: crispEdges; }
+.mc-tokens { flex: none; color: #fff; font: 400 1.5rem/1 var(--display); letter-spacing: 0.04em; }
 .mc-tokens b { font-weight: 400; color: var(--yellow); }
 
 .card-panel {

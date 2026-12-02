@@ -44,6 +44,41 @@ export async function sha256(text) {
   return [...new Uint8Array(hash)].map((b) => b.toString(16).padStart(2, '0')).join('');
 }
 
+const unb64url = (text) => Uint8Array.from(atob(String(text).replace(/-/g, '+').replace(/_/g, '/')), (c) => c.charCodeAt(0));
+
+/** An AES-GCM key for sealing, derived from a secret (HKDF, SHA-256), for one `purpose`. */
+async function sealKey(secret, purpose) {
+  const base = await crypto.subtle.importKey('raw', new TextEncoder().encode(secret), 'HKDF', false, ['deriveKey']);
+  return crypto.subtle.deriveKey(
+    { name: 'HKDF', hash: 'SHA-256', salt: new Uint8Array(0), info: new TextEncoder().encode(purpose) },
+    base,
+    { name: 'AES-GCM', length: 256 },
+    false,
+    ['encrypt', 'decrypt'],
+  );
+}
+
+/** `text` sealed with a key from `secret`: unreadable (and untouchable) without it. base64url. */
+export async function seal(text, secret, purpose = 'bb-seal') {
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const box = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, await sealKey(secret, purpose), new TextEncoder().encode(text)));
+  const out = new Uint8Array(iv.length + box.length);
+  out.set(iv);
+  out.set(box, iv.length);
+  return b64url(out);
+}
+
+/** What seal() sealed, or null if it was sealed with another secret or tampered with. */
+export async function unseal(sealed, secret, purpose = 'bb-seal') {
+  try {
+    const bytes = unb64url(sealed);
+    const plain = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: bytes.slice(0, 12) }, await sealKey(secret, purpose), bytes.slice(12));
+    return new TextDecoder().decode(plain);
+  } catch {
+    return null;
+  }
+}
+
 /** A JSON response that's never cached. */
 export function json(body, status = 200, headers = {}) {
   return new Response(JSON.stringify(body), {

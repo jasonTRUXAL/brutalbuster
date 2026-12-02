@@ -264,6 +264,8 @@ async function main() {
     context: () => ({ pools: (day) => (day === today ? pools : prizePools(prizeStock, dateOf(day))), sets: prizeStock.sets, prizes: known, board: (day) => (day === shownBoard?.day && !shownBoard.trial ? shownBoard : boardFor(day, boards)) }),
   });
   if (account.user) economy.onError = (note) => ui.notice(note);
+  /** The card's number: a member's from their Twitch account (membership.js memberNumber), a guest's made up. */
+  const memberNo = () => account.user?.memberNo || member.state.memberNo;
   /** A tape, as the card keeps it. */
   const tapeOf = (video) => ({ id: video.id, title: video.title, area: video.area || null });
   // your car, and what you've put on show in it (car.js)
@@ -650,9 +652,9 @@ async function main() {
     if (key === registerKey) return;
     registerKey = key;
     const d = r && new Date(r.due);
-    if (!r) store.register.show([`MEMBER #${member.state.memberNo.slice(-4)}`, 'RENTAL: 2 DAYS', 'TOTAL  $ 0.00', '> READY_']);
+    if (!r) store.register.show([`MEMBER #${memberNo().slice(-4)}`, 'RENTAL: 2 DAYS', 'TOTAL  $ 0.00', '> READY_']);
     else if (late) store.register.show(['** OVERDUE **', r.title.toUpperCase(), `DUE ${d.getMonth() + 1}/${d.getDate()}`, '> RETURN IT_'], true);
-    else store.register.show([`MEMBER #${member.state.memberNo.slice(-4)}`, r.title.toUpperCase(), `DUE ${d.getMonth() + 1}/${d.getDate()}`, 'TOTAL  $ 0.00']);
+    else store.register.show([`MEMBER #${memberNo().slice(-4)}`, r.title.toUpperCase(), `DUE ${d.getMonth() + 1}/${d.getDate()}`, 'TOTAL  $ 0.00']);
   }
   /** The clerk, the first time you come up to the counter with a tape overdue. */
   function clerkReminder() {
@@ -686,7 +688,7 @@ async function main() {
     if (!carried || member.rental) return; // (one at a time)
     const video = carried.video;
     const now = new Date();
-    const no = member.state.memberNo;
+    const no = memberNo();
     const rental = economy.do({ type: 'checkout', video: tapeOf(video), slot: carried.slot }).rental;
     if (!rental) return;
     const due = new Date(rental.due);
@@ -843,7 +845,7 @@ async function main() {
     if (mode === 'inspect') putBack(false);
     setMode('card');
     controls.unlock();
-    ui.showCard(member.state, { rewards: REWARDS });
+    ui.showCard(member.state, { rewards: REWARDS, holder: account.user });
     showCollection();
   }
 

@@ -42,7 +42,9 @@
     "TWITCH_CLIENT_ID": "n7kaiw0vp6x6y4ds5jf4hsbh8epduy",
     // who may use admin mode's Testing tab on their own card and prizes (Twitch user ids,
     // comma-separated; * for everyone): lavarinth
-    "ADMINS": "25121723"
+    "ADMINS": "25121723",
+    // the channel whose follows and subs make the membership card (PREMIUM for Tier 2, PLATINUM for Tier 3)
+    "TWITCH_CHANNEL": "brutalmoose"
   },
   "routes": [{ "pattern": "brutalbuster.com", "custom_domain": true }],
   // (no *.workers.dev address: the store lives on its own domain)
@@ -67,7 +69,8 @@
         // the same Twitch app, with staging's callback added to its OAuth Redirect URLs
         "TWITCH_CLIENT_ID": "n7kaiw0vp6x6y4ds5jf4hsbh8epduy",
         // (everyone who gets past Cloudflare Access is testing)
-        "ADMINS": "*"
+        "ADMINS": "*",
+        "TWITCH_CHANNEL": "brutalmoose"
       },
       // (behind Cloudflare Access: only the people its policy names get in)
       "routes": [{ "pattern": "staging.brutalbuster.com", "custom_domain": true }],
