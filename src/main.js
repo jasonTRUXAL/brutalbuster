@@ -252,9 +252,16 @@ async function main() {
   const DEFAULT_GRAPHICS = isPhone ? 'sd' : 'hd';
   const ps1 = new PS1Mode(renderer, scene);
   let graphics = 'hd';
+  // Drawn without a graphics card (the browser's hardware acceleration off, or a driver
+  // that's crashed: Windows' Basic Render Driver, SwiftShader), the processor does the
+  // graphics card's job, and its cost is nearly all pixels: half the resolution is about
+  // 3x the frame rate (docs/performance.md). Found out by checkSoftware(), below.
+  let softwareGL = false;
+  const SOFTWARE_RATIO = 0.5;
   function setGraphics(level, remember = true) {
     graphics = level;
-    renderer.setPixelRatio(level === 'sd' ? Math.min(window.devicePixelRatio, 1) : HD_RATIO);
+    const ratio = level === 'sd' ? Math.min(window.devicePixelRatio, 1) : HD_RATIO;
+    renderer.setPixelRatio(softwareGL ? Math.min(ratio, SOFTWARE_RATIO) : ratio);
     ps1.setEnabled(level === 'ps1');
     ui.setGraphics(level);
     if (!remember) return;
@@ -687,8 +694,9 @@ async function main() {
   };
   theater.onPicture = holdTheMouse;
   // at the end of the tape it stays in the VCR, for you to take out and return
+  // (the drive-in's feature isn't a tape you rented: it pays its own bonus, not this)
   theater.onEnded = (video) => {
-    if (video) economy.do({ type: 'finish', video: tapeOf(video) });
+    if (video && theater.venue.id === 'lounge') economy.do({ type: 'finish', video: tapeOf(video) });
   };
 
   /**
@@ -1676,6 +1684,7 @@ async function main() {
     edgeEl.style.setProperty('--words', THREE.MathUtils.smoothstep(dreadShown, 0.35, 0.8).toFixed(3));
   }
 
+  let wallDt = 1 / 60; // (this frame's real time, for watching: the loop sets it)
   function tick(dt) {
     time += dt;
     if (mode === 'splash') {
@@ -1717,8 +1726,14 @@ async function main() {
       surface: room === 'outside' ? 'asphalt' : room === 'main' && here.z > plan.D / 2 - 3.4 ? 'tile' : 'carpet',
     });
     edgeDread(dt, room);
-    // lounge watching earns tokens (only while the picture's up and not paused)
-    if (theater.stage === 'playing' && !theater.paused && (theater.venue.id === 'lounge' || theater.level > 0)) economy.watch(dt);
+    // watching earns tokens (only while the picture's up and not paused): the lounge's, or
+    // the drive-in's own bonus, if you're near enough to hear it
+    if (theater.stage === 'playing' && !theater.paused) {
+      // (by the clock, not the simulation's step, which is held to 1/20 s: a slow machine
+      // drawing 15 frames a second would otherwise be paid for 3/4 of what it watched)
+      if (theater.venue.id === 'lounge') economy.watch(wallDt, 'lounge');
+      else if (theater.level > 0) economy.watch(wallDt, 'drivein');
+    }
     // back inside, the drive-in's film stops (it'd only be using the player for nothing)
     if (theater.venue.id === 'drivein' && theater.video && room !== 'outside') theater.eject();
     if (mode !== 'splash') presence.update(dt, camera, culling.visible, doing(room));
@@ -1818,6 +1833,29 @@ async function main() {
     if (!ps1.enabled) ps1.warmUp([[scene, camera], [inspector.scene, inspector.camera]]);
   }, 10000);
 
+  /**
+   * Software rendering: asked about only if the first seconds in the store run slowly
+   * (under 30 frames a second), since asking the graphics driver its name waits for
+   * everything queued for it. If it's not a graphics card, drop to SOFTWARE_RATIO and say
+   * why, once.
+   */
+  const slow = { time: 0, frames: 0, done: false };
+  function checkSoftware(dt) {
+    if (slow.done || mode !== 'walk') return;
+    slow.time += dt;
+    slow.frames++;
+    if (slow.time < 3) return;
+    slow.done = true;
+    if (slow.time / slow.frames < 1 / 30) return;
+    const gl = renderer.getContext();
+    const info = gl.getExtension('WEBGL_debug_renderer_info');
+    const name = String(gl.getParameter(info ? info.UNMASKED_RENDERER_WEBGL : gl.RENDERER));
+    if (!/Basic Render|SwiftShader|llvmpipe|softpipe|software/i.test(name)) return;
+    softwareGL = true;
+    setGraphics(graphics, false);
+    ui.notice('Hardware acceleration is off in your browser, so the store is drawn at a lower resolution.', 'GRAPHICS');
+  }
+
   // Dev-only `?manual`: no render loop; frames happen only via __bb.advance(). The smoke
   // tests use it so software-rendered CI machines aren't drawing frames nobody looks at.
   const manualClock = import.meta.env.DEV && new URLSearchParams(location.search).has('manual');
@@ -1826,7 +1864,10 @@ async function main() {
     renderer.setAnimationLoop((timestamp) => {
       const t0 = performance.now();
       timer.update(timestamp);
-      tick(Math.min(timer.getDelta(), 0.05));
+      const real = timer.getDelta();
+      wallDt = Math.min(real, 0.25); // (a background tab's gap isn't counted)
+      tick(Math.min(real, 0.05));
+      checkSoftware(wallDt);
       draw();
       const t1 = performance.now();
       debug.frame(t1, t1 - t0);
@@ -1861,6 +1902,7 @@ async function main() {
       /** Let go of any tape you're carrying and empty the VCR (resets between tests). */
       emptyHands,
       advance(seconds, step = 1 / 60) {
+        wallDt = step;
         for (let t = 0; t < seconds; t += step) tick(step);
         draw();
       },

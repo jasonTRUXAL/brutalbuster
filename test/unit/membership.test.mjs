@@ -53,6 +53,18 @@ test('watching in the lounge: a token per 5 minutes, an hour\'s worth a day at m
   assert.equal(m.watch(600, at('2026-11-02'))?.amount, 2, 'a new day, a new allowance');
 });
 
+test('the drive-in: its own bonus, once a day, apart from the lounge', () => {
+  const m = member();
+  m.rent({ id: 'a', title: 'Shenmue (Part 1)' }, at('2026-11-01'));
+  let tokens = 0;
+  for (let s = 0; s < 3600; s += 1) tokens += m.watch(1, at('2026-11-01'), 'drivein')?.amount || 0;
+  assert.equal(tokens, REWARDS.DRIVEIN, 'once, however long you stay');
+  assert.equal(m.state.today.watchSec, 0, "the lounge's allowance is untouched");
+  assert.equal(m.state.history[0].watchSec, 0, "the drive-in's feature isn't your rental");
+  assert.equal(m.watch(REWARDS.DRIVEIN_MINUTES * 60 - 1, at('2026-11-02'), 'drivein'), null, 'not before its minutes are up');
+  assert.equal(m.watch(1, at('2026-11-02'), 'drivein')?.amount, REWARDS.DRIVEIN, 'a new night, a new bonus');
+});
+
 test('finishing tapes and drop-box returns pay a little, a few times a day', () => {
   const m = member();
   const v = { id: 'a', title: 'A' };

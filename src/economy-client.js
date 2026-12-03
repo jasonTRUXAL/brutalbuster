@@ -39,7 +39,8 @@ export class Economy {
     this.sending = false;
     this.timer = 0;
     this.failures = 0;
-    this.watched = 0; // lounge seconds not yet sent
+    this.watched = 0; // seconds watched not yet sent…
+    this.watchedWhere = 'lounge'; // …and where
     if (remote && typeof window !== 'undefined') {
       const now = () => this.flush({ keepalive: true });
       document.addEventListener('visibilitychange', () => document.visibilityState === 'hidden' && now());
@@ -74,17 +75,21 @@ export class Economy {
     return r;
   }
 
-  /** `seconds` of a tape playing in the lounge (every frame). */
-  watch(seconds) {
-    this.member.watch(seconds); // (its tokens come through member.onEarn, as ever)
+  /** `seconds` of a film playing (every frame): in the lounge, or `where` 'drivein'. */
+  watch(seconds, where = 'lounge') {
+    this.member.watch(seconds, Date.now(), where); // (its tokens come through member.onEarn, as ever)
     if (!this.remote) return;
+    if (where !== this.watchedWhere) this._sendWatched(); // (each place's time goes up on its own)
+    this.watchedWhere = where;
     this.watched += seconds;
     if (this.watched >= WATCH_EVERY) this._sendWatched();
   }
 
   _sendWatched() {
     if (this.watched <= 0) return;
-    this._queue({ type: 'watch', seconds: Math.round(this.watched * 10) / 10 }, true);
+    const action = { type: 'watch', seconds: Math.round(this.watched * 10) / 10 };
+    if (this.watchedWhere === 'drivein') action.where = 'drivein';
+    this._queue(action, true);
     this.watched = 0;
   }
 

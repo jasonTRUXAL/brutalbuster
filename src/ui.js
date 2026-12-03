@@ -566,7 +566,8 @@ export class UI {
       ['Daily visit', `${r.VISIT}, and +${r.STREAK_STEP} for each day in a row, up to ${r.VISIT + r.STREAK_CAP}`, `${r.VISIT}–${r.VISIT + r.STREAK_CAP}`],
       ['Streaks', `At ${milestones.map(([d, n]) => `${d} days in a row: ${n.toLocaleString()}`).join('; ')}`, `${milestones[0][1]}–${milestones.at(-1)[1].toLocaleString()}`],
       [`Lounge, ${r.WATCH_MINUTES} min`, `Every ${r.WATCH_MINUTES} minutes a tape plays in the lounge, up to ${r.WATCH_DAILY_CAP} a day`, 1],
-      ['Watched it all', `A tape watched to the end, up to ${r.FINISH_DAILY_CAP} a day`, r.FINISH],
+      ['Drive-in', `${r.DRIVEIN_MINUTES} minutes of the drive-in's feature, once a day`, r.DRIVEIN],
+      ['Watched it all', `A tape watched to the end in the lounge, up to ${r.FINISH_DAILY_CAP} a day`, r.FINISH],
       ['Be kind, rewind', `Back through the drop box on time, up to ${r.RETURN_DAILY_CAP} a day`, r.RETURN],
     ].map(([what, how, n]) => `<li title="${escapeHtml(how)}">${coin(n)}<span>${what}</span></li>`).join('');
     const list = $('.cp-history', c);
