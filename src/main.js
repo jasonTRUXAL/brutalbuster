@@ -1698,7 +1698,7 @@ async function main() {
     theater.update(dt, camera); // the couch's camera, the tape playing
     carSeat.update(dt, camera); // getting in and out of your car
     if (mode === 'car') dresser.frame(); // (the spots' rings follow the view)
-    radio.update(camera.position, carSeat.car && carSeat.car === radio.car); // (muffled once you're out)
+    radio.update(camera.position, carSeat.car && carSeat.car === radio.car, roomAt(plan, camera.position) !== 'outside'); // (muffled once you're out, unheard indoors)
     showPrizes(store.car, camera.position.distanceToSquared(store.car.position) < 18 * 18);
     if (mode === 'walk') {
       // (on a touchscreen there's no crosshair: only the VCR's prompt shows)

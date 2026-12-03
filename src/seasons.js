@@ -19,7 +19,7 @@ const THEMES = {
 
 /**
  * Put up `season`'s decorations under `root`, adding any footprints to `colliders`.
- * Returns { group, update(dt, t) } (the twinkle, falling snow), or null for no season.
+ * Returns { group, update(dt, t, camera) } (the twinkle, falling snow), or null for no season.
  */
 export function buildSeason({ root, plan, season, colliders, dropBox, doors = null, cctv = false }) {
   const theme = THEMES[season];
@@ -214,7 +214,7 @@ export function buildSeason({ root, plan, season, colliders, dropBox, doors = nu
       LB.build(leaf);
     }
     // snow falling in the lot outside
-    animated.push(snow(group, W, z));
+    animated.push(snow(group, z));
   } else if (season === 'valentine') {
     // paper hearts hanging in the shop window on threads
     const heartMat = new THREE.MeshBasicMaterial({ map: toTexture(heartCanvas()), transparent: true, side: THREE.DoubleSide, toneMapped: false });
@@ -252,8 +252,8 @@ export function buildSeason({ root, plan, season, colliders, dropBox, doors = nu
   B.build(group);
   return {
     group,
-    update(dt, t) {
-      for (const a of animated) a.update(dt, t);
+    update(dt, t, camera) {
+      for (const a of animated) a.update(dt, t, camera);
     },
   };
 }
@@ -472,24 +472,47 @@ function hashSeason(s) {
   return [...s].reduce((h, c) => (h * 31 + c.charCodeAt(0)) >>> 0, 7);
 }
 
-/** Falling snow over the parking lot (a few hundred points, wrapped round as they land). */
-function snow(group, W, z) {
-  const N = 500;
-  const pos = new Float32Array(N * 3);
+/**
+ * Falling snow outdoors, wherever you are out there: a few hundred points in a box that
+ * wraps round the camera (each flake's x and z are kept modulo the box, so walking moves
+ * the box, not the flakes), and hidden over the building (`z0`, the shop front's line),
+ * so none falls indoors.
+ */
+function snow(group, z0) {
+  const N = 600;
+  const R = 12; // the box's half-width round the camera, metres
+  const H = 7;
+  const home = new Float32Array(N * 3); // each flake's own position, before wrapping
+  const pos = new Float32Array(N * 3); // where it's drawn
   const r = rng(1225);
-  for (let i = 0; i < N; i++) pos.set([(r() - 0.5) * (W + 10), r() * 7, z + 0.6 + r() * 14], i * 3);
+  for (let i = 0; i < N; i++) home.set([(r() - 0.5) * 2 * R, r() * H, z0 + (r() - 0.5) * 2 * R], i * 3);
   const geo = new THREE.BufferGeometry();
   geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
   const pts = new THREE.Points(geo, new THREE.PointsMaterial({ color: 0xffffff, size: 0.05, transparent: true, opacity: 0.85, depthWrite: false }));
   pts.frustumCulled = false;
   group.add(pts);
+  const wrap = (v, c) => c + ((((v - c + R) % (2 * R)) + 2 * R) % (2 * R)) - R;
+  const cam = { x: 0, z: z0 + 6 };
   return {
-    update(dt, t) {
+    update(dt, t, camera) {
+      if (camera) {
+        cam.x = camera.position.x;
+        cam.z = camera.position.z;
+      }
+      // indoors and well back from the window, none of it's in view
+      pts.visible = cam.z > z0 - R;
+      if (!pts.visible) return;
       for (let i = 0; i < N; i++) {
-        let y = pos[i * 3 + 1] - dt * (0.5 + (i % 7) * 0.06);
-        if (y < 0) y += 7;
-        pos[i * 3 + 1] = y;
-        pos[i * 3] += Math.sin(t * 0.7 + i) * dt * 0.08;
+        const k = i * 3;
+        let y = home[k + 1] - dt * (0.5 + (i % 7) * 0.06);
+        if (y < 0) y += H;
+        home[k + 1] = y;
+        home[k] += Math.sin(t * 0.7 + i) * dt * 0.08;
+        const x = wrap(home[k], cam.x);
+        const z = wrap(home[k + 2], cam.z);
+        pos[k] = x;
+        pos[k + 1] = z > z0 + 0.6 ? y : -50; // (over the building: out of sight below the ground)
+        pos[k + 2] = z;
       }
       geo.attributes.position.needsUpdate = true;
     },
