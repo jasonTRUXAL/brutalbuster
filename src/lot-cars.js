@@ -10,8 +10,10 @@
 // - A car dissolves in when its customer arrives, and theirs dissolves out when they leave
 //   (the same dither as the people).
 //
-// One more instanced mesh (one draw call). Not done here: their colliders (each stall's would
-// come and go with its car), and taking the decorative cars' colliders away.
+// - You can't walk through them: each stall's footprint is in `colliders` (the store's, which
+//   the controls walk against) while a car's in it, and the decorative cars' are taken away.
+//
+// One more instanced mesh (one draw call).
 import * as THREE from 'three';
 import { hash, rng } from './util.js';
 import { addFade } from './people.js';
@@ -19,14 +21,19 @@ import { addFade } from './people.js';
 const STAFF = 2;
 
 export class LotCars {
-  constructor(lot) {
+  constructor(lot, colliders) {
     this.lot = lot;
+    this.colliders = colliders;
     const { stalls, parked, bodies } = lot;
-    // the decorative cars in the lot go (the drive-in's and the one at the gas pump stay)
+    // the decorative cars in the lot go, footprints and all (the drive-in's and the one at
+    // the gas pump stay)
     const m = new THREE.Matrix4();
     const zero = new THREE.Matrix4().makeScale(0, 0, 0);
     parked.forEach((c, i) => {
-      if (c.lot) bodies.setMatrixAt(i, zero);
+      if (!c.lot) return;
+      bodies.setMatrixAt(i, zero);
+      const k = colliders.indexOf(c.box);
+      if (k >= 0) colliders.splice(k, 1);
     });
     bodies.instanceMatrix.needsUpdate = true;
     // their cars: the same model and paint, with the fade
@@ -53,6 +60,7 @@ export class LotCars {
 
   park(i, id, color, now = false) {
     this.owner[i] = id;
+    if (!this.colliders.includes(this.lot.stalls[i].box)) this.colliders.push(this.lot.stalls[i].box);
     this.want[i] = 1;
     if (now) this.fade[i] = 1;
     this.mesh.setColorAt(i, new THREE.Color(color));
@@ -88,7 +96,11 @@ export class LotCars {
       const f = this.fade[i] + Math.sign(this.want[i] - this.fade[i]) * Math.min(Math.abs(this.want[i] - this.fade[i]), dt * 1.5);
       this.fade[i] = f;
       a.array[i] = f;
-      if (f === 0 && this.want[i] === 0) this.owner[i] = null; // (gone: the stall's free again)
+      if (f === 0 && this.want[i] === 0 && this.owner[i] !== null) {
+        this.owner[i] = null; // (gone: the stall's free again, to walk through too)
+        const k = this.colliders.indexOf(this.lot.stalls[i].box);
+        if (k >= 0) this.colliders.splice(k, 1);
+      }
     }
     a.needsUpdate = true;
   }

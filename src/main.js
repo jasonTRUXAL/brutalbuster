@@ -33,7 +33,7 @@ import { CarDresser } from './car-dress.js';
 import { CarRadio, RadioDisplay, radioTracks } from './radio.js';
 import { loadAccount, signIn, signOut } from './account.js';
 import { Presence } from './presence.js';
-import { STATE } from './presence-wire.js';
+import { STATE, tapeKey } from './presence-wire.js';
 import { People, fakeCrowd, cornerCrowd, cashier } from './people.js';
 import { LotCars } from './lot-cars.js';
 import { SecurityMonitor } from './security-cam.js';
@@ -167,7 +167,15 @@ async function main() {
   const today = dayNumber();
   const pools = prizePools(prizeStock, dateOf(today));
   const feature = featureFor(catalog.videos); // tonight's film at the drive-in
-  const store = buildStore(scene, plan, catalog, { cctv: params.has('people'), season, phase: timeParam || phaseFor(new Date()), boards, tryBoard: admin ? tryBoard() : null, droppingsPool: pools.droppings, feature });
+  // Who's visiting, and where their progress is kept (account.js). Asked for at the start,
+  // with the catalogs; wanted here because where there's a server (brutalbuster.com,
+  // staging), the other people in the store are shown, and the store's built for them (the
+  // counter's security monitor, customers' cars). Without one (GitHub Pages, npm run dev),
+  // only with ?people, as a made-up crowd; ?people=0 turns them off anywhere.
+  const account = await accountFile;
+  const peopleParam = params.get('people');
+  const showPeople = peopleParam === null ? account.available : peopleParam !== '0';
+  const store = buildStore(scene, plan, catalog, { cctv: showPeople, season, phase: timeParam || phaseFor(new Date()), boards, tryBoard: admin ? tryBoard() : null, droppingsPool: pools.droppings, feature });
   mark('store built');
   // each capsule machine's label is its set's, and the Moose Droppings backdrop the day's (rewards.js backdropFor)
   const art = {
@@ -177,22 +185,21 @@ async function main() {
   applyCustomArt(store.prizes, art); // (painted in as each image arrives)
   const controls = new PlayerControls(camera, canvas, { colliders: store.colliders, bounds: plan.bounds, spawn: plan.spawn });
   const culling = new RoomCulling(plan, store.annex.groups, [...tapes.covers, ...boxSets.meshes]);
-  // other people in the store, as floating lights (presence.js; exploratory, docs/presence.md)
+  // other people in the store (presence.js, people.js; docs/presence.md): the room's real
+  // people, drawn as people, with the counter's security monitor and their cars in the lot
   const presence = new Presence(plan);
   scene.add(presence.mesh);
-  // ?people: other customers drawn as people, and the counter's security monitor (a mock-up
-  // with a made-up crowd, people.js)
   let people = null;
   let monitor = null;
   let lotCars = null;
   let pillowKey = '';
   let peopleLive = false; // (drawing the presence room's real people, not a made-up crowd)
   let carsClock = 0;
-  if (params.has('people')) {
+  if (showPeople) {
     people = new People({ plan, catalog, tapes, scene, hold: params.get('hold') !== '0', gaps: params.get('gaps') !== '0', rules: params.get('rules') !== '0' });
     monitor = new SecurityMonitor(plan, { hide: [store.outside], phase: () => store.phase });
     scene.add(monitor.group);
-    lotCars = new LotCars(store.lot);
+    lotCars = new LotCars(store.lot, store.colliders);
   }
   const inspector = new Inspector(catalog);
   // the lounge's VCR, projector screen and couches
@@ -272,13 +279,10 @@ async function main() {
   await compiled;
   mark('shaders compiled');
 
-  // The membership card: tokens for daily visits (with a streak) and lounge watching
-  // (membership.js), the prizes, the car and the front door's keys: kept with a member's
-  // Twitch account, or for a guest only until the browser closes (account.js).
-  const account = await accountFile;
-  const presenceOn = params.has('presence') || (params.has('people') && account.available && !params.has('fake') && !params.has('corner'));
+  // the presence room (presence.js), where there's one
+  const presenceOn = params.has('presence') || (showPeople && account.available && !params.has('fake') && !params.has('corner'));
   if (people) {
-    // the made-up crowd, with a player's spot at each prize machine (crouched at a capsule
+    // the prize corner's machines: where a player's shown at each (crouched at a capsule
     // machine, standing at the drop board: where your own camera goes to play)
     const machines = arcade.games.map((g) => {
       const { position: p, target: t } = g.pose();
@@ -286,8 +290,9 @@ async function main() {
       return { x: p.x - Math.sin(yaw) * 0.15, z: p.z - Math.cos(yaw) * 0.15, yaw, crouch: p.y < 1.2 };
     });
     // The real people in the store, where there's a presence room (brutalbuster.com and
-    // staging, or ?presence locally); else, or with ?fake, a made-up crowd. (`?corner=300`:
-    // the prize corner's simulation, 300 playing the capsule machines)
+    // staging, or ?presence locally); else (?people without a server), or with ?fake, a
+    // made-up crowd. (`?corner=300`: the prize corner's simulation, 300 playing the capsule
+    // machines)
     const sim = Number(params.get('corner')) || 0;
     peopleLive = presenceOn && !sim;
     if (peopleLive) {
@@ -299,9 +304,12 @@ async function main() {
     }
     lotCars.set(people.people.map((p) => p.id));
   }
+  // The membership card: tokens for daily visits (with a streak) and lounge watching
+  // (membership.js), the prizes, the car and the front door's keys: kept with a member's
+  // Twitch account, or for a guest only until the browser closes (account.js).
   const { storage } = account;
-  // (only with ?people, where there's an API to talk to: brutalbuster.com and staging; or
-  // ?presence locally, which without ?people draws everyone as floating lights)
+  // (where there's an API to talk to: brutalbuster.com and staging, unless ?people=0; or
+  // ?presence locally, which with ?people=0 draws everyone as floating lights)
   if (presenceOn) {
     const ws = new URL('api/presence', location.href);
     ws.protocol = ws.protocol === 'https:' ? 'wss:' : 'ws:';
@@ -915,7 +923,7 @@ async function main() {
     if (mode === 'play' && arcade.active) return { state: STATE.MACHINE, arg: arcade.games.indexOf(arcade.active) };
     if (theater.seat) return { state: STATE.SIT, arg: plan.lounge.seats.indexOf(theater.seat) };
     const slot = mode === 'inspect' && heldSlot >= 0 ? heldSlot : carried ? carried.slot : -1;
-    if (slot >= 0) return { state: STATE.HOLD, arg: slot };
+    if (slot >= 0) return { state: STATE.HOLD, arg: tapeKey(plan.slots[slot].video.id) };
     const r = store.register;
     if (Math.abs(camera.position.x - (r.front - 0.6)) < 0.7 && Math.abs(camera.position.z - r.z) < 0.8) return { state: STATE.QUEUE, arg: 0 };
     return { state: STATE.BROWSE, arg: 0 };

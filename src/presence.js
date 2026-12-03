@@ -131,7 +131,7 @@ export class Presence {
       if (changed && this.sendClock >= TICK) {
         ws.send(encodePos(p.x, p.z, yaw, me.state, me.arg, this.look));
         this.stats.up++;
-        this.stats.upBytes += 11;
+        this.stats.upBytes += 13;
         this.sent = { x: p.x, z: p.z, yaw, state: me.state, arg: me.arg };
         this.sendClock = 0;
         this.pingClock = 0;

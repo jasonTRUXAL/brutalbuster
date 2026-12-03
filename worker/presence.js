@@ -1,7 +1,7 @@
 // Who else is in the store (EXPLORATORY: see docs/presence.md). One Durable Object is one
 // room of people who can see each other: everyone's browser keeps a WebSocket open to it
 // (GET /api/presence), sends where it is and what it's doing at most every TICK, only when
-// that changes (11 bytes), and gets back a snapshot of everyone, sent at most every TICK
+// that changes (13 bytes), and gets back a snapshot of everyone, sent at most every TICK
 // while anything changes. The room adds how long each has been doing it (`age`): the
 // prize corner's and the couches' rules need who started first.
 //
