@@ -16,7 +16,7 @@
 // One more instanced mesh (one draw call).
 import * as THREE from 'three';
 import { hash, rng } from './util.js';
-import { addFade } from './people.js';
+import { addFade } from './fade.js';
 
 const STAFF = 2;
 
