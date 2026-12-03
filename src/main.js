@@ -187,7 +187,7 @@ async function main() {
   let pillowKey = '';
   if (params.has('people')) {
     people = new People({ plan, catalog, tapes, scene, hold: params.get('hold') !== '0', gaps: params.get('gaps') !== '0', rules: params.get('rules') !== '0' });
-    monitor = new SecurityMonitor(plan);
+    monitor = new SecurityMonitor(plan, { hide: [store.outside], phase: () => store.phase });
     scene.add(monitor.group);
     lotCars = new LotCars(store.lot);
   }

@@ -375,6 +375,31 @@ player has their own copy of the game, so which machine we show them at is our c
 **The till.** The register and cashier have moved towards the middle of the counter. The
 cashier's moose hat now has big felt paddle antlers with tines, as well as the ears.
 
+## Performance (measured, 2026-12-02)
+
+These were measured in headless Edge with the made-up crowd: about 30 people shown, 8 of
+them holding tapes. Each number is the average over 120 frames, counting the whole frame.
+
+| Where | No people | With people |
+|---|---|---|
+| From the door | 106 draw calls | 120 |
+| At the till | 57 | 77 |
+| In the lounge | 45 | 56 |
+
+- **CPU:** moving everyone (the crowd rules, the prize corner and the joints) takes 0.1–0.35 ms a
+  frame. That's the same with 300 players at the prize corner.
+- **Held tapes:** these were the biggest cost: each was its own box with 6 draw calls (60
+  extra from the door). Now they're all drawn at once from the shelves' own cover pages,
+  front and back: one draw call for the cases, plus one per cover page in use.
+- **The security monitor:**
+  - It redraws only while its screen is in view and you're within 7 m. It draws one camera
+    per redraw, and in four-way split mode the cameras take turns.
+  - Each camera draws only its own room; the outside isn't drawn at all. The windows are
+    blown out white by day, as cheap cameras showed them.
+  - From up in its corner, the sales floor is about 180 draw calls a picture, so it redraws
+    5 times a second (time-lapse security recorders were choppy too).
+  - That's about 190 draw calls and 2.5–3 ms each time, while you're looking at it.
+
 ## If it goes ahead
 
 Matching how the store's been built so far (props → working → rewards):

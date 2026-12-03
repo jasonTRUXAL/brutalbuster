@@ -21,7 +21,8 @@ const GLOW = new THREE.Color(1.6, 1.55, 1.4);
 const HOVER_OUT = 0.06;
 const HOVER_UP = 0.045;
 
-function atlasMaterial(map) {
+/** A cover material drawing each instance's cell of an atlas page (`aUvRect`). */
+export function atlasMaterial(map) {
   const mat = new THREE.MeshStandardMaterial({ map, roughness: 0.36, metalness: 0.0 });
   mat.userData.thumbnail = true; // box art: stays sharp in PS1 Mode
   mat.onBeforeCompile = (shader) => {

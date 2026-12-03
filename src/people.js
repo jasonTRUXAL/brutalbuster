@@ -24,7 +24,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { hash, rng } from './util.js';
 import { slotMatrix, slotNormal, roomAt } from './layout.js';
-import { coverCanvas, coverData } from './covers.js';
+import { atlasMaterial } from './tapes.js';
 import { seatPlan } from './seats.js';
 import { MachineRoom } from './machines.js';
 
@@ -182,7 +182,17 @@ export class People {
     };
     this.people = [];
     this.staff = [];
-    this.held = new Map(); // person id → the tape in their hands
+    this.held = new Map(); // person id → the tape in their hands: { page, rect } (its cover's atlas cell)
+    // the held tapes, all drawn at once: the cases in one draw call, and their covers (front
+    // and back, the shelves' own cover pages) in one per atlas page in use
+    const TAPE = [0.135, 0.19, 0.03];
+    this.heldCases = new THREE.InstancedMesh(new THREE.BoxGeometry(...TAPE), new THREE.MeshBasicMaterial({ color: 0x18181c }), cap);
+    this.heldCases.count = 0;
+    this.heldCases.frustumCulled = false;
+    this.group.add(this.heldCases);
+    const face = () => new THREE.PlaneGeometry(TAPE[0] * 0.97, TAPE[1] * 0.97).translate(0, 0, TAPE[2] / 2 + 0.001);
+    this.coverGeo = mergeGeometries([face(), face().rotateY(Math.PI)]);
+    this.heldCovers = new Map(); // atlas page → its instanced mesh
     this.time = 0;
     this.m = new THREE.Matrix4();
     this.body = new THREE.Matrix4();
@@ -229,17 +239,19 @@ export class People {
     }
   }
 
-  /** A VHS box with the slot's real cover, for someone to hold (the cover both sides). */
+  /** The tape from `slotIndex`, for someone to hold: its cover's cell in the shelves' atlas (both sides). */
   tapeFor(slotIndex) {
-    const v = this.plan.slots[slotIndex].video;
-    const tex = new THREE.CanvasTexture(coverCanvas(coverData(v, this.catalog.aisleById?.get(v.aisle), this.catalog.store), 160));
-    tex.colorSpace = THREE.SRGBColorSpace;
-    const side = new THREE.MeshBasicMaterial({ color: 0x18181c });
-    const front = new THREE.MeshBasicMaterial({ map: tex });
-    front.userData.thumbnail = true; // (sharp in PS1 Mode, like every cover)
-    const tape = new THREE.Mesh(new THREE.BoxGeometry(0.135, 0.19, 0.03), [side, side, side, side, front, front]);
-    this.group.add(tape);
-    return tape;
+    const cell = this.tapes.atlas.cell(this.plan.slots[slotIndex].video.id);
+    if (!this.heldCovers.has(cell.page)) {
+      const geo = this.coverGeo.clone();
+      geo.setAttribute('aUvRect', new THREE.InstancedBufferAttribute(new Float32Array(this.heldCases.instanceMatrix.count * 4), 4));
+      const mesh = new THREE.InstancedMesh(geo, atlasMaterial(this.tapes.atlas.texture(cell.page)), this.heldCases.instanceMatrix.count);
+      mesh.count = 0;
+      mesh.frustumCulled = false;
+      this.group.add(mesh);
+      this.heldCovers.set(cell.page, mesh);
+    }
+    return { page: cell.page, rect: cell.uvRect };
   }
 
   /**
@@ -482,6 +494,8 @@ export class People {
     const T = this.time;
     const P = this.parts;
     const counts = { head: 0, dozing: 0, short: 0, long: 0, cap: 0, moose: 0 };
+    let cases = 0;
+    for (const cover of this.heldCovers.values()) cover.count = 0;
     let n = 0;
     for (const p of [...this.staff, ...this.people]) {
       // where they are now: walkers pace their stretch of aisle, there and back
@@ -521,7 +535,6 @@ export class People {
       const shown = (!visibleRooms || visibleRooms.has(roomAt(this.plan, { x, z }))) && p.fade > 0.01;
       const tape = this.held.get(p.id);
       const holding = tape && !moving && !p.pose;
-      if (tape) tape.visible = shown && holding && p.fade > 0.5;
       if (!shown) continue;
 
       // the body: a bob in the step, or breathing and a slow shift of weight standing still
@@ -582,15 +595,28 @@ export class People {
       const hair = staff ? 0xffffff : style === 'cap' ? CAPS[num % CAPS.length] : HAIR[(num * 11) % HAIR.length];
       this.place(P[style], counts[style]++, this.body, this.v.set(0, NECK, 0), nod, look, roll, f, hair);
 
-      if (tape && holding) {
-        // between the hands, tipped up to read
-        tape.position.set(0, 1.24, 0.42).applyMatrix4(this.body);
-        tape.rotation.set(-0.5, yaw - 0.6, 0, 'YXZ'); // (turned a little, so the cover shows past them)
+      if (tape && holding && f > 0.5) {
+        // between the hands, tipped up to read, turned a little so the cover shows past them
+        this.e.set(-0.5, yaw - 0.6, 0, 'YXZ');
+        this.part.compose(this.v.set(0, 1.24, 0.42).applyMatrix4(this.body), this.q.setFromEuler(this.e), this.one);
+        this.heldCases.setMatrixAt(cases++, this.part);
+        const cover = this.heldCovers.get(tape.page);
+        cover.setMatrixAt(cover.count, this.part);
+        cover.geometry.attributes.aUvRect.setXYZW(cover.count++, ...tape.rect);
       }
       n++;
     }
+    this.heldCases.count = cases;
+    this.heldCases.visible = cases > 0; // (an empty instanced mesh is no draw call)
+    this.heldCases.instanceMatrix.needsUpdate = true;
+    for (const cover of this.heldCovers.values()) {
+      cover.visible = cover.count > 0;
+      cover.instanceMatrix.needsUpdate = true;
+      cover.geometry.attributes.aUvRect.needsUpdate = true;
+    }
     for (const [name, mesh] of Object.entries(P)) {
       mesh.count = name in counts ? counts[name] : name === 'torso' ? n : n * 2;
+      mesh.visible = mesh.count > 0;
       mesh.instanceMatrix.needsUpdate = true;
       if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
       mesh.geometry.attributes.aFade.needsUpdate = true;

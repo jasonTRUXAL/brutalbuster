@@ -8,8 +8,10 @@
 // (camera, REC, the date and time, the store's head count).
 //
 // The switcher's buttons pick a camera (1-4) or all four at once (QUAD); pressing the lit
-// one again goes back to cycling through them. The feed is only drawn while you're near
-// (FAR), 8 times a second: about one extra pass over the room in view, at 384×288.
+// one again goes back to cycling through them. The feed is only drawn while the screen's in
+// view and you're near (FAR), one camera at a time, 5 times a second (QUAD: the four take
+// turns, twice as often): one extra pass over a room, at 384×288. The outside isn't drawn
+// in it: the windows are blown out, white by day, as cheap cameras had them (`hide`).
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { makeCanvas } from './util.js';
@@ -19,7 +21,7 @@ import { DIM } from './config.js';
 const W = 384;
 const H = 288;
 const FAR = 7; // metres: past this the feed stops
-const FPS = 8;
+const FPS = 5; // (choppy, as time-lapse security recorders were: and the sales floor from up in its corner is ~180 draw calls a picture)
 const HOLD = 6; // seconds on each camera while cycling
 const BUTTONS = ['1', '2', '3', '4', 'QUAD'];
 const SIT = 0.035; // metres the monitor's lowered by, onto the switcher
@@ -70,8 +72,15 @@ void main() {
 }`;
 
 export class SecurityMonitor {
-  constructor(plan) {
+  /** `hide`: what's left out of the feed (the outside); `phase()`: the time of day. */
+  constructor(plan, { hide = [], phase = () => 'day' } = {}) {
     this.plan = plan;
+    this.hide = hide;
+    this.phase = phase;
+    this.cell = 0; // (QUAD: whose turn it is)
+    this.frustum = new THREE.Frustum();
+    this.sphere = new THREE.Sphere();
+    this.pv = new THREE.Matrix4();
     this.time = 0;
     this.clock = 0;
     this.due = false;
@@ -237,9 +246,14 @@ export class SecurityMonitor {
     this.screenMat.uniforms.time.value = this.time;
     this.placeButtons();
     this.clock += dt;
-    const near = camera.position.distanceTo(this.position) < FAR;
+    // near, and the screen in view
+    let near = camera.position.distanceTo(this.position) < FAR;
+    if (near) {
+      this.frustum.setFromProjectionMatrix(this.pv.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
+      near = this.frustum.intersectsSphere(this.sphere.set(this.position, 0.3));
+    }
     // (due until it's drawn: a frame can hold more than one step of the simulation)
-    if (near && this.clock >= 1 / FPS) {
+    if (near && this.clock >= 1 / (this.mode === 'quad' ? FPS * 2 : FPS)) {
       this.due = true;
       this.clock = 0;
     }
@@ -254,17 +268,29 @@ export class SecurityMonitor {
     this.due = false;
     const was = renderer.getRenderTarget();
     this.target.scissorTest = true; // (a render target keeps its own scissor and viewport)
-    const views = this.mode === 'quad' ? this.cams.map((c, i) => [c, (i % 2) * W / 2, (1 - Math.floor(i / 2)) * H / 2, W / 2, H / 2]) : [[this.cams[this.showing], 0, 0, W, H]];
+    // one camera a time: in QUAD, the next quarter's turn
+    const i = (this.cell = (this.cell + 1) % this.cams.length);
+    const views = this.mode === 'quad' ? [[this.cams[i], (i % 2) * W / 2, (1 - Math.floor(i / 2)) * H / 2, W / 2, H / 2]] : [[this.cams[this.showing], 0, 0, W, H]];
+    // the outside left out: the windows blown out, white by day
+    const shown = this.hide.map((o) => o.visible);
+    for (const o of this.hide) o.visible = false;
+    const bg = scene.background;
+    scene.background = (this._bg ??= new THREE.Color()).set(this.phase() === 'night' ? 0x07070a : this.phase() === 'day' ? 0xe4e8e8 : 0x9a9c9e);
     for (const [c, x, y, w, h] of views) {
       this.target.viewport.set(x, y, w, h);
       this.target.scissor.set(x, y, w, h);
       renderer.setRenderTarget(this.target); // (which is when they're read)
       c.cam.aspect = w / h;
       c.cam.updateProjectionMatrix();
-      culling.update(c.cam);
+      // its own room only (the sales floor's camera sees every doorway, and the rooms
+      // through them would triple its draw calls: a security camera's picture stops there)
+      for (const [room, objects] of culling.byRoom) for (const o of objects) o.visible = room === c.room;
+      culling.visible = new Set([c.room]);
       renderer.clear();
       renderer.render(scene, c.cam);
     }
+    scene.background = bg;
+    this.hide.forEach((o, k) => (o.visible = shown[k]));
     renderer.setRenderTarget(was);
   }
 
