@@ -4,7 +4,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { DIM } from './config.js';
-import { bayStart, rowTopY, wallSpans } from './layout.js';
+import { bayStart, rowTopY } from './layout.js';
 import { headerSignTexture, toTexture } from './textures.js';
 import { coverCanvas, coverData } from './covers.js';
 
@@ -118,31 +118,109 @@ export function signPlane(tex, w, h, x, y, z, rotY, { additive = false, doubleSi
   return m;
 }
 
-// ------------------------------------------------------------- walls, floors, ceilings
+// ------------------------------------------------------------- ceiling lights
 
 /**
- * Batch a wall (see wall() in layout.js) as tiled quads facing into its room. Over an
+ * Ceiling troffers at `spots` ([x, ceiling height, z]): a lit panel in a chrome frame,
+ * as two instanced meshes. Both hang only a centimetre or two under the ceiling, so in
+ * PS1 Mode they're decals (the panel on the frame on the ceiling): seen at a slant down a
+ * long room, vertex snapping shifts each surface's depth by far more than that, and the
+ * frame and ceiling showed through the panels in flickering bands.
+ */
+export function troffers(chrome, spots) {
+  const panelMat = new THREE.MeshBasicMaterial({ color: 0xfffbf0, toneMapped: false });
+  panelMat.userData.decal = 2;
+  const frameMat = chrome.clone();
+  frameMat.userData.decal = true;
+  const panel = new THREE.InstancedMesh(new THREE.BoxGeometry(0.6, 0.03, 1.2), panelMat, spots.length);
+  const frame = new THREE.InstancedMesh(new THREE.BoxGeometry(0.66, 0.012, 1.26), frameMat, spots.length);
+  const m = new THREE.Matrix4();
+  spots.forEach(([x, y, z], i) => {
+    panel.setMatrixAt(i, m.makeTranslation(x, y - 0.015, z));
+    frame.setMatrixAt(i, m.makeTranslation(x, y - 0.008, z));
+  });
+  for (const mesh of [panel, frame]) mesh.computeBoundingSphere();
+  return [panel, frame];
+}
+
+// ------------------------------------------------------------- walls, floors, ceilings
+
+// How far a wall runs on past its edges, out of sight behind the floor, ceiling or the
+// wall it meets. In PS1 Mode every vertex snaps to the low-res grid, so two surfaces that
+// only touch along an edge can part by a pixel, and whatever is behind (the sky, the next
+// room) flickered through the crack. Under 0.06, half the lounge / Streams partition.
+const WALL_OVERLAP = 0.05;
+
+/**
+ * Batch a wall (see wall() in layout.js) as a tiled grid facing into its room. Over an
  * opening only the part above it is built. The wall texture spans the full ceiling
  * height (v = y / CEILING), so its stripe lines up on every wall and in every room.
+ *
+ * The wall is one grid, openings and all, so its pieces share their vertices (pieces
+ * built apart left T-junctions, which crack when vertices snap). It runs WALL_OVERLAP
+ * below the floor and above its top, and past an end that meets another of its room's
+ * walls (from `walls`, the plan's) with room behind it (`thick`): hidden there, it fills
+ * the crack the seam would open.
  */
-export function batchWall(B, mat, w) {
+export function batchWall(B, mat, w, walls = []) {
   if (!w.draw) return;
-  const rot = w.axis === 'x' ? (w.side > 0 ? Math.PI / 2 : -Math.PI / 2) : w.side > 0 ? 0 : Math.PI;
-  for (const sp of wallSpans(w)) {
-    const y0 = sp.solid ? 0 : sp.h;
-    const y1 = w.height;
-    const len = sp.to - sp.from;
-    if (y1 - y0 < 1e-3 || len < 1e-3) continue;
-    const g = tiledPlane(len, y1 - y0);
-    g.rotateY(rot);
-    const mid = (sp.from + sp.to) / 2;
-    if (w.axis === 'x') g.translate(w.at, (y0 + y1) / 2, mid);
-    else g.translate(mid, (y0 + y1) / 2, w.at);
-    const pos = g.attributes.position;
-    const uv = g.attributes.uv;
-    for (let i = 0; i < pos.count; i++) uv.setXY(i, w.axis === 'x' ? pos.getZ(i) : pos.getX(i), pos.getY(i) / DIM.CEILING);
-    B.add(mat, g);
+  const E = WALL_OVERLAP;
+  const near = (a, b) => Math.abs(a - b) < 1e-6;
+  const inside = (v, a, b) => v > a - 1e-6 && v < b + 1e-6;
+  const meets = (end) =>
+    walls.some(
+      (o) =>
+        o !== w && o.draw && o.room === w.room && o.axis !== w.axis && o.thick >= 2 * E && near(o.at, end) &&
+        inside(w.at, o.from, o.to) && !o.openings.some((op) => inside(w.at, op.from, op.to)),
+    );
+  const top = w.height;
+  const cuts = (list, splitFrom, splitTo) => {
+    const sorted = [...new Set(list)].sort((a, b) => a - b);
+    const out = [sorted[0]];
+    for (let i = 1; i < sorted.length; i++) {
+      const [a, b] = [sorted[i - 1], sorted[i]];
+      if (b - a < 1e-4) continue;
+      const n = a >= splitFrom - 1e-6 && b <= splitTo + 1e-6 ? tiles(b - a) : 1; // (the overlaps stay one strip)
+      for (let k = 1; k <= n; k++) out.push(a + ((b - a) * k) / n);
+    }
+    return out;
+  };
+  const along = cuts([w.from - (meets(w.from) ? E : 0), w.from, w.to, w.to + (meets(w.to) ? E : 0), ...w.openings.flatMap((o) => [o.from, o.to])], w.from, w.to);
+  const ups = cuts([-E, 0, top, top + E, ...w.openings.map((o) => o.h).filter((h) => h > 0 && h < top)], 0, top);
+  const cols = along.length;
+  const pos = [];
+  const uv = [];
+  const nrm = w.axis === 'x' ? [w.side, 0, 0] : [0, 0, w.side];
+  for (const y of ups) {
+    for (const a of along) {
+      pos.push(...(w.axis === 'x' ? [w.at, y, a] : [a, y, w.at]));
+      // (the overlaps repeat the edge texels: the texture doesn't run on past the wall)
+      uv.push(Math.min(Math.max(a, w.from), w.to), Math.min(Math.max(y, 0), top) / DIM.CEILING);
+    }
   }
+  const index = [];
+  // (p00, p10, p11) faces -x on an x wall and +z on a z wall: turn it round to face the room
+  const flip = w.axis === 'x' ? w.side > 0 : w.side < 0;
+  for (let j = 0; j < ups.length - 1; j++) {
+    for (let i = 0; i < cols - 1; i++) {
+      const ac = (along[i] + along[i + 1]) / 2;
+      const yc = (ups[j] + ups[j + 1]) / 2;
+      if (w.openings.some((o) => ac > o.from && ac < o.to && yc < o.h)) continue;
+      const p00 = j * cols + i;
+      const p10 = p00 + 1;
+      const p01 = p00 + cols;
+      const p11 = p01 + 1;
+      if (flip) index.push(p00, p11, p10, p00, p01, p11);
+      else index.push(p00, p10, p11, p00, p11, p01);
+    }
+  }
+  if (!index.length) return;
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('normal', new THREE.Float32BufferAttribute(Array.from({ length: pos.length / 3 }, () => nrm).flat(), 3));
+  g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  g.setIndex(index);
+  B.add(mat, g);
 }
 
 /**
