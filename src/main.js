@@ -33,7 +33,7 @@ import { CarDresser } from './car-dress.js';
 import { CarRadio, RadioDisplay, radioTracks } from './radio.js';
 import { loadAccount, signIn, signOut } from './account.js';
 import { Presence } from './presence.js';
-import { People, fakeCrowd, cashier } from './people.js';
+import { People, fakeCrowd, cornerCrowd, cashier } from './people.js';
 import { LotCars } from './lot-cars.js';
 import { SecurityMonitor } from './security-cam.js';
 
@@ -281,7 +281,10 @@ async function main() {
       const yaw = Math.atan2(t.x - p.x, t.z - p.z);
       return { x: p.x - Math.sin(yaw) * 0.15, z: p.z - Math.cos(yaw) * 0.15, yaw, crouch: p.y < 1.2 };
     });
-    people.set(fakeCrowd(plan, { count: Number(params.get('crowd')) || 16, machines, register: store.register }), [cashier(store.register)]);
+    // (`?corner=300`: the prize corner's simulation, 300 playing the capsule machines)
+    const sim = Number(params.get('corner')) || 0;
+    const crowd = fakeCrowd(plan, { count: Number(params.get('crowd')) || 16, machines, players: !sim, register: store.register });
+    people.set(sim ? [...crowd, ...cornerCrowd(sim, machines)] : crowd, [cashier(store.register)], machines);
     lotCars.set(people.people.map((p) => p.id));
   }
   const { storage } = account;

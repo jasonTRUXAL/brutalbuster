@@ -26,6 +26,7 @@ import { hash, rng } from './util.js';
 import { slotMatrix, slotNormal, roomAt } from './layout.js';
 import { coverCanvas, coverData } from './covers.js';
 import { seatPlan } from './seats.js';
+import { MachineRoom } from './machines.js';
 
 export const MAX = 50;
 const NEAR = 0.3; // metres (a foot): closer than this, they're gone
@@ -201,11 +202,26 @@ export class People {
    * The crowd: [{ id, x, z, yaw, walk: null | { ax, az, bx, bz, speed }, slot, pose, at }],
    * `pose` 'stand' (default), 'crouch' (at a machine: `at` is which), 'sit' (`at`: the seat),
    * or 'queue' (at the till). `staff`: the same, always shown and never counted (the cashier).
+   * `machines`: the prize corner's [{ x, z, yaw, crouch }], where a player's shown at each.
+   * A crowd member with `turns` ([[start, end, machine]], seconds) plays to that timetable
+   * (the 300-player simulation: cornerCrowd()).
    */
-  set(people, staff = []) {
+  set(people, staff = [], machines = []) {
     for (const p of this.people) if (p.slot != null && this.gaps) this.tapes.show(p.slot);
     this.people = people;
     this.staff = staff;
+    this.byId = new Map(people.map((p) => [p.id, p]));
+    // the prize corner's rules (machines.js): the capsule machines (one always free for you),
+    // and Moose Droppings (on its own)
+    this.machines = machines;
+    const gachas = machines.map((g, i) => i).filter((i) => machines[i].crouch);
+    const boards = machines.map((g, i) => i).filter((i) => !machines[i].crouch);
+    this.rooms = [
+      { idx: gachas, room: new MachineRoom(gachas.length) },
+      { idx: boards, room: new MachineRoom(boards.length, { cap: boards.length }) },
+    ].filter((r) => r.idx.length);
+    this.atMachine = new Map();
+    this.log = []; // (what happened at the machines, and when: for the simulation's timeline)
     for (const p of [...people, ...staff]) {
       p.fade ??= 0; // (everyone dissolves in)
       if (p.slot != null && this.gaps) this.tapes.hide(p.slot);
@@ -234,7 +250,6 @@ export class People {
    */
   choose(mySeat = -1) {
     const { door, D } = this.plan;
-    const taken = new Set();
     // the lounge: taken seats stay taken, and one's always left for you (seats.js)
     const seats = this.plan.lounge?.seats || [];
     const sitters = this.people.filter((p) => p.pose === 'sit');
@@ -248,16 +263,121 @@ export class People {
         const doorway = !p.walk && !p.pose && Math.abs(p.x - door.x) < 2.6 && p.z > D / 2 - 3;
         if (doorway) ok = false;
         else if (p.pose === 'sit') ok = this.seating.has(p.id);
-        else if (p.pose === 'crouch' || p.pose === 'play') {
-          const k = `machine:${p.at}`;
-          ok = !taken.has(k);
-          taken.add(k);
-        } else if (p.pose === 'queue') ok = queue++ < 2;
+        else if (p.pose === 'crouch' || p.pose === 'play' || p.exit) ok = this.atMachine.has(p.id) || Boolean(p.exit); // (machines.js)
+        else if (p.pose === 'away') ok = false; // (between turns, in the simulation: off somewhere we don't track)
+        else if (p.pose === 'queue') ok = queue++ < 2;
       }
       p.shown = ok && shown < MAX;
       if (p.shown) shown++;
     }
     this.shownCount = shown;
+  }
+
+  /**
+   * The prize corner, this frame: the timetabled players' turns, then who's shown at which
+   * machine (machines.js), and getting them there: whoever's moved over stands up, steps across
+   * and crouches down again; whoever's turn has ended stands up, steps back and dissolves.
+   */
+  corner(dt, T, camera) {
+    for (const p of this.people) {
+      if (!p.turns) continue;
+      while (p.k < p.turns.length - 1 && T >= p.turns[p.k][1]) p.k++;
+      const [start, end, machine] = p.turns[p.k];
+      p.pose = T >= start && T < end ? 'crouch' : 'away';
+      p.at = machine;
+      p.since = start;
+    }
+    if (!this.rooms?.length) return;
+    // the machine you're at or heading for: within 2.5 m and in front of you (or right by you)
+    let mine = -1;
+    let best = 2.5;
+    this.v.set(0, 0, -1).applyQuaternion(camera.quaternion);
+    const fl = Math.hypot(this.v.x, this.v.z) || 1;
+    this.machines.forEach((g, i) => {
+      const dx = g.x - camera.position.x;
+      const dz = g.z - camera.position.z;
+      const d = Math.hypot(dx, dz);
+      const facing = (dx * this.v.x + dz * this.v.z) / (fl * (d || 1));
+      if (d < best && (d < 0.9 || facing > 0.85)) {
+        best = d;
+        mine = i;
+      }
+    });
+    this.mine = mine;
+    this.atMachine.clear();
+    for (const { idx, room } of this.rooms) {
+      const players = this.people.filter((p) => (p.pose === 'crouch' || p.pose === 'play') && idx.includes(p.at)).map((p) => ({ id: p.id, at: idx.indexOf(p.at), since: p.since ?? 0 }));
+      for (const e of room.update(players, T, idx.indexOf(mine))) {
+        this.log.push({ ...e, T, machine: idx[e.machine], from: e.from === undefined ? undefined : idx[e.from] });
+        const p = this.byId.get(e.id);
+        if (e.type === 'leave' && p?.spot) p.exit = { t: 0, yaw: this.machines[idx[e.machine]].yaw };
+      }
+      room.shown.forEach((id, k) => id !== null && this.atMachine.set(id, idx[k]));
+    }
+    // getting there
+    for (const p of this.people) {
+      const m = this.atMachine.get(p.id);
+      const sp = p.spot;
+      if (m === undefined && !p.exit) {
+        if (sp && p.fade <= 0.01) p.spot = null; // (dissolved where they were)
+        if (sp) sp.moving = false;
+        continue;
+      }
+      if (m !== undefined) {
+        const g = this.machines[m];
+        if (!sp || p.fade <= 0.01) {
+          p.spot = { x: g.x, z: g.z, yaw: g.yaw, kneel: g.crouch ? 1 : 0, moving: false }; // (they dissolve in, already playing)
+          p.exit = null;
+          continue;
+        }
+        p.exit = null;
+        const dx = g.x - sp.x;
+        const dz = g.z - sp.z;
+        const d = Math.hypot(dx, dz);
+        if (d > 0.02) {
+          // up, and over
+          sp.kneel = Math.max(0, sp.kneel - dt * 2.5);
+          sp.moving = sp.kneel < 0.15;
+          if (sp.moving) {
+            const step = Math.min(d, dt * 1.0);
+            sp.x += (dx / d) * step;
+            sp.z += (dz / d) * step;
+            sp.yaw = Math.atan2(dx, dz);
+          }
+        } else {
+          // and down again
+          sp.moving = false;
+          sp.yaw = g.yaw;
+          sp.kneel = g.crouch ? Math.min(1, sp.kneel + dt * 2.5) : 0;
+        }
+      } else {
+        // their turn's over: up, a step or two back, and gone
+        const e = p.exit;
+        e.t += dt;
+        sp.kneel = Math.max(0, sp.kneel - dt * 2.5);
+        sp.moving = sp.kneel < 0.15;
+        if (sp.moving) {
+          sp.yaw = e.yaw + Math.PI;
+          sp.x += Math.sin(sp.yaw) * dt * 0.9;
+          sp.z += Math.cos(sp.yaw) * dt * 0.9;
+        }
+        e.fade = Math.max(0, Math.min(1, 1.6 - e.t * 0.7));
+        if (e.fade <= 0) {
+          p.exit = null;
+          p.spot = null;
+        }
+      }
+    }
+  }
+
+  /** A pose part way between two (`k`: 0 is `a`, 1 is `b`). */
+  lerpPose(a, b, k) {
+    if (k <= 0.01) return a;
+    if (k >= 0.99) return b;
+    const out = (this.blendPose ??= {});
+    for (const key in a) out[key] = a[key] + (b[key] - a[key]) * k;
+    out.folded = k > 0.5;
+    return out;
   }
 
   /**
@@ -357,6 +477,7 @@ export class People {
   /** Where everyone is and what they're doing, this frame. `visibleRooms`: only those rooms' people are drawn. */
   update(dt, camera, visibleRooms, mySeat = -1) {
     this.time += dt;
+    this.corner(dt, this.time, camera);
     this.choose(mySeat);
     const T = this.time;
     const P = this.parts;
@@ -372,6 +493,7 @@ export class People {
         z = seat.z;
         yaw = -Math.PI / 2;
       }
+      if (p.spot) ({ x, z, yaw, moving } = p.spot); // (at the prize corner: corner())
       if (p.walk) {
         const w = p.walk;
         const len = Math.hypot(w.bx - w.ax, w.bz - w.az);
@@ -394,7 +516,7 @@ export class People {
       p.now = { x, z, yaw }; // (for the security monitor)
       // dissolve away within a foot of you (and in, when they arrive; out, when not chosen)
       const d = Math.hypot(camera.position.x - x, camera.position.z - z);
-      const want = staff || p.shown ? Math.max(0, Math.min(1, (d - NEAR) / (FADE_FROM - NEAR))) : 0;
+      const want = staff || p.shown ? Math.min(Math.max(0, Math.min(1, (d - NEAR) / (FADE_FROM - NEAR))), p.exit ? p.exit.fade ?? 1 : 1) : 0;
       p.fade += Math.sign(want - p.fade) * Math.min(Math.abs(want - p.fade), dt * 3);
       const shown = (!visibleRooms || visibleRooms.has(roomAt(this.plan, { x, z }))) && p.fade > 0.01;
       const tape = this.held.get(p.id);
@@ -403,7 +525,7 @@ export class People {
       if (!shown) continue;
 
       // the body: a bob in the step, or breathing and a slow shift of weight standing still
-      const pose = POSES[staff ? 'cashier' : holding ? 'hold' : p.pose === 'crouch' || p.pose === 'sit' ? p.pose : 'stand'];
+      const pose = p.spot ? this.lerpPose(POSES.stand, POSES.crouch, p.spot.kneel) : POSES[staff ? 'cashier' : holding ? 'hold' : p.pose === 'crouch' || p.pose === 'sit' ? p.pose : 'stand'];
       const r = num * 2.39;
       const step = T * 7.5 + r;
       const still = !moving && pose === POSES.stand;
@@ -429,7 +551,7 @@ export class People {
 
       // legs: a stride walking; standing, one knee a little looser than the other
       const stride = moving ? Math.sin(step) * 0.5 : 0;
-      const folded = pose === POSES.sit || pose === POSES.crouch;
+      const folded = pose === POSES.sit || pose === POSES.crouch || pose.folded;
       for (const [k, side] of [[0, -1], [1, 1]]) {
         const thigh = pose.thigh + stride * side + (still ? side * sway * 2 : 0);
         const knee = pose.knee + (moving ? Math.max(0, -Math.sin(step) * side) * 0.6 : 0) + (act ? act[`knee${k}`] : 0);
@@ -488,7 +610,7 @@ export function cashier(register) {
  * standing about in the doorway (four); and a few in the other rooms. Nobody's outside.
  * `machines`: [{ x, z, yaw, crouch }], where a player stands at each.
  */
-export function fakeCrowd(plan, { count = 16, seed = 'crowd', machines = [], register = null } = {}) {
+export function fakeCrowd(plan, { count = 16, seed = 'crowd', machines = [], players = true, register = null } = {}) {
   const r = rng(hash(seed));
   const main = plan.slots.map((s, i) => [s, i]).filter(([s]) => s.face && !s.box && roomAt(plan, s.face.origin) === 'main');
   const people = [];
@@ -516,7 +638,7 @@ export function fakeCrowd(plan, { count = 16, seed = 'crowd', machines = [], reg
     });
   }
   // the prize corner: one playing at each machine, and a second at the first two
-  machines.forEach((g, i) => {
+  if (players) machines.forEach((g, i) => {
     for (let k = 0; k < (i < 2 ? 2 : 1); k++) people.push({ id: id++, x: g.x + k * 0.12, z: g.z, yaw: g.yaw, walk: null, slot: null, pose: g.crouch ? 'crouch' : 'play', at: i });
   });
   // the lounge: someone sat down in every seat (so on your screen one waits, and its seat's
@@ -533,6 +655,34 @@ export function fakeCrowd(plan, { count = 16, seed = 'crowd', machines = [], reg
   // and a few in the other rooms
   for (const room of plan.rooms.filter((q) => q.id === 'streams' || q.id === 'extras')) {
     for (let i = 0; i < 2; i++) people.push({ id: id++, x: room.x0 + 0.8 + r() * (room.x1 - room.x0 - 1.6), z: room.z0 + 0.8 + r() * (room.z1 - room.z0 - 1.6), yaw: r() * 6.28, walk: null, slot: null });
+  }
+  return people;
+}
+
+/**
+ * The simulation (`?corner=300`): `n` people all playing the capsule machines when you
+ * arrive, each going from turn to turn (1, 3, 5 or 10 minutes, at a machine picked at random)
+ * with a break of 10 to 90 s between, for `span` seconds. Ids from `from`.
+ */
+export function cornerCrowd(n, machines, { from = 1000, span = 900, seed = 'corner' } = {}) {
+  const r = rng(hash(seed));
+  const gachas = machines.map((g, i) => i).filter((i) => machines[i].crouch);
+  const LENGTHS = [60, 180, 300, 600];
+  const people = [];
+  for (let i = 0; i < n; i++) {
+    const turns = [];
+    // part way through a turn when you sign on: a long one's likelier to be under way (picked
+    // in proportion to its length), then the turns after it at random
+    const pick = r() * LENGTHS.reduce((a, b) => a + b);
+    let len = LENGTHS.find((_, i) => pick < LENGTHS.slice(0, i + 1).reduce((a, b) => a + b));
+    let t = -r() * len;
+    while (t < span) {
+      turns.push([t, t + len, gachas[Math.floor(r() * gachas.length)]]);
+      t += len + 10 + r() * 80;
+      len = LENGTHS[Math.floor(r() * 4)];
+    }
+    const g = machines[turns[0][2]];
+    people.push({ id: from + i, x: g.x, z: g.z, yaw: g.yaw, walk: null, slot: null, pose: 'crouch', at: turns[0][2], turns, k: 0 });
   }
   return people;
 }
