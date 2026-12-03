@@ -51,7 +51,10 @@ npm run check:catalog -- some/file.json
       "thumb": "https://…",           // optional; defaults to YouTube's thumbnails (320x180 mqdefault on the shelves, 480x360 hqdefault for the tape in your hands)
       "hidden": false                 // optional; true = left off the shelves
     }
-  ]
+  ],
+
+  "playthroughs": ["dQw4w9WgXcQ"]     // optional; Streams' box sets: video ids, in the order of
+                                      // moose2's Full Playthroughs playlist (areas' youtube.fullPlaythroughs)
 }
 ```
 
@@ -66,6 +69,7 @@ npm run check:catalog -- some/file.json
 - `aisles[].id` isn't a slug, or is duplicated
 - malformed `color` (`#rrggbb`), `year` (whole number 1880–2100), `duration`, `publishedAt`, `thumb` (https), or `store.channelUrl` (https)
 - an unsupported `schemaVersion`
+- `playthroughs` isn't an array, names an id that isn't one of `videos`, or names one twice
 
 **Warnings.** Harmless, but worth knowing about:
 
@@ -79,4 +83,6 @@ Aisle ids are slugs of the aisle name: lowercase, `&` becomes `and`, and any run
 
 ## What the store does with it
 
-`src/catalog.js` `normalizeCatalog()` is lenient on purpose. It drops hidden and duplicate videos, gives colourless aisles a palette colour, removes empty aisles, and fills in `thumb`. The validator is strict on purpose. Producers should satisfy the validator; the store tolerates anything that slips through.
+`src/catalog.js` `normalizeCatalog()` is lenient on purpose. It drops hidden and duplicate videos, gives colourless aisles a palette colour, removes empty aisles, and fills in `thumb`. It keeps the `playthroughs` that name a tape it stocked, in order (each is a **Full Playthrough** box set on a shelf of its own, `src/playthroughs.js`).
+
+`playthroughs` is written by the sync when the area's `youtube` settings name a playlist (`"fullPlaythroughs": "PL…"`): with an API key, the whole playlist in its order; without one, its RSS feed's first 15. Only videos that made it onto the shelves are listed. The hourly check for new uploads doesn't watch the playlist, so a video added to it is boxed at the next daily restock. The validator is strict on purpose. Producers should satisfy the validator; the store tolerates anything that slips through.

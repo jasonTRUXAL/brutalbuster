@@ -93,6 +93,17 @@ export function validateCatalog(cat) {
       }
       if (v.hidden !== undefined && typeof v.hidden !== 'boolean') errors.push(`${at}.hidden must be true or false`);
     });
+    if (cat.playthroughs !== undefined) {
+      if (!Array.isArray(cat.playthroughs)) errors.push('playthroughs must be an array of video ids');
+      else {
+        const listed = new Set();
+        cat.playthroughs.forEach((id, i) => {
+          if (!isStr(id) || !ids.has(id)) errors.push(`playthroughs[${i}] "${id}" is not the id of a video in this catalog`);
+          else if (listed.has(id)) errors.push(`playthroughs[${i}] "${id}" is listed twice`);
+          else listed.add(id);
+        });
+      }
+    }
     if (unlinked) warnings.push(`${unlinked} video(s) have no youtubeId and can't be watched (fine for the sample catalog)`);
     for (const id of aisleIds) if (!usedAisles.has(id)) warnings.push(`aisle "${id}" has no videos and won't be shown`);
   }

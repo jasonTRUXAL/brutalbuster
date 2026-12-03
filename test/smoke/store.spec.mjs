@@ -728,37 +728,42 @@ test('a tape in your hands is in the address bar (held or carried), to copy and 
   expect(tapeInUrl()).toBeNull();
 });
 
-test('Streams: take a tape out of a box set and swap it for the next', async ({ store: page }, testInfo) => {
+test('Streams: a Full Playthrough box, on its own shelf, holds the tape', async ({ store: page }, testInfo) => {
   test.skip(isPhone(testInfo), 'same panel on a phone');
-  const box = await page.evaluate(() => window.__bb.plan.boxes.findIndex((b) => b.boxSet.videos.length >= 2));
-  test.skip(box < 0, 'this catalog has no box sets');
-  const [first, second] = await page.evaluate((i) => window.__bb.plan.boxes[i].boxSet.videos.slice(0, 2).map((v) => v.title), box);
-  await page.evaluate((i) => window.__bb.openBox(i), box);
-  await advance(page, 0.8);
-  await expect(page.locator('.ip-title')).toHaveText(first);
-  await expect(page.locator('.ip-set')).toBeVisible();
-  await expect(page.locator('.ip-set-label')).toContainText('Tape 1 of');
-  await page.keyboard.press('ArrowRight');
-  await advance(page, 0.3);
-  await expect(page.locator('.ip-title')).toHaveText(second);
-  await expect(page.locator('.ip-set-label')).toContainText('Tape 2 of');
-  await page.locator('[data-act="prevTape"]').click();
-  await expect(page.locator('.ip-title')).toHaveText(first);
+  const r = await page.evaluate(() => {
+    const bb = window.__bb;
+    return {
+      order: bb.plan.boxes.map((b) => b.boxSet.videos[0].id),
+      wanted: bb.catalog.areas.streams.playthroughs.map((v) => v.id),
+      shelves: [...new Set(bb.plan.boxes.map((b) => b.section.label))],
+      first: bb.plan.streams.sections[0]?.label,
+    };
+  });
+  test.skip(!r.wanted.length, 'this catalog has no Full Playthroughs');
+  expect(r.order, 'a box each, in the playlist order').toEqual(r.wanted);
+  expect(r.shelves).toEqual(['Full Playthroughs']);
+  expect(r.first, 'the first shelf through the archway').toBe('Full Playthroughs');
 
-  // each of the box's tapes is on the shelf by itself too, and Find a tape goes to that one
-  const single = await page.evaluate((i) => {
+  const title = await page.evaluate(() => window.__bb.plan.boxes[0].boxSet.videos[0].title);
+  await page.evaluate(() => window.__bb.openBox(0));
+  await advance(page, 0.8);
+  await expect(page.locator('.ip-title')).toHaveText(title);
+  await expect(page.locator('.ip-aisle .name')).toHaveText('STREAMS · FULL PLAYTHROUGHS');
+  await expect(page.locator('.ip-set')).toBeHidden(); // (one tape in the box: nothing to swap)
+
+  // the same video is on the shelf by itself too, and Find a tape goes to that one
+  const single = await page.evaluate(() => {
     const bb = window.__bb;
     bb.putBack(false);
     bb.advance(1);
-    const box = bb.plan.boxes[i];
-    const loose = box.boxSet.videos.every((v) => bb.plan.slots.some((s) => !s.box && s.video === v));
-    bb.goToVideo(box.boxSet.videos[1].id);
+    const v = bb.plan.boxes[0].boxSet.videos[0];
+    const loose = bb.plan.slots.some((s) => !s.box && s.video === v && s.section.kind === 'genre');
+    bb.goToVideo(v.id);
     bb.advance(0.8);
-    return { loose, held: bb.inspector.video.id, wanted: box.boxSet.videos[1].id, fromBox: Boolean(bb.plan.slots[bb.inspector.slot].box) };
-  }, box);
-  expect(single.loose, 'every tape in the box is shelved on its own too').toBe(true);
+    return { loose, held: bb.inspector.video.id, wanted: v.id, fromBox: Boolean(bb.plan.slots[bb.inspector.slot].box) };
+  });
+  expect(single.loose, 'the playthrough is shelved in its year too').toBe(true);
   expect(single).toMatchObject({ held: single.wanted, fromBox: false });
-  await expect(page.locator('.ip-set')).toBeHidden(); // (a single tape: no box strip)
 });
 
 test('the membership card: tokens for the visit, opened with M, closed with Q', async ({ store: page }, testInfo) => {

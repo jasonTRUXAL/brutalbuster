@@ -2,9 +2,9 @@
 // runs ("faces"), and decides which tape sits in which slot. Pure data — no three.js
 // objects except the Matrix4 helpers at the bottom.
 import * as THREE from 'three';
-import { DIM, SLOTS_PER_BAY } from './config.js';
+import { DIM, SLOTS_PER_BAY, CASES_PER_BAY_ROW } from './config.js';
 import { rng, shuffle, hash } from './util.js';
-import { findBoxSets } from './boxsets.js';
+import { playthroughSets, PLAYTHROUGHS } from './playthroughs.js';
 
 const MAX_COPIES = 4;
 /** A box set stands as wide as this many tapes. */
@@ -514,7 +514,8 @@ function planAnnex(d, streamsArea) {
   // Streams reaches back at least as far as the sales floor, and a bay further at a time
   // until its tapes fit
   const archive = archiveGroups(streamsArea);
-  const need = archive.reduce((n, g) => n + g.bays, 0);
+  const boxShelf = playthroughShelf(streamsArea);
+  const need = archive.reduce((n, g) => n + g.bays, 0) + (boxShelf?.bays || 0);
   let shelving;
   for (let k = 0; k <= MAX_STREAMS_GROWTH; k++) {
     shelving = streamsShelving(wx0, wx1, -D / 2 - k * DIM.BAY_W, sz1);
@@ -578,9 +579,13 @@ function planAnnex(d, streamsArea) {
   const stocked = archive.length > 0;
   const sections = [];
   if (stocked) {
-    // a section per year (the catalog's aisles, in its order), each in upload order so a
-    // playthrough's parts read left to right; spare bays go to the busiest years
+    // the Full Playthroughs first (the first shelf you meet through the archway), in the
+    // playlist's order; then a section per year (the catalog's aisles, in its order), each
+    // in upload order so a game's nights read left to right; spare bays go to the busiest years
     shareBays(archive, shelving.bays - need);
+    if (boxShelf) {
+      sections.push({ key: 'streams-playthroughs', label: PLAYTHROUGHS.label, color: PLAYTHROUGHS.color, kind: 'playthroughs', bays: boxShelf.bays, items: boxShelf.items });
+    }
     for (const grp of archive) {
       const slots = grp.bays * grp.perBay;
       sections.push({
@@ -742,31 +747,29 @@ function cabinetCollider(c) {
 
 const MAX_STREAMS_GROWTH = 25; // bays' worth (30 m): past that, the oldest tapes don't fit
 const OUTSIDE_DEPTH = 92; // how far out from the shop front you can walk (over the street, to the back of the drive-in)
-// (a box set goes just before its first tape, which went up at the same moment)
-const uploadOrder = (a, b) => String(a.publishedAt).localeCompare(String(b.publishedAt)) || (b.boxSet ? 1 : 0) - (a.boxSet ? 1 : 0) || a.id.localeCompare(b.id);
+const uploadOrder = (a, b) => String(a.publishedAt).localeCompare(String(b.publishedAt)) || a.id.localeCompare(b.id);
 
-/**
- * An archive area's tapes grouped by aisle (in the catalog's order), oldest upload first.
- * A game's run of streams (boxsets.js) is on the shelf both ways: as a box set holding
- * its tapes, standing just before its first part (a run that carries on into the next
- * year starts in the year it started), and as single tapes, each where it would be
- * anyway. Take the whole box, or just the one night you want.
- */
+/** An archive area's tapes grouped by aisle (in the catalog's order), oldest upload first. */
 function archiveGroups(area) {
   if (!area?.videos?.length) return [];
-  const { setOf } = findBoxSets(area.videos);
   const byAisle = new Map(area.aisles.map((a) => [a.id, []]));
-  for (const v of area.videos) {
-    const set = setOf.get(v.id);
-    if (set?.videos[0] === v) byAisle.get(v.aisle)?.push({ boxSet: set, publishedAt: v.publishedAt, id: set.id });
-    byAisle.get(v.aisle)?.push(v);
-  }
-  // (a box can't start in a shelf's last slot: allow for one empty slot per shelf)
-  const perBay = SLOTS_PER_BAY - DIM.SHELF_COUNT;
+  for (const v of area.videos) byAisle.get(v.aisle)?.push(v);
   return area.aisles
-    .map((aisle) => ({ aisle, items: byAisle.get(aisle.id).sort(uploadOrder), perBay }))
+    .map((aisle) => ({ aisle, items: byAisle.get(aisle.id).sort(uploadOrder), perBay: SLOTS_PER_BAY }))
     .filter((g) => g.items.length)
-    .map((g) => ({ ...g, bays: Math.ceil(g.items.reduce((n, it) => n + widthOf(it), 0) / perBay) }));
+    .map((g) => ({ ...g, bays: Math.ceil(g.items.length / g.perBay) }));
+}
+
+/**
+ * The Full Playthroughs shelf (playthroughs.js): a box per playthrough, in the
+ * playlist's order, BOX_SPAN slots wide, so a shelf holds as many as fit whole. The same
+ * videos are single tapes in their years as well. null when the area has none.
+ */
+function playthroughShelf(area) {
+  const sets = area?.videos?.length ? playthroughSets(area) : [];
+  if (!sets.length) return null;
+  const perBay = Math.floor(CASES_PER_BAY_ROW / BOX_SPAN) * DIM.SHELF_COUNT;
+  return { items: sets.map((boxSet) => ({ boxSet, id: boxSet.id })), bays: Math.ceil(sets.length / perBay) };
 }
 
 /**

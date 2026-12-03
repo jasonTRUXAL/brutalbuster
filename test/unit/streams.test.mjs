@@ -69,7 +69,6 @@ for (const n of [1, 15, 742, 1500]) {
 
     await t.test('within a year, tapes run in upload order', () => {
       for (const sec of streams.sections.filter((s) => s.kind === 'genre')) {
-        // (the tapes inside a box set are where the box is, not in this order)
         const dates = slots.filter((s) => s.section === sec && !s.box).map((s) => s.video.publishedAt);
         assert.deepEqual(dates, [...dates].sort(), `${sec.label} is out of order`);
       }
@@ -122,36 +121,28 @@ test('an archive too big for the longest room keeps its newest tapes', () => {
   assert.ok(plan.streams.z1 - plan.streams.z0 < 45, 'the room stops growing at some point');
 });
 
-test('a game streamed over several nights is shelved as a box set, and as single tapes', () => {
+test('the Full Playthroughs playlist is a shelf of box sets, in its order, and single tapes too', () => {
   const raw = rawArchive(120, 3);
-  // three runs: a 4-night game, a 2-night one, and a show that ran for 3 weeks
-  const runs = [['Shenmue (Part 1)', 'Shenmue (Part 2)', 'Shenmue (Part 3)', 'Shenmue (Finale)'], ['Myst [Part One]', 'Myst [Finale]'], ['games | Bingo98', 'more games | Bingo98', 'the last games | Bingo98']];
-  let k = 10;
-  for (const run of runs) {
-    [...run].reverse().forEach((title, i) => (raw.videos[k + i * 2].title = title)); // (newest first; one-offs in between)
-    k += 20;
-  }
+  const order = [raw.videos[40].id, raw.videos[3].id, raw.videos[90].id, 'not-stocked'];
+  raw.playthroughs = order;
+  raw.videos[3].title = "⚔️ Peasant's Quest 🔥| Full Playthrough";
   const catalog = catalogOf(40, 6);
   addArea(catalog, STREAMS, raw);
   const plan = planStore(catalog);
-  assert.equal(new Set(plan.boxes.map((b) => b.boxSet.id)).size, 3);
-  const shelved = new Set(plan.slots.map((s) => s.video.id));
-  assert.ok(catalog.areas.streams.videos.every((v) => shelved.has(v.id)), 'every stream is on a shelf (or in a box)');
+  assert.deepEqual(plan.boxes.map((b) => b.boxSet.videos[0].id), order.slice(0, 3), 'one box each, in the playlist order');
+  assert.equal(plan.boxes[1].boxSet.title, "Peasant's Quest");
+  const sec = plan.streams.sections.find((x) => x.kind === 'playthroughs');
+  assert.equal(sec.label, 'Full Playthroughs');
+  assert.equal(plan.streams.sections[0], sec, 'the first shelf through the archway');
   for (const box of plan.boxes) {
-    assert.equal(box.parts.length, box.boxSet.videos.length);
-    assert.ok(box.parts.every((s, i) => s.box === box && s.part === i && s.col === box.col && s.row === box.row));
+    assert.equal(box.section, sec);
+    assert.ok(box.parts.length === 1 && box.parts[0].box === box);
     assert.ok(box.col + 1 <= box.face.perRow, 'the box fits on its shelf');
+    assert.ok(plan.slots.some((x) => !x.box && x.video === box.boxSet.videos[0] && x.section.kind === 'genre'), 'and it is a single tape in its year');
   }
-  // every tape in a box is on the shelf on its own too, and the box stands just before
-  // its first one (in reading order round the room)
-  const reading = plan.slots.filter((s) => s.section.kind === 'genre' && s.face.room === 'streams');
-  const single = (v) => reading.findIndex((s) => !s.box && s.video === v);
-  for (const box of plan.boxes) {
-    const at = box.boxSet.videos.map(single);
-    assert.ok(at.every((i) => i >= 0), `${box.boxSet.title}: every tape is on the shelf by itself too`);
-    assert.deepEqual(at, [...at].sort((a, b) => a - b), `${box.boxSet.title}: its tapes run in order`);
-    const boxAt = reading.indexOf(box.parts[0]);
-    assert.ok(boxAt < at[0], `${box.boxSet.title}: the box comes first`);
-    assert.ok(reading.slice(boxAt + box.parts.length, at[0]).every((s) => s.box), 'with nothing else in between');
-  }
+});
+
+test('without the playlist there are no box sets', () => {
+  const catalog = withStreams(40, 120);
+  assert.equal(planStore(catalog).boxes.length, 0);
 });
