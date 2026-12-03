@@ -1,8 +1,8 @@
 // Admin mode's content tabs (admin.js hosts them; an admin, where the store's server runs:
 // staging), on the records worker/catalog.js keeps:
 //   - Prizes: every set as a box of its items, like the membership card, with a + to add
-//     one; an item opens in an editor (its file, name, premium or not, who made and changed
-//     it and when, retire / restore, delete once retired). + New set makes one: its name,
+//     one; an item opens in an editor (its file, name, premium or not, a figurine's turn,
+//     who made and changed it and when, retire / restore, delete once retired). + New set makes one: its name,
 //     its type, and optionally its capsule-machine label and Moose Droppings backdrop.
 //   - Games: each machine's way of picking its set (at random each month, a monthly
 //     rotation in order, or one set for some dates), and what it gives this month.
@@ -16,12 +16,12 @@
 // Pictures are made into what they'll be used as before uploading, and models weighed
 // (upload-prep.js).
 import { MACHINES, TYPES, machineSet, prizeContent } from './rewards.js';
-import { PICTURES, FREQUENCIES, FREQUENCY_NAMES, MODEL_LIMITS } from './custom-check.js';
+import { PICTURES, FREQUENCIES, FREQUENCY_NAMES, MODEL_LIMITS, turnOf } from './custom-check.js';
 import { change, listFiles, loadCatalog, loadStaff, publishLive, pullLive, setStaff, settleDraft, uploadFile } from './content-api.js';
 import { live } from './custom.js';
 import { ROLE_NAMES, canManage } from './roles.js';
 import { checkModel, preparePicture } from './upload-prep.js';
-import { prizePicture } from './prize-models.js';
+import { prizePicture, prizeTurntable } from './prize-models.js';
 import { customUrl } from './custom.js';
 import { dateOf, dayNumber } from './droppings-physics.js';
 import { escapeHtml } from './util.js';
@@ -119,7 +119,7 @@ export class ContentEditor {
     for (const tile of el.querySelectorAll('[data-item]')) {
       const i = cat.items.find((x) => x.id === tile.dataset.item);
       const set = cat.sets.find((s) => s.id === i.set);
-      this._picture({ id: i.id, type: set.type, file: i.file, premium: i.premium }, tile.querySelector('.pz-pic'));
+      this._picture({ id: i.id, type: set.type, file: i.file, premium: i.premium, turn: i.turn }, tile.querySelector('.pz-pic'));
     }
     el.onclick = (e) => {
       const setId = e.target.closest('[data-set]')?.dataset.set;
@@ -136,11 +136,20 @@ export class ContentEditor {
   itemEditor(item, setId = item?.set) {
     const set = this.cat.sets.find((s) => s.id === setId);
     const figurine = set.type === 'figurine';
-    const draft = { name: item?.name || '', file: item?.file || '', premium: Boolean(item?.premium), upload: null };
+    const draft = { name: item?.name || '', file: item?.file || '', premium: Boolean(item?.premium), turn: turnOf(item?.turn), upload: null };
     const modal = this._modal(`
       <h3>${item ? `Edit ${esc(item.name)}` : `A new ${set.type} in ${esc(set.name)}`}</h3>
       <div class="ce-edit">
-        <div class="ce-preview"><span class="pz-pic"></span></div>
+        <div class="ce-preview"><span class="pz-pic"></span>${
+          figurine
+            ? `<div class="ce-turn" title="Turn it till it faces you: drag the picture, or use these">
+            <button class="btn ghost" type="button" data-turn="-90" title="A quarter turn left">⟲</button>
+            <input type="range" class="ce-turn-range" min="-180" max="180" step="1" value="${draft.turn > 180 ? draft.turn - 360 : draft.turn}" aria-label="Turn">
+            <button class="btn ghost" type="button" data-turn="90" title="A quarter turn right">⟳</button>
+            <output class="ce-turn-deg">${draft.turn}°</output>
+          </div>`
+            : ''
+        }</div>
         <div class="ce-fields">
           <label>${figurine ? 'Model (GLB)' : 'Picture (PNG with a see-through background)'} <input type="file" class="ce-file" accept="${figurine ? '.glb' : '.png,.webp,.jpg,.jpeg'}"></label>
           <p class="ce-hint">${figurine ? `Up to ${MODEL_LIMITS.triangles.toLocaleString()} triangles, ${MODEL_LIMITS.texture} px textures, ${MODEL_LIMITS.meshes} parts and ${MODEL_LIMITS.bytes / 1e6} MB: heavier ones are turned away.` : `At least ${PICTURES.prize.min[0]} px across; bigger is shrunk to ${PICTURES.prize.w} px (${PICTURES.prize.ratio}).`}</p>
@@ -167,7 +176,49 @@ export class ContentEditor {
         ${item?.retired ? '<button class="btn ghost" type="button" data-ce="restore">Bring it back</button><button class="btn danger" type="button" data-ce="delete">Delete for good</button>' : ''}
       </div>`);
     const $ = (s) => modal.querySelector(s);
-    const show = () => this._picture({ id: item?.id || 'new', type: set.type, file: draft.upload ? draft.upload.url : draft.file, premium: draft.premium }, $('.ce-preview .pz-pic'));
+    const pic = $('.ce-preview .pz-pic');
+    const prize = () => ({ id: item?.id || 'new', type: set.type, file: draft.upload ? draft.upload.url : draft.file, premium: draft.premium, turn: draft.turn });
+    // (a figurine's preview is live: it turns as you drag it, or with the slider and buttons)
+    let table = null;
+    let frame = 0;
+    const redraw = () => {
+      if (!table || frame) return;
+      frame = requestAnimationFrame(() => {
+        frame = 0;
+        pic.style.backgroundImage = `url(${table.draw(draft.turn)})`;
+      });
+    };
+    const show = () => {
+      if (!figurine) return this._picture(prize(), pic);
+      const want = prize().file;
+      prizeTurntable(prize(), this.panel.renderer).then((t) => {
+        if (prize().file !== want) return;
+        table = t;
+        redraw();
+      });
+    };
+    const setTurn = (deg) => {
+      draft.turn = turnOf(deg);
+      $('.ce-turn-range').value = draft.turn > 180 ? draft.turn - 360 : draft.turn;
+      $('.ce-turn-deg').textContent = `${draft.turn}°`;
+      redraw();
+    };
+    if (figurine) {
+      $('.ce-turn-range').oninput = (e) => setTurn(e.target.value);
+      for (const b of modal.querySelectorAll('[data-turn]')) b.onclick = () => setTurn(draft.turn + Number(b.dataset.turn));
+      // (dragging across the picture: its width is half a turn; it clicks into a quarter turn when near one)
+      pic.classList.add('ce-turnable');
+      pic.onpointerdown = (e) => {
+        const from = { x: e.clientX, turn: draft.turn };
+        pic.setPointerCapture(e.pointerId);
+        pic.onpointermove = (m) => {
+          const deg = from.turn + ((m.clientX - from.x) / pic.clientWidth) * 180;
+          const quarter = Math.round(deg / 90) * 90;
+          setTurn(Math.abs(deg - quarter) < 6 ? quarter : deg);
+        };
+        pic.onpointerup = pic.onpointercancel = () => (pic.onpointermove = null);
+      };
+    }
     if (draft.file) show();
     $('.ce-file').onchange = async () => {
       const f = $('.ce-file').files[0];
@@ -200,7 +251,7 @@ export class ContentEditor {
           file = up.url;
         }
         if (!file) return ($('.ce-notes').innerHTML = `<span class="bad">Choose its ${figurine ? 'model' : 'picture'} first.</span>`);
-        const body = { name: $('.ce-name').value, file, premium: $('.ce-premium').checked };
+        const body = { name: $('.ce-name').value, file, premium: $('.ce-premium').checked, ...(figurine ? { turn: draft.turn } : {}) };
         const r = item ? await this._do('PUT', `items/${item.id}`, body) : await this._do('POST', 'items', { ...body, set: set.id });
         if (r.ok) {
           this._close();

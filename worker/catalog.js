@@ -28,7 +28,7 @@ import { roleOf } from './staff.js';
 import { can } from '../src/roles.js';
 import { COLUMNS, TABLES, copyContent, draftRow, tables } from './content.js';
 import { MACHINES, MODES, TYPES } from '../src/rewards.js';
-import { FREQUENCIES } from '../src/custom-check.js';
+import { FREQUENCIES, turnOf } from '../src/custom-check.js';
 
 const text = (v, max) => String(v ?? '').trim().slice(0, max);
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
@@ -130,7 +130,7 @@ export async function catalog(request, url, env, user) {
       if (!name) return bad('Give it a name');
       if (!(set.type === 'figurine' ? MODEL : IMAGE).test(body.file || '')) return bad(set.type === 'figurine' ? 'A figurine needs a GLB model' : 'It needs a picture');
       const iid = newId(name);
-      return save(env, T, user, (now) => [env.DB.prepare(`INSERT INTO ${T.prize_items} (id, set_id, name, file, premium, created_by, created_at, updated_by, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`).bind(iid, set.id, name, body.file, body.premium ? 1 : 0, by, now, by, now)], { id: iid });
+      return save(env, T, user, (now) => [env.DB.prepare(`INSERT INTO ${T.prize_items} (id, set_id, name, file, premium, turn, created_by, created_at, updated_by, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).bind(iid, set.id, name, body.file, body.premium ? 1 : 0, set.type === 'figurine' ? turnOf(body.turn) : 0, by, now, by, now)], { id: iid });
     }
     const item = id && (await env.DB.prepare(`SELECT i.*, s.type FROM ${T.prize_items} i JOIN ${T.prize_sets} s ON s.id = i.set_id WHERE i.id = ?`).bind(id).first());
     if (!item) return bad('No such item', 404);
@@ -140,7 +140,8 @@ export async function catalog(request, url, env, user) {
       if (!name) return bad('Give it a name');
       if (!(item.type === 'figurine' ? MODEL : IMAGE).test(file || '')) return bad(item.type === 'figurine' ? 'A figurine needs a GLB model' : 'It needs a picture');
       const premium = body.premium === undefined ? item.premium : body.premium ? 1 : 0;
-      return save(env, T, user, (now) => [env.DB.prepare(`UPDATE ${T.prize_items} SET name = ?, file = ?, premium = ?, updated_by = ?, updated_at = ? WHERE id = ?`).bind(name, file, premium, by, now, id)]);
+      const turn = item.type !== 'figurine' ? 0 : body.turn === undefined ? item.turn : turnOf(body.turn);
+      return save(env, T, user, (now) => [env.DB.prepare(`UPDATE ${T.prize_items} SET name = ?, file = ?, premium = ?, turn = ?, updated_by = ?, updated_at = ? WHERE id = ?`).bind(name, file, premium, turn, by, now, id)]);
     }
     if (m === 'POST' && verb === 'retire') return save(env, T, user, (now) => [env.DB.prepare(`UPDATE ${T.prize_items} SET retired_at = ?, retired_by = ?, updated_by = ?, updated_at = ? WHERE id = ?`).bind(now, by, by, now, id)]);
     if (m === 'POST' && verb === 'restore') return save(env, T, user, (now) => [env.DB.prepare(`UPDATE ${T.prize_items} SET retired_at = NULL, retired_by = NULL, updated_by = ?, updated_at = ? WHERE id = ?`).bind(by, now, id)]);
@@ -309,7 +310,7 @@ async function everything(env, draft) {
     // (the draft, if there is one: who started it and when, who last changed it, how many changes)
     draft: draft ? { started: who(draft.started_by, draft.started_at), edited: who(draft.updated_by, draft.updated_at), changes: draft.version - draft.based_on } : null,
     sets: sets.map((s) => ({ id: s.id, name: s.name, type: s.type, label: s.label || '', backsplash: s.backsplash || '', ...audit(s) })),
-    items: items.map((i, k) => ({ id: i.id, set: i.set_id, name: i.name, file: i.file, premium: Boolean(i.premium), retired: i.retired_at ? who(i.retired_by, i.retired_at) : null, holders: holders[k], ...audit(i) })),
+    items: items.map((i, k) => ({ id: i.id, set: i.set_id, name: i.name, file: i.file, premium: Boolean(i.premium), turn: i.turn || 0, retired: i.retired_at ? who(i.retired_by, i.retired_at) : null, holders: holders[k], ...audit(i) })),
     machines: Object.fromEntries(machines.map((m) => [m.id, { mode: m.mode, sets: JSON.parse(m.sets || '[]'), set: m.set_id || '', from: m.from_date || '', until: m.until_date || '', backsplash: Boolean(m.backsplash), edited: who(m.updated_by, m.updated_at) }])),
     boards: boards.map((b) => ({ id: b.id, name: b.name, pins: JSON.parse(b.pins), image: b.image || '', date: b.date || '', rotation: Boolean(b.rotation), ...audit(b) })),
     backdrops: backdrops.map((b) => ({ id: b.id, file: b.file, frequency: b.frequency, ...audit(b) })),

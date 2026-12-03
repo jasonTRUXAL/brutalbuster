@@ -28,7 +28,7 @@ const ID = 'custom';
 /** The content's tables and their columns (the draft's are the same, named draft_…). */
 export const COLUMNS = {
   prize_sets: ['id', 'name', 'type', 'label', 'backsplash', 'created_by', 'created_at', 'updated_by', 'updated_at'],
-  prize_items: ['id', 'set_id', 'name', 'file', 'premium', 'retired_at', 'retired_by', 'created_by', 'created_at', 'updated_by', 'updated_at'],
+  prize_items: ['id', 'set_id', 'name', 'file', 'premium', 'turn', 'retired_at', 'retired_by', 'created_by', 'created_at', 'updated_by', 'updated_at'],
   machines: ['id', 'mode', 'sets', 'set_id', 'from_date', 'until_date', 'backsplash', 'updated_by', 'updated_at'],
   boards: ['id', 'name', 'pins', 'image', 'date', 'rotation', 'created_by', 'created_at', 'updated_by', 'updated_at'],
   backdrops: ['id', 'file', 'frequency', 'created_by', 'created_at', 'updated_by', 'updated_at'],
@@ -74,7 +74,7 @@ export async function assemble(db, prefix = '') {
         type: s.type,
         label: s.label || '',
         backsplash: s.backsplash || '',
-        items: items.filter((i) => i.set_id === s.id).map((i) => ({ id: i.id, name: i.name, file: i.file, premium: Boolean(i.premium), retired: Boolean(i.retired_at) })),
+        items: items.filter((i) => i.set_id === s.id).map((i) => ({ id: i.id, name: i.name, file: i.file, premium: Boolean(i.premium), turn: i.turn || 0, retired: Boolean(i.retired_at) })),
       })),
       machines: Object.fromEntries(
         machines.map((m) => [m.id, { mode: m.mode, sets: JSON.parse(m.sets || '[]'), set: m.set_id || '', from: m.from_date || '', until: m.until_date || '', backsplash: Boolean(m.backsplash) }]),

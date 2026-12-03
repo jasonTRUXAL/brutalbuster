@@ -62,3 +62,12 @@ export const PICTURES = {
  * it's uploaded (admin.js).
  */
 export const MODEL_LIMITS = { triangles: 20000, texture: 2048, meshes: 24, bytes: 4e6 };
+
+/**
+ * A figurine's turn, as it's kept: whole degrees about its upright axis, 0 to 359 (anything
+ * else, or nothing, is 0). Set in admin mode to face an uploaded model forwards.
+ */
+export function turnOf(v) {
+  const n = Math.round(Number(v));
+  return Number.isFinite(n) ? ((n % 360) + 360) % 360 : 0;
+}
