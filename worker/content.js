@@ -130,7 +130,10 @@ export async function copyContent(from, to) {
   return { writes, rows };
 }
 
-const ready = async (db) => Boolean(await db.prepare(`SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'draft_content'`).first());
+// (and the newest column: a figurine's turn, migrations/0007)
+const ready = async (db) =>
+  Boolean(await db.prepare(`SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'draft_content'`).first()) &&
+  Boolean(await db.prepare('SELECT 1 FROM pragma_table_info(?) WHERE name = ?').bind('draft_prize_items', 'turn').first());
 
 /**
  * Staging's content into brutalbuster.com's draft (over whatever draft it had), for an
@@ -160,6 +163,7 @@ export async function publish(env, user) {
 export async function pull(env, user) {
   if (!can(await roleOf(env, user), 'approve')) return json({ error: 'Owners and admins only' }, 403);
   if (!env.PROD_DB) return json({ error: 'Copying is to staging' }, 400);
+  if (!(await ready(env.PROD_DB))) return json({ error: 'brutalbuster.com needs the release with this in first' }, 409);
   const misc = await env.PROD_DB.prepare('SELECT body FROM content WHERE id = ?').bind(ID).first();
   if (!misc) return json({ error: 'brutalbuster.com has nothing saved yet' }, 400);
   const { writes } = await copyContent({ db: env.PROD_DB, prefix: '' }, { db: env.DB, prefix: '' });

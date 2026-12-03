@@ -180,6 +180,12 @@ test('a figurine’s turn is kept with it, through the draft, publishing and the
   const live = await (await getContent(new URL('https://x/api/custom'), { ...prod, ASSETS: { fetch: async () => new Response('{}') } }, PLAYER)).json();
   assert.deepEqual(live.custom.sets[0].items.map((i) => [i.name, i.turn]), [['Wizard', 45], ['Still plain', 0]]);
 
+  // (brutalbuster.com without the migration yet, between a merge and the release: it says so)
+  const behind = store({ DRAFTS: '1' });
+  behind.DB.raw.exec('ALTER TABLE draft_prize_items DROP COLUMN turn');
+  assert.equal((await publish({ ...staging, PROD_DB: behind.DB }, OWNER)).status, 409);
+  assert.equal((await pull({ ...staging, PROD_DB: behind.DB }, OWNER)).status, 409);
+
   const pins = await admin(staging, OWNER, 'POST', 'sets', { name: 'Pins', type: 'pin' });
   await admin(staging, OWNER, 'POST', 'items', { set: pins.id, name: 'Flat', file: PIC, turn: 90 });
   assert.equal((await turns(staging)).Flat, 0, 'only figurines turn');
