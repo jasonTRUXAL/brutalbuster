@@ -1,7 +1,8 @@
 // Staff and drafts (src/roles.js, worker/staff.js, worker/catalog.js, worker/content.js):
 // who may do what, and on a store with drafts, that a change waits in the draft until an
 // owner or admin approves it. The Worker's code runs against a real SQLite database with
-// the migrations applied (node:sqlite, through a small stand-in for D1).
+// the migrations applied (node:sqlite, through a small stand-in for D1). And the prize
+// corner's count of the day's plays, kept as members play.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -10,6 +11,7 @@ import { can, canManage, roleFrom } from '../../src/roles.js';
 import { roleOf, staff } from '../../worker/staff.js';
 import { catalog } from '../../worker/catalog.js';
 import { getContent, publish, pull } from '../../worker/content.js';
+import { actions, playsToday } from '../../worker/economy.js';
 
 /** A D1-shaped database (prepare/bind/first/all/run, batch as one transaction) over node:sqlite, migrations applied. */
 function d1() {
@@ -19,7 +21,10 @@ function d1() {
     bind: (...a) => stmt(sql, a),
     first: async () => db.prepare(sql).get(...args) ?? null,
     all: async () => ({ results: db.prepare(sql).all(...args) }),
-    run: async () => db.prepare(sql).run(...args),
+    run: async () => {
+      const r = db.prepare(sql).run(...args);
+      return { ...r, meta: { changes: Number(r.changes) } };
+    },
     _run: () => (/^\s*(SELECT|WITH)/i.test(sql) ? { results: db.prepare(sql).all(...args) } : (db.prepare(sql).run(...args), { results: [] })),
   });
   return {
@@ -209,4 +214,20 @@ test('the staff list: owners add admins and mods, admins only mods, mods nothing
   assert.deepEqual(list.staff.map((s) => [s.name, s.role]), [['boss', 'admin'], ['helper', 'mod']]);
   assert.equal(list.owners[0].name, 'owner');
   assert.equal((await add(OWNER, 'not a name!', 'mod')).status, 400);
+});
+
+test('a member’s plays are counted for the day, machine by machine', async () => {
+  const env = { ...store(), ASSETS: { fetch: async () => new Response('', { status: 404 }) } };
+  const set = await admin(env, OWNER, 'POST', 'sets', { name: 'Stickers', type: 'sticker' });
+  await admin(env, OWNER, 'POST', 'items', { set: set.id, name: 'Moose', file: PIC });
+  const play = { type: 'play', machine: 'gacha-1' };
+  const today = async () => (await call((req, url, e) => playsToday(e), env, null, 'GET', '/api/plays')).plays;
+  const r = await call(actions, env, OWNER, 'POST', '/api/act', { actions: [{ type: 'admin', op: 'tokens', arg: 100 }, play, play] });
+  assert.ok(r.results[1].prize && r.results[2].prize, JSON.stringify(r.results));
+  assert.deepEqual(await today(), { 'gacha-1': 2 });
+  // someone else playing meanwhile adds to the same count: it's everyone's, not yours
+  await call(actions, env, ADMIN, 'POST', '/api/act', { actions: [{ type: 'admin', op: 'tokens', arg: 100 }, play, play, play] });
+  await call(actions, env, OWNER, 'POST', '/api/act', { actions: [play] });
+  await call(actions, env, PLAYER, 'POST', '/api/act', { actions: [play] }); // (no tokens: not played, not counted)
+  assert.deepEqual(await today(), { 'gacha-1': 6 });
 });

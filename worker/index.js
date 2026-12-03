@@ -8,6 +8,7 @@
 //   POST /api/auth/logout     sign out (this browser)
 //   PUT  /api/save            save progress: { set: { key: value }, remove: [key] } (the car, the front door)
 //   POST /api/act             tokens and prizes: the game's actions, decided here (economy.js)
+//   GET  /api/plays           how many times each prize-corner machine's been played today
 //   …/api/custom, /api/publish, /api/pull, /api/media, /media/*: the store's own content (content.js)
 //   …/api/admin/staff: owners, admins and mods (staff.js)
 //   …/api/admin/*: admin mode's records of the content, and its draft (catalog.js)
@@ -22,7 +23,7 @@
 // The membership card comes from Twitch (twitch.js): asked at sign-in, and again once a day.
 import { checkSave } from '../src/saves.js';
 import { cookie, json, parseCookies, randomId, safeReturn, sha256 } from './http.js';
-import { actions, savedEconomy } from './economy.js';
+import { actions, playsToday, savedEconomy } from './economy.js';
 import { roleOf, staff } from './staff.js';
 import { SCOPES, membership, refreshed, sealRefresh } from './twitch.js';
 import { getContent, listMedia, publish, pull, serveMedia, upload } from './content.js';
@@ -71,6 +72,8 @@ async function route(request, url, env, ctx) {
       return m === 'PUT' ? save(request, env) : notAllowed();
     case '/api/act':
       return m === 'POST' ? act(request, url, env) : notAllowed();
+    case '/api/plays':
+      return m === 'GET' ? playsToday(env) : notAllowed();
     case '/api/custom':
       return m === 'GET' ? getContent(url, env, (await session(request, env))?.user) : notAllowed();
     case '/api/publish':

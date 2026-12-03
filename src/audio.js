@@ -415,6 +415,52 @@ const SOUNDS = {
   prize(a, t) {
     [784, 988, 1175, 1568].forEach((f, i) => a._tone(t + i * 0.09, 0.12, f, { type: 'square', gain: 0.03, release: 0.15, cutoff: 3500, out: a.sfx }));
   },
+  /** a premium out of a capsule: the fanfare again, higher, and a shimmer of bells over it */
+  rare(a, t) {
+    [1047, 1319, 1568, 2093].forEach((f, i) => a._tone(t + i * 0.08, 0.16, f, { type: 'square', gain: 0.028, release: 0.2, cutoff: 4500, out: a.sfx }));
+    [2637, 3136, 3520, 4186, 3520, 4186].forEach((f, i) => bell(a, t + 0.35 + i * 0.07, f, 0.035, 0.6));
+  },
+  // ---- the capsule machine, turned
+  /** a token dropping into the coin slot: a bright metal clink and its little rattle inside */
+  coin(a, t) {
+    a._tone(t, 0.005, 3900, { type: 'sine', gain: 0.06, attack: 0.001, release: 0.16, out: a.sfx });
+    a._tone(t, 0.005, 6100, { type: 'sine', gain: 0.025, attack: 0.001, release: 0.08, out: a.sfx });
+    for (let k = 1; k < 4; k++) a._burst(t + 0.05 + k * 0.035, 0.015, { freq: 4800 - k * 500, q: 4, gain: 0.04 / k, out: a.sfx });
+  },
+  /** the crank's quarter turn: a ratchet's clicks, and the click it lands on */
+  ratchet(a, t) {
+    for (let k = 0; k < 5; k++) a._burst(t + k * 0.045, 0.018, { freq: 1900 + k * 80, q: 3, gain: 0.05, out: a.sfx });
+    a._burst(t + 0.27, 0.03, { freq: 1300, q: 2, gain: 0.16, out: a.sfx });
+    a._kick(t + 0.27, a.sfx, 0.08);
+  },
+  /** the end of the crank's circle: the mechanism letting go, heavy */
+  clunk(a, t) {
+    a._kick(t, a.sfx, 0.35);
+    a._burst(t, 0.1, { type: 'lowpass', freq: 800, gain: 0.25, out: a.sfx });
+    a._burst(t + 0.02, 0.03, { freq: 2200, q: 2, gain: 0.08, out: a.sfx });
+  },
+  /** capsules knocking about in the window: a few hollow plastic taps */
+  rattle(a, t) {
+    for (let k = 0; k < 3; k++) a._burst(t + k * (0.02 + a.rand() * 0.04), 0.02, { freq: 1100 + a.rand() * 900, q: 5, gain: 0.03 + a.rand() * 0.03, out: a.sfx });
+  },
+  /** the capsule landing in the prize flap */
+  thud(a, t) {
+    a._burst(t, 0.06, { type: 'lowpass', freq: 1200, gain: 0.2, out: a.sfx });
+    a._burst(t + 0.13, 0.03, { freq: 1500, q: 4, gain: 0.07, out: a.sfx });
+  },
+  /** the capsule popping open */
+  pop(a, t) {
+    const o = a.ctx.createOscillator();
+    o.frequency.setValueAtTime(380, t);
+    o.frequency.exponentialRampToValueAtTime(1100, t + 0.06);
+    const env = gain(a.ctx, 0, a.sfx);
+    env.gain.setValueAtTime(0.12, t);
+    env.gain.exponentialRampToValueAtTime(0.0001, t + 0.1);
+    o.connect(env);
+    o.start(t);
+    o.stop(t + 0.12);
+    a._burst(t, 0.025, { freq: 2500, q: 1.5, gain: 0.1, out: a.sfx });
+  },
 };
 
 // ---------------------------------------------------------------- helpers

@@ -269,11 +269,11 @@ export class UI {
   }
 
   /** The control panel for the machine being played. */
-  showPlay(game, { isTouch }) {
+  showPlay(game, { isTouch, status }) {
     $('.pp-title', this.play).textContent = game.title;
     $('.pp-sub', this.play).textContent = game.subtitle;
     $('[data-act="stand"] kbd', this.play).hidden = isTouch;
-    this.playRefresh = mountGamePanel($('.pp-body', this.play), game, { isTouch });
+    this.playRefresh = mountGamePanel($('.pp-body', this.play), game, { isTouch, status });
     this.playRefresh();
     this.play.classList.remove('leaving');
   }

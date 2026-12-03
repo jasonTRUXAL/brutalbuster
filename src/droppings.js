@@ -166,7 +166,7 @@ export class DroppingsGame {
   }
 
   letGo() {
-    if (this.busy) return false;
+    if (this.busy || this.hooks.empty(this)) return false;
     const ticket = this.hooks.play(this, { aim: this.aim, day: this.board.day });
     this.broke = !ticket;
     if (this.broke) {
