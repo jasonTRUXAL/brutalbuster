@@ -27,7 +27,7 @@ import { buildCar, carCollider } from './car.js';
  * `boards`: hand-made Moose Droppings boards (custom.json); `tryBoard`: one admin mode is
  * trying out today.
  */
-export function buildStore(scene, plan, catalog, { season = null, phase = 'night', boards = [], tryBoard = null, droppingsPool = null, feature = null } = {}) {
+export function buildStore(scene, plan, catalog, { cctv = false, season = null, phase = 'night', boards = [], tryBoard = null, droppingsPool = null, feature = null } = {}) {
   const { W, D, faces, gondolas, counter } = plan;
   const root = new THREE.Group();
   root.name = 'store';
@@ -135,7 +135,7 @@ export function buildStore(scene, plan, catalog, { season = null, phase = 'night
   // ---- checkout counter, entrance, decor
   const register = buildCounter(root, B, mat, plan, catalog, animated);
   const dropBox = buildEntrance(root, B, mat, plan, catalog, extraColliders, trackArt, animated);
-  const decorations = buildSeason({ root, plan, season, colliders: extraColliders, dropBox });
+  const decorations = buildSeason({ root, plan, season, colliders: extraColliders, dropBox, cctv });
   if (decorations) animated.push(decorations);
   const setPhase = (p) => {
     outside.setPhase(p);
@@ -177,6 +177,7 @@ export function buildStore(scene, plan, catalog, { season = null, phase = 'night
     car, // your car (car.js), parked out front
     driveIn: outside.driveIn, // { screen, car, carAt, feature }: the drive-in (drivein.js)
     outside: outside.group,
+    lot: outside.lot, // (exploratory: the stalls and parked cars, for other customers' cars)
     traffic: outside.traffic, // the cars on the street: { x, v, lane } each
     dropBox, // { x, z }: the returns box by the door (its slot faces into the store)
     doors, // the front doors: { locked, rattle() } (main.js locks them till you've found the keys)

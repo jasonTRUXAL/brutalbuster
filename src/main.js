@@ -32,6 +32,11 @@ import { CarSeat, CarDecor, SPOTS, dressCar, showPrizes, radioButtonAt } from '.
 import { CarDresser } from './car-dress.js';
 import { CarRadio, RadioDisplay, radioTracks } from './radio.js';
 import { loadAccount, signIn, signOut } from './account.js';
+import { Presence } from './presence.js';
+import { STATE } from './presence-wire.js';
+import { People, fakeCrowd, cornerCrowd, cashier } from './people.js';
+import { LotCars } from './lot-cars.js';
+import { SecurityMonitor } from './security-cam.js';
 
 const ui = new UI();
 const isTouch = matchMedia('(pointer: coarse)').matches || 'ontouchstart' in window;
@@ -162,7 +167,7 @@ async function main() {
   const today = dayNumber();
   const pools = prizePools(prizeStock, dateOf(today));
   const feature = featureFor(catalog.videos); // tonight's film at the drive-in
-  const store = buildStore(scene, plan, catalog, { season, phase: timeParam || phaseFor(new Date()), boards, tryBoard: admin ? tryBoard() : null, droppingsPool: pools.droppings, feature });
+  const store = buildStore(scene, plan, catalog, { cctv: params.has('people'), season, phase: timeParam || phaseFor(new Date()), boards, tryBoard: admin ? tryBoard() : null, droppingsPool: pools.droppings, feature });
   mark('store built');
   // each capsule machine's label is its set's, and the Moose Droppings backdrop the day's (rewards.js backdropFor)
   const art = {
@@ -172,6 +177,23 @@ async function main() {
   applyCustomArt(store.prizes, art); // (painted in as each image arrives)
   const controls = new PlayerControls(camera, canvas, { colliders: store.colliders, bounds: plan.bounds, spawn: plan.spawn });
   const culling = new RoomCulling(plan, store.annex.groups, [...tapes.covers, ...boxSets.meshes]);
+  // other people in the store, as floating lights (presence.js; exploratory, docs/presence.md)
+  const presence = new Presence(plan);
+  scene.add(presence.mesh);
+  // ?people: other customers drawn as people, and the counter's security monitor (a mock-up
+  // with a made-up crowd, people.js)
+  let people = null;
+  let monitor = null;
+  let lotCars = null;
+  let pillowKey = '';
+  let peopleLive = false; // (drawing the presence room's real people, not a made-up crowd)
+  let carsClock = 0;
+  if (params.has('people')) {
+    people = new People({ plan, catalog, tapes, scene, hold: params.get('hold') !== '0', gaps: params.get('gaps') !== '0', rules: params.get('rules') !== '0' });
+    monitor = new SecurityMonitor(plan, { hide: [store.outside], phase: () => store.phase });
+    scene.add(monitor.group);
+    lotCars = new LotCars(store.lot);
+  }
   const inspector = new Inspector(catalog);
   // the lounge's VCR, projector screen and couches
   const theater = new Theater({ plan, parts: store.annex.lounge, canvas });
@@ -254,7 +276,37 @@ async function main() {
   // (membership.js), the prizes, the car and the front door's keys: kept with a member's
   // Twitch account, or for a guest only until the browser closes (account.js).
   const account = await accountFile;
+  const presenceOn = params.has('presence') || (params.has('people') && account.available && !params.has('fake') && !params.has('corner'));
+  if (people) {
+    // the made-up crowd, with a player's spot at each prize machine (crouched at a capsule
+    // machine, standing at the drop board: where your own camera goes to play)
+    const machines = arcade.games.map((g) => {
+      const { position: p, target: t } = g.pose();
+      const yaw = Math.atan2(t.x - p.x, t.z - p.z);
+      return { x: p.x - Math.sin(yaw) * 0.15, z: p.z - Math.cos(yaw) * 0.15, yaw, crouch: p.y < 1.2 };
+    });
+    // The real people in the store, where there's a presence room (brutalbuster.com and
+    // staging, or ?presence locally); else, or with ?fake, a made-up crowd. (`?corner=300`:
+    // the prize corner's simulation, 300 playing the capsule machines)
+    const sim = Number(params.get('corner')) || 0;
+    peopleLive = presenceOn && !sim;
+    if (peopleLive) {
+      people.follow(presence, [cashier(store.register)], machines);
+      presence.lights = false;
+    } else {
+      const crowd = fakeCrowd(plan, { count: Number(params.get('crowd')) || 16, machines, players: !sim, register: store.register });
+      people.set(sim ? [...crowd, ...cornerCrowd(sim, machines)] : crowd, [cashier(store.register)], machines);
+    }
+    lotCars.set(people.people.map((p) => p.id));
+  }
   const { storage } = account;
+  // (only with ?people, where there's an API to talk to: brutalbuster.com and staging; or
+  // ?presence locally, which without ?people draws everyone as floating lights)
+  if (presenceOn) {
+    const ws = new URL('api/presence', location.href);
+    ws.protocol = ws.protocol === 'https:' ? 'wss:' : 'ws:';
+    presence.connect(ws.href);
+  }
   if ('onError' in storage) storage.onError = (note) => ui.notice(note);
   const member = new Membership({ storage }).load();
   const collection = new Collection(storage); // the prizes you've won (rewards.js)
@@ -334,6 +386,7 @@ async function main() {
       return { aisle: 'Prize corner', title: g.kind === 'gacha' ? `${g.title} capsule machine` : `${g.title} drop board`, hint: 'Play' };
     }
     if (t.kind === 'seat') return { aisle: 'Lounge', title: 'Couch', hint: 'Sit' };
+    if (t.kind === 'cctv') return { aisle: 'Security monitor', title: monitor.label(t.button), hint: 'Press' };
     if (t.kind === 'car') return { aisle: 'Parking lot', title: 'Your car', hint: 'Get in' };
     if (t.kind === 'drivein') {
       const on = showtime(store.phase);
@@ -856,6 +909,18 @@ async function main() {
     showCollection();
   }
 
+  /** What you're doing, for the presence room (presence-wire.js's STATE, and its argument). */
+  function doing(room) {
+    if (mode === 'car' || room === 'outside') return { state: STATE.OUT, arg: 0 };
+    if (mode === 'play' && arcade.active) return { state: STATE.MACHINE, arg: arcade.games.indexOf(arcade.active) };
+    if (theater.seat) return { state: STATE.SIT, arg: plan.lounge.seats.indexOf(theater.seat) };
+    const slot = mode === 'inspect' && heldSlot >= 0 ? heldSlot : carried ? carried.slot : -1;
+    if (slot >= 0) return { state: STATE.HOLD, arg: slot };
+    const r = store.register;
+    if (Math.abs(camera.position.x - (r.front - 0.6)) < 0.7 && Math.abs(camera.position.z - r.z) < 0.8) return { state: STATE.QUEUE, arg: 0 };
+    return { state: STATE.BROWSE, arg: 0 };
+  }
+
   /**
    * The card's prizes, a set at a time: the sets in the machines now and any you've a piece
    * of (its pieces, then its premiums), then anything else you've won. A whole set can be
@@ -1006,6 +1071,10 @@ async function main() {
     else if (t?.kind === 'counter') openCard();
     else if (t?.kind === 'game') enterPlay(t.game);
     else if (t?.kind === 'seat') sitDown(t.seat);
+    else if (t?.kind === 'cctv') {
+      monitor.press(t.button);
+      audio.play('putback');
+    }
     else if (t?.kind === 'car') enterCar(store.car);
     else if (t?.kind === 'drivein') enterCar(store.driveIn.car);
     else if (t?.kind === 'tape') pickUp(t.slot);
@@ -1215,6 +1284,7 @@ async function main() {
   // Close to it and looking its way (no need to aim at a particular spot).
   const PROMPTS = new Set(['vcr', 'eject', 'vcrlocked', 'vcrfull', 'return', 'checkout', 'rented', 'onerental', 'counter']); // (what a touchscreen gets told about)
   const registerSpot = { x: store.register.front - 0.1, z: store.register.z };
+  const cashierBox = new THREE.Box3(new THREE.Vector3(store.register.x + 0.35, 0, store.register.z - 0.35), new THREE.Vector3(store.register.x + 0.9, 1.95, store.register.z + 0.35));
   const look = new THREE.Vector3();
   function near(spot, dist) {
     const dx = spot.x - camera.position.x;
@@ -1326,7 +1396,16 @@ async function main() {
     }
     // the drop box by the door, and the register (with a tape: rent it; without: your card)
     if (carried && near(store.dropBox, 1.3)) return { kind: 'return', key: `return:${carried.slot}` };
-    if (near(registerSpot, 1.5)) {
+    // the security monitor's buttons (before the till, which is right beside it)
+    if (monitor) {
+      raycaster.setFromCamera(ndc, camera);
+      const b = monitor.pick(raycaster.ray, DIM.REACH + 1.4);
+      if (b) return { kind: 'cctv', key: `cctv:${b.index}`, button: b.index };
+    }
+    // (with ?people, the cashier's the one to talk to: aiming at them from across the counter is the till)
+    if (people) raycaster.setFromCamera(ndc, camera);
+    const atCashier = people && people.staff[0] && rayHits(raycaster.ray, cashierBox, DIM.REACH + 1.6) !== null;
+    if (atCashier || near(registerSpot, 1.5)) {
       if (!carried) return { kind: 'counter', key: 'counter' };
       const kind = isRented(carried) ? 'rented' : member.rental ? 'onerental' : 'checkout';
       return { kind, key: `${kind}:${carried.slot}` };
@@ -1346,7 +1425,8 @@ async function main() {
       if (toCam.x * n.x + toCam.z * n.z > 0) best = { kind: 'boxset', key: `box:${bh.index}`, box: bh.index, distance: bh.distance };
     }
     const seat = theater.pickSeat(raycaster.ray, far);
-    if (seat && (!best || seat.distance < best.distance)) best = { kind: 'seat', key: `seat:${seat.index}`, seat: seat.seat, distance: seat.distance };
+    // (a seat someone's shown in isn't offered: with ?people, see seats.js)
+    if (seat && !people?.seatsTaken?.has(seat.index) && (!best || seat.distance < best.distance)) best = { kind: 'seat', key: `seat:${seat.index}`, seat: seat.seat, distance: seat.distance };
     // the keys by the VCR, and the front door while it's locked (once it's open, it's automatic)
     const kd = keys.taken ? null : rayHits(raycaster.ray, keysAt, far);
     if (kd !== null && (!best || kd < best.distance)) best = { kind: 'keys', key: 'keys', distance: kd };
@@ -1478,6 +1558,7 @@ async function main() {
     boot,
     info: () => ({
       Where: `${roomAt(plan, camera.position)} (${camera.position.x.toFixed(1)}, ${camera.position.z.toFixed(1)})   ${mode}   graphics ${graphics.toUpperCase()}`,
+      Others: presence.url ? `${Math.max(0, presence.total - 1)} here   up ${presence.stats.up} msgs ${presence.stats.upBytes} B   down ${presence.stats.down} msgs ${(presence.stats.downBytes / 1024).toFixed(1)} KB   over ${((performance.now() - presence.stats.since) / 1000).toFixed(0)} s` : 'no presence room',
       Tapes: `${plan.slots.length} on the shelves   thumbnails ${loaded + areaLoaded} of ${withThumbs.length + areaThumbs.length}`,
     }),
   });
@@ -1603,6 +1684,31 @@ async function main() {
     if (theater.stage === 'playing' && !theater.paused && (theater.venue.id === 'lounge' || theater.level > 0)) economy.watch(dt);
     // back inside, the drive-in's film stops (it'd only be using the player for nothing)
     if (theater.venue.id === 'drivein' && theater.video && room !== 'outside') theater.eject();
+    if (mode !== 'splash') presence.update(dt, camera, culling.visible, doing(room));
+    if (people) {
+      monitor.update(dt, camera, peopleLive ? Math.max(1, presence.total) : people.people.length + 1);
+      if (peopleLive) {
+        // (the tapes you've got: someone else putting the same one back doesn't fill your gap)
+        people.reserved.clear();
+        if (heldSlot >= 0) people.reserved.add(heldSlot);
+        if (carried) people.reserved.add(carried.slot);
+        // a car in the lot for everyone here (inside or out), once a second
+        if ((carsClock += dt) > 1) {
+          carsClock = 0;
+          lotCars.set(people.people.filter((p) => p.pose !== 'gone').map((p) => p.id));
+        }
+      }
+      lotCars.update(dt);
+      // (the rooms the security monitor's showing too, when it's drawing its picture this frame)
+      const mySeat = theater.seat ? plan.lounge.seats.indexOf(theater.seat) : -1;
+      people.update(dt, camera, monitor.due ? new Set([...culling.visible, ...monitor.rooms()]) : culling.visible, mySeat);
+      // (a throw pillow's put away while someone's in its seat, you included)
+      const sat = new Set(people.seatsTaken);
+      if (mySeat >= 0) sat.add(mySeat);
+      const key = [...sat].sort().join();
+      if (key !== pillowKey) store.annex.lounge.pillows.clear(sat);
+      pillowKey = key;
+    }
     showPrizes(store.driveIn.car, camera.position.distanceToSquared(store.driveIn.car.position) < 18 * 18);
     if (store.car.userData.prizesShown || store.driveIn.car.userData.prizesShown) lcd.update(dt, radio.title, radio.on);
     // a visit that runs past midnight counts for the new day too
@@ -1622,6 +1728,7 @@ async function main() {
   }
 
   function draw() {
+    if (monitor?.due) monitor.render(renderer, scene, culling); // (sets the culling for its cameras: put back below)
     culling.update(camera);
     debug.beginDraw();
     renderer.clear();
@@ -1704,7 +1811,7 @@ async function main() {
   if (import.meta.env.DEV) {
     // test hooks: inspect state and step the simulation deterministically
     window.__bb = {
-      plan, catalog, controls, camera, scene, renderer, tapes, boxSets, atlas, openBox, swapTape, member, openCard, returnTape, checkOut, ejectTape, shelveTape, restoreRental, audio, inspector, store, arcade, ps1, culling, theater, setPS1, setGraphics, goToVideo, pickUp, putBack, grab, insertTape, sitDown, standUp, setMode, raySlot, aim, enterPlay, exitPlay,
+      plan, catalog, controls, camera, scene, presence, get people() { return people; }, get monitor() { return monitor; }, renderer, tapes, boxSets, atlas, openBox, swapTape, member, openCard, returnTape, checkOut, ejectTape, shelveTape, restoreRental, audio, inspector, store, arcade, ps1, culling, theater, setPS1, setGraphics, goToVideo, pickUp, putBack, grab, insertTape, sitDown, standUp, setMode, raySlot, aim, enterPlay, exitPlay,
       carSeat, decor, collection, dresser, enterCar, carView, leaveCar, radio, keys, takeKeys, tryDoor, setDoor,
       get doorState() { return doorState; },
       get mode() { return mode; },

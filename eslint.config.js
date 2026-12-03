@@ -16,7 +16,8 @@ export default [
   {
     // the Worker (Cloudflare's runtime: fetch, Response, crypto…, like a service worker)
     files: ['worker/**/*.js'],
-    languageOptions: { globals: globals.serviceworker },
+    // (plus the Workers runtime's own WebSocket classes)
+    languageOptions: { globals: { ...globals.serviceworker, WebSocketPair: 'readonly', WebSocketRequestResponsePair: 'readonly' } },
   },
   {
     files: ['scripts/**/*.mjs', 'test/**/*.mjs', '*.config.js'],

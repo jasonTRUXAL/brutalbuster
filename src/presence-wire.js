@@ -1,0 +1,116 @@
+// The presence wire format (EXPLORATORY: see docs/presence.md): who else is in the store,
+// and what they're doing, as small binary WebSocket messages. Shared by the browser
+// (presence.js) and the Worker's room (worker/presence.js), so pure: no DOM or Node APIs.
+//
+// Positions are whole centimetres in int16 (±327 m covers the store, the lot and the
+// drive-in), the heading a byte (256 steps a turn). What someone's doing is a state and its
+// argument (which tape, machine or seat); their look is a number their browser picked once
+// and keeps (so a reconnect is the same person, and they look the same on every screen).
+// A snapshot of 50 people is about 800 bytes.
+//
+//   browser → room   'P' x z yaw state arg look                       11 bytes: me, now
+//   room → browser   'S' total n (id x z yaw state arg look age)×n     4 + 16n bytes: everyone
+//   room → browser   'Y' id                                            3 bytes: which id is you
+//
+// `age`: seconds since they started doing what they're doing (the room's clock), which the
+// prize corner and the couches need: who's newest at a machine, who sat down first.
+
+export const TICK = 0.5; // seconds: the most often a browser sends, and a room sends snapshots
+export const MAX_SNAP = 120; // the most people a snapshot carries (a room holds 200)
+export const POS = 0x50; // 'P'
+export const SNAP = 0x53; // 'S'
+export const YOU = 0x59; // 'Y'
+const POS_BYTES = 11;
+const PERSON_BYTES = 16;
+
+/** What someone's doing (the state byte), and what its argument is. */
+export const STATE = {
+  BROWSE: 0, // walking about, looking at the shelves
+  HOLD: 1, // holding a tape (arg: its slot)
+  MACHINE: 2, // playing a prize machine (arg: which, arcade.games' order)
+  SIT: 3, // on a lounge couch (arg: the seat)
+  QUEUE: 4, // at the till
+  OUT: 5, // outside, or in their car: counted, never drawn
+};
+
+const cm = (m) => Math.max(-32768, Math.min(32767, Math.round(m * 100)));
+const byteYaw = (yaw) => Math.round(((yaw / (Math.PI * 2)) % 1 + 1) * 256) & 255;
+const u16 = (n) => Math.max(0, Math.min(65535, Math.round(n) || 0));
+
+/** Me, now, as the 11 bytes sent to the room. */
+export function encodePos(x, z, yaw, state = STATE.BROWSE, arg = 0, look = 0) {
+  const b = new DataView(new ArrayBuffer(POS_BYTES));
+  b.setUint8(0, POS);
+  b.setInt16(1, cm(x));
+  b.setInt16(3, cm(z));
+  b.setUint8(5, byteYaw(yaw));
+  b.setUint8(6, state & 255);
+  b.setUint16(7, u16(arg));
+  b.setUint16(9, u16(look));
+  return b.buffer;
+}
+
+/** The room's reading of a position message (wire units), or null if it isn't one. */
+export function decodePos(buf) {
+  if (!(buf instanceof ArrayBuffer) || buf.byteLength !== POS_BYTES) return null;
+  const b = new DataView(buf);
+  if (b.getUint8(0) !== POS) return null;
+  const state = b.getUint8(6);
+  if (state > STATE.OUT) return null;
+  return { x: b.getInt16(1), z: b.getInt16(3), yaw: b.getUint8(5), state, arg: b.getUint16(7), look: b.getUint16(9) };
+}
+
+/** A snapshot: `people` are { id, x, z, yaw, state, arg, look, age } in the wire's units. */
+export function encodeSnap(total, people) {
+  const n = Math.min(people.length, MAX_SNAP);
+  const b = new DataView(new ArrayBuffer(4 + PERSON_BYTES * n));
+  b.setUint8(0, SNAP);
+  b.setUint16(1, u16(total));
+  b.setUint8(3, n);
+  for (let i = 0; i < n; i++) {
+    const p = people[i];
+    const o = 4 + PERSON_BYTES * i;
+    b.setUint16(o, p.id);
+    b.setInt16(o + 2, p.x);
+    b.setInt16(o + 4, p.z);
+    b.setUint8(o + 6, p.yaw);
+    b.setUint8(o + 7, p.state);
+    b.setUint16(o + 8, p.arg);
+    b.setUint16(o + 10, p.look);
+    b.setUint16(o + 12, u16(p.age));
+    // (2 bytes spare, for whatever's next)
+  }
+  return b.buffer;
+}
+
+export function encodeYou(id) {
+  const b = new DataView(new ArrayBuffer(3));
+  b.setUint8(0, YOU);
+  b.setUint16(1, id);
+  return b.buffer;
+}
+
+/** The browser's reading of anything the room sends: positions back in metres and radians. */
+export function decode(buf) {
+  if (!(buf instanceof ArrayBuffer) || buf.byteLength < 3) return null;
+  const b = new DataView(buf);
+  const type = b.getUint8(0);
+  if (type === YOU) return { type: 'you', id: b.getUint16(1) };
+  if (type !== SNAP || buf.byteLength < 4) return null;
+  const n = Math.min(b.getUint8(3), ((buf.byteLength - 4) / PERSON_BYTES) | 0);
+  const people = [];
+  for (let i = 0; i < n; i++) {
+    const o = 4 + PERSON_BYTES * i;
+    people.push({
+      id: b.getUint16(o),
+      x: b.getInt16(o + 2) / 100,
+      z: b.getInt16(o + 4) / 100,
+      yaw: (b.getUint8(o + 6) / 256) * Math.PI * 2,
+      state: b.getUint8(o + 7),
+      arg: b.getUint16(o + 8),
+      look: b.getUint16(o + 10),
+      age: b.getUint16(o + 12),
+    });
+  }
+  return { type: 'snap', total: b.getUint16(1), people };
+}
