@@ -160,6 +160,37 @@ test('staging publishes into brutalbuster.com’s draft, and copies its live con
   assert.deepEqual(staging.DB.raw.prepare('SELECT name FROM prize_sets ORDER BY name').all().map((r) => r.name), ['From staging', 'Made live']);
 });
 
+test('a figurine’s turn is kept with it, through the draft, publishing and the live list', async () => {
+  const GLB = `/media/${'b'.repeat(32)}.glb`;
+  const prod = store({ DRAFTS: '1' });
+  const staging = store({ PROD_DB: prod.DB });
+  const set = await admin(staging, OWNER, 'POST', 'sets', { name: 'Figs', type: 'figurine' });
+  const fig = await admin(staging, OWNER, 'POST', 'items', { set: set.id, name: 'Wizard', file: GLB, turn: -90 });
+  const plain = await admin(staging, OWNER, 'POST', 'items', { set: set.id, name: 'Plain', file: GLB });
+  const turns = async (env) => Object.fromEntries((await admin(env, OWNER, 'GET', 'catalog')).items.map((i) => [i.name, i.turn]));
+  assert.deepEqual(await turns(staging), { Wizard: 270, Plain: 0 });
+  await admin(staging, OWNER, 'PUT', `items/${fig.id}`, { turn: 180 });
+  await admin(staging, OWNER, 'PUT', `items/${plain.id}`, { name: 'Still plain' });
+  assert.deepEqual(await turns(staging), { Wizard: 180, 'Still plain': 0 }, 'an edit that leaves it out keeps it');
+
+  await publish(staging, OWNER);
+  assert.deepEqual(await turns(prod), { Wizard: 180, 'Still plain': 0 }, 'in brutalbuster.com’s draft');
+  await admin(prod, MOD, 'PUT', `items/${fig.id}`, { turn: 45 });
+  await admin(prod, ADMIN, 'POST', 'draft/approve');
+  const live = await (await getContent(new URL('https://x/api/custom'), { ...prod, ASSETS: { fetch: async () => new Response('{}') } }, PLAYER)).json();
+  assert.deepEqual(live.custom.sets[0].items.map((i) => [i.name, i.turn]), [['Wizard', 45], ['Still plain', 0]]);
+
+  // (brutalbuster.com without the migration yet, between a merge and the release: it says so)
+  const behind = store({ DRAFTS: '1' });
+  behind.DB.raw.exec('ALTER TABLE draft_prize_items DROP COLUMN turn');
+  assert.equal((await publish({ ...staging, PROD_DB: behind.DB }, OWNER)).status, 409);
+  assert.equal((await pull({ ...staging, PROD_DB: behind.DB }, OWNER)).status, 409);
+
+  const pins = await admin(staging, OWNER, 'POST', 'sets', { name: 'Pins', type: 'pin' });
+  await admin(staging, OWNER, 'POST', 'items', { set: pins.id, name: 'Flat', file: PIC, turn: 90 });
+  assert.equal((await turns(staging)).Flat, 0, 'only figurines turn');
+});
+
 test('the staff list: owners add admins and mods, admins only mods, mods nothing', async () => {
   const env = store();
   const add = (user, login, role) => call(staff, env, user, 'POST', '/api/admin/staff', { login, role });

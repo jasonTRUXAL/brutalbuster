@@ -13,9 +13,11 @@
 //
 // What the store holds comes from the live list (worker/content.js assembles it from its
 // tables; custom.json where there's no server): { sets: [{ id, name, type, label?,
-// backsplash?, items: [{ id, name, file, premium?, retired? }] }], machines: { [machine]:
+// backsplash?, items: [{ id, name, file, premium?, retired?, turn? }] }], machines: { [machine]:
 // { mode, sets, set, from, until, backsplash } } }. A retired item is out of its set and
-// the machines, but whoever has one keeps it.
+// the machines, but whoever has one keeps it. A figurine's `turn` (degrees) faces its model
+// forwards (prize-models.js turns it).
+import { turnOf } from './custom-check.js';
 
 export const PRICES = { gacha: 10, droppings: 15 };
 
@@ -84,6 +86,7 @@ export function prizeContent(custom = {}) {
         continue;
       }
       const prize = { id: iid, name: text(it.name || iid, 60), type, file: text(it.file, 300), premium: Boolean(it.premium), retired: Boolean(it.retired), set: id };
+      if (type === 'figurine' && turnOf(it.turn)) prize.turn = turnOf(it.turn);
       prizes.set(iid, prize);
       if (!prize.retired) (prize.premium ? set.premiums : set.pieces).push(iid);
     }

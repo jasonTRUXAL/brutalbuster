@@ -9,13 +9,16 @@
 //   - figurine: a GLB model (glTF, e.g. exported from Blender), scaled to stand on a base;
 //     the built-in ones are little 3D mascots.
 // Every model is about 1 unit tall, facing +z, standing on (or centred at) the origin;
-// whoever shows one scales it.
+// whoever shows one scales it. A figurine's `turn` (degrees, set in admin mode for a model
+// uploaded facing the wrong way) is applied here, inside the model, so every caller's own
+// rotation still works on a model that faces +z.
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { makeCanvas } from './util.js';
 import { toTexture } from './textures.js';
 import { mascot } from './prizes.js';
 import { customUrl, loadImage } from './custom.js';
+import { turnOf } from './custom-check.js';
 
 const ART = 512; // sticker / pin art canvas
 const BORDER = 14; // die-cut border, in art pixels
@@ -23,7 +26,7 @@ const cache = new Map(); // prize (key()) -> Promise<Object3D> (the original; ca
 const SILVER = '#c9ced8';
 const GOLD = '#d9b24a';
 /** A prize's look, as a cache key: the same id with a new file (or made premium) is a new look. */
-const key = (prize) => `${prize.id}|${prize.file || ''}|${prize.premium ? 1 : 0}`;
+const key = (prize) => `${prize.id}|${prize.file || ''}|${prize.premium ? 1 : 0}|${turnOf(prize.turn)}`;
 const rim = (prize) => (prize.premium ? GOLD : SILVER);
 
 /** A copy of the prize's model (a Promise; null if its file won't load). */
@@ -35,7 +38,7 @@ export async function prizeModel(prize) {
 }
 
 async function build(prize) {
-  if (prize.type === 'figurine') return flatten(prize.filler ? fillerFigurine(prize.filler) : await loadFigurine(customUrl(prize.file)));
+  if (prize.type === 'figurine') return turned(flatten(prize.filler ? fillerFigurine(prize.filler) : await loadFigurine(customUrl(prize.file))), turnOf(prize.turn));
   const art = await prizeArt(prize);
   if (!art) throw new Error("its picture won't load");
   return prize.type === 'pin' ? pinMesh(dieCut(art, rim(prize)), prize.premium) : stickerMesh(dieCut(art, '#ffffff'), prize.premium);
@@ -221,6 +224,16 @@ function flatten(model) {
   return out;
 }
 
+/** A figurine turned `deg` about its upright axis (clockwise from above), inside a group of its own, so the group's rotation is still the caller's. */
+function turned(model, deg) {
+  if (!deg) return model;
+  const g = new THREE.Group();
+  g.name = model.name;
+  model.rotation.y = -THREE.MathUtils.degToRad(deg);
+  g.add(model);
+  return g;
+}
+
 // (the loader is fetched the first time a figurine needs it: most visits have none of their own)
 let gltf = null;
 
@@ -375,7 +388,30 @@ export function prizePicture(prize, renderer) {
   return thumbs.get(key(prize));
 }
 
-function snapshot(renderer, model, size = 160) {
+/**
+ * A figurine you can turn, for admin mode's item editor: `draw(deg)` renders it turned that
+ * much, framed the same whichever way it faces (so it doesn't jump about as it turns), the
+ * way the collection shows it, as a data URL. Null if its model won't load.
+ */
+export async function prizeTurntable(prize, renderer, size = 240) {
+  const model = await prizeModel({ ...prize, turn: 0 });
+  if (!model) return null;
+  const holder = new THREE.Group();
+  holder.add(model);
+  // (a cylinder round the upright axis holds it whichever way it's turned)
+  const box = new THREE.Box3().setFromObject(model);
+  const r = Math.max(...[box.min.x, box.max.x].flatMap((x) => [box.min.z, box.max.z].map((z) => Math.hypot(x, z))));
+  const h = box.max.y - box.min.y;
+  const frame = { centre: new THREE.Vector3(0, (box.min.y + box.max.y) / 2, 0), radius: Math.hypot(r, h / 2) * 0.92 };
+  return {
+    draw(deg) {
+      model.rotation.y = -THREE.MathUtils.degToRad(turnOf(deg));
+      return snapshot(renderer, holder, size, frame);
+    },
+  };
+}
+
+function snapshot(renderer, model, size = 160, frame = null) {
   const scene = new THREE.Scene();
   scene.add(new THREE.HemisphereLight(0xffffff, 0x404060, 2.2));
   const key = new THREE.DirectionalLight(0xffffff, 2.2);
@@ -383,9 +419,9 @@ function snapshot(renderer, model, size = 160) {
   scene.add(key, model);
   model.rotation.y = -0.45;
   // (framed on the model, whatever its shape)
-  const box = new THREE.Box3().setFromObject(model);
-  const centre = box.getCenter(new THREE.Vector3());
-  const radius = box.getSize(new THREE.Vector3()).length() / 2;
+  const box = frame ? null : new THREE.Box3().setFromObject(model);
+  const centre = frame ? frame.centre : box.getCenter(new THREE.Vector3());
+  const radius = frame ? frame.radius : box.getSize(new THREE.Vector3()).length() / 2;
   const cam = new THREE.PerspectiveCamera(30, 1, 0.01, 50);
   cam.position.copy(centre).add(new THREE.Vector3(0, radius * 0.35, (radius / Math.tan(THREE.MathUtils.degToRad(15))) * 1.05));
   cam.lookAt(centre);

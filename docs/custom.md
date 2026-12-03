@@ -43,8 +43,11 @@ players' collections only when the draft is approved. Every approval and discard
   in Blender, File → Export → glTF 2.0, format "glTF Binary"). A model heavier than
   20,000 triangles, 2048 px textures, 24 parts or 4 MB is turned away, so nothing slows the
   store down. Tick **Premium** for the ones you get by turning the set in.
-- Click an item to edit it (its file, name, premium or not). It shows its file, who made it
-  and when, who last changed it, and how many players have one.
+- A figurine uploaded facing the wrong way: turn it in the editor till it faces you (drag
+  the picture, or use the slider or ⟲ ⟳ for a quarter turn), then **Save**. It faces that
+  way everywhere: in the collection, the capsule, Moose Droppings and your car.
+- Click an item to edit it (its file, name, premium or not, a figurine's turn). It shows
+  its file, who made it and when, who last changed it, and how many players have one.
 - **Retire** takes an item out of its set and the machines; players keep theirs. **Bring it
   back** undoes that. Once it's retired, **Delete for good** removes it outright, from
   every player's collection and car too (it asks first, saying how many players have one).
@@ -144,6 +147,7 @@ A copy of the site without its server (GitHub Pages, `npm run dev`) reads
 }
 ```
 
-Files named there are in `public/custom/`. A board there that doesn't pass the check is
+An item can also have `"turn"`: for a figurine, the degrees to turn its model about its
+upright axis (clockwise from above, 0 to 359) so it faces forwards. Files named there are in `public/custom/`. A board there that doesn't pass the check is
 skipped. Admin mode's **Art templates** tab has the store's own art at the right sizes to
 paint over.

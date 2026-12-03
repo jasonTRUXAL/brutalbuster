@@ -3,9 +3,9 @@
 // it only saves boards that pass) used as it is, by the game and the Worker alike.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mediaExt, sniff, MEDIA, PICTURES, MODEL_LIMITS, FREQUENCIES } from '../../src/custom-check.js';
+import { mediaExt, sniff, MEDIA, PICTURES, MODEL_LIMITS, FREQUENCIES, turnOf } from '../../src/custom-check.js';
 import { boardFor, boardOn, boardDays, dateOf, dayNumber, generateBoard } from '../../src/droppings-physics.js';
-import { FREQUENCY_WEIGHTS } from '../../src/rewards.js';
+import { FREQUENCY_WEIGHTS, prizeContent } from '../../src/rewards.js';
 
 const bytes = (...parts) => Uint8Array.from(parts.flatMap((p) => (typeof p === 'string' ? [...p].map((c) => c.charCodeAt(0)) : p)));
 
@@ -31,6 +31,20 @@ test('what pictures are made into, and what a model may weigh', () => {
   assert.equal(PICTURES.prize.mode, 'fit', 'a prize keeps its see-through background');
   assert.ok(MODEL_LIMITS.triangles <= 20000);
   assert.deepEqual(Object.keys(FREQUENCY_WEIGHTS), FREQUENCIES);
+});
+
+test('a figurine’s turn: whole degrees, 0 to 359, 0 when it’s missing or nonsense; only figurines keep one', () => {
+  assert.deepEqual([0, 90, 359, 360, -90, 450, 44.6, '180'].map(turnOf), [0, 90, 359, 0, 270, 90, 45, 180]);
+  for (const bad of [undefined, null, '', 'left', NaN, Infinity]) assert.equal(turnOf(bad), 0, String(bad));
+  const { prizes } = prizeContent({
+    sets: [
+      { id: 'figs', name: 'Figs', type: 'figurine', items: [{ id: 'wiz', file: 'wiz.glb', turn: -90 }, { id: 'old', file: 'old.glb' }] },
+      { id: 'pins', name: 'Pins', type: 'pin', items: [{ id: 'pin', file: 'pin.png', turn: 90 }] },
+    ],
+  });
+  assert.equal(prizes.get('wiz').turn, 270);
+  assert.equal(prizes.get('old').turn, undefined, 'unturned items are as they were');
+  assert.equal(prizes.get('pin').turn, undefined, 'a pin doesn’t turn');
 });
 
 test('a board saved from the editor is used as it is, the same in the game and on the server', () => {
