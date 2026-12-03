@@ -597,6 +597,25 @@ body.drag-look #crosshair { display: none; }
 .pp-msg { margin: 12px 0 0; font: 400 1.3rem/1 var(--display); letter-spacing: 0.08em; color: var(--text); min-height: 1.3rem; }
 .pp-msg.hot { color: var(--yellow); text-shadow: 0 0 10px rgba(255, 198, 26, 0.6); }
 .pp-stand { margin-top: 12px; }
+/* A phone (or any narrow screen, where the panel's along the bottom, over the machine): a
+   slim bar (the button and Stand up side by side, the message, one line of the counts) so
+   the prize, its name and the whole board stay in view, and out of the way altogether while
+   a capsule or ball is on its way. */
+@media (max-width: 899px), (max-aspect-ratio: 1/1) {
+  #play .play-panel { display: grid; grid-template-columns: 1fr auto; column-gap: 8px; align-items: center; padding: 10px 12px; }
+  #play.busy .play-panel { opacity: 0; transform: translateY(calc(100% + 24px)); pointer-events: none; }
+  #play .pp-head { display: none; }
+  #play .pp-body { display: contents; }
+  #play .pp-aim { grid-row: 1; grid-column: 1 / -1; margin: 0 0 4px; }
+  #play .pp-main { grid-row: 2; grid-column: 1; }
+  #play .pp-stand { grid-row: 2; grid-column: 2; margin: 0; }
+  #play .pp-result, #play .pp-msg { grid-row: 3; grid-column: 1 / -1; margin: 8px 0 0; }
+  #play .pp-msg { font-size: 1.1rem; min-height: 1.1rem; }
+  #play .pp-stats { grid-row: 4; grid-column: 1 / -1; display: flex; flex-wrap: wrap; justify-content: center; gap: 4px 16px; margin: 8px 0 0; }
+  #play .pp-stats > div { display: flex; align-items: baseline; gap: 6px; padding: 0; background: none; }
+  #play .pp-stats > div[hidden] { display: none; }
+  #play .pp-stats dd { margin: 0; font-size: 1.05rem; }
+}
 
 /* ------------------------------------------------------------ the lounge */
 

@@ -1388,7 +1388,7 @@ test('gacha: crouch down, turn the crank, get a capsule, stand up', async ({ sto
   const tokens = await page.evaluate(() => window.__bb.member.state.tokens);
   await page.locator('#play .pp-main').click();
   expect(await page.evaluate(() => window.__bb.member.state.tokens), 'a turn costs 10 tokens').toBe(tokens - 10);
-  await advance(page, 1.2);
+  await advance(page, 2.3);
   expect(await page.evaluate(() => window.__bb.arcade.active.state), 'the coins in, the crank turning').toBe('turning');
   await advance(page, 4.4);
   const after = await page.evaluate(() => ({ state: window.__bb.arcade.active.state, left: window.__bb.arcade.active.capsulesLeft, prizes: window.__prizes }));
@@ -1487,7 +1487,7 @@ test('phone: tap a machine to play, tap to turn, stand up', async ({ store: page
   const panel = await page.locator('#play .play-panel').boundingBox();
   expect(panel.y).toBeGreaterThan(vp.height * 0.4); // docked at the bottom on a phone
   await page.locator('#play .pp-main').tap();
-  await advance(page, 5.6); // (the coins, the crank, the capsules tumbling, the drop, the reveal)
+  await advance(page, 6.6); // (the coins, the crank, the capsules tumbling, the drop, the reveal)
   expect(await page.evaluate(() => window.__bb.arcade.active.state)).toBe('done');
   await page.screenshot({ path: testInfo.outputPath('phone-gacha.png') });
   await page.locator('#play [data-act="stand"]').tap();

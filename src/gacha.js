@@ -13,8 +13,8 @@ import { prizeModel } from './prize-models.js';
 
 const HIDDEN = new THREE.Matrix4().makeScale(0, 0, 0);
 // coins: in the slot; turn: the crank's circle; settle: the tumbling dies down; then the capsule
-const T = { coin: 0.24, coins: 1.0, turn: 2.0, settle: 0.45, drop: 0.5, rise: 0.55, open: 0.5, grow: 0.7 };
-const COINS = 3;
+const T = { coin: 1.3, coinGap: 0.8, coins: 2.15, turn: 2.0, settle: 0.45, drop: 0.5, rise: 0.55, open: 0.5, grow: 0.7 };
+const COINS = 2;
 const COLOR_NAMES = {
   '#ff3b3b': 'Red', '#ffb000': 'Orange', '#3ddc84': 'Green', '#29b6f6': 'Blue',
   '#b388ff': 'Purple', '#ff4fa3': 'Pink', '#ff7a00': 'Tangerine', '#ffe14d': 'Yellow',
@@ -97,6 +97,7 @@ export class GachaGame {
     this.result = null;
     this.state = 'coins';
     this.t = 0;
+    this.coinFrom = null;
     this._coins().visible = true;
     this.onChange?.(this);
     return true;
@@ -125,7 +126,7 @@ export class GachaGame {
     const flapY = size.standH + 0.05;
 
     if (this.state === 'coins') {
-      this._dropCoins(t0);
+      this._dropCoins(t0, camera);
       if (this.t >= T.coins) {
         this.coins.visible = false;
         this.state = 'turning';
@@ -228,7 +229,7 @@ export class GachaGame {
   /** The tokens, made once: flat gold coins, each with a ridge round its rim. */
   _coins() {
     if (this.coins) return this.coins;
-    const geo = new THREE.CylinderGeometry(0.013, 0.013, 0.0024, 24);
+    const geo = new THREE.CylinderGeometry(0.015, 0.015, 0.0026, 24);
     const mat = new THREE.MeshStandardMaterial({ color: 0xffc61a, emissive: 0x5a3c00, metalness: 0.55, roughness: 0.32 });
     this.coins = new THREE.Group();
     for (let i = 0; i < COINS; i++) this.coins.add(new THREE.Mesh(geo, mat));
@@ -237,23 +238,53 @@ export class GachaGame {
     return this.coins;
   }
 
-  /** Each coin in turn: from in front of the slot, tipping flat and sliding in (a clink). */
-  _dropCoins(t0) {
-    const { size } = this.refs;
+  /**
+   * Each coin in turn, from your hand: up from below the view (so it never just appears),
+   * tumbling, to just in front of the slot, where it's turned flat to line up with it, then
+   * pushed in (a clink) and gone.
+   */
+  _dropCoins(t0, camera) {
+    const { size, machine } = this.refs;
     const slotY = size.standH + size.bodyH / 2 + 0.1;
     const slotZ = size.front + 0.013;
+    const to = [0, slotY, slotZ + 0.05];
+    // where each coin comes from: 30 cm in front of you, just under the bottom of the screen
+    // (whatever its shape: a phone's view is much taller), in the machine's space
+    if (!this.coinFrom) {
+      const half = 0.3 * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2));
+      this.coinFrom = [1, -1].map((side) => {
+        const p = new THREE.Vector3(side * 0.025, -half * 1.15, -0.3).applyMatrix4(camera.matrixWorld);
+        return machine.worldToLocal(p).toArray();
+      });
+    }
     this.coins.children.forEach((coin, i) => {
-      const start = i * T.coin * 1.25;
+      const start = i * T.coinGap;
       const k = (this.t - start) / T.coin;
-      coin.visible = k > -0.6 && k < 1; // (shows just before its turn, gone once it's in)
-      const a = THREE.MathUtils.clamp(k, 0, 1);
-      // from facing you, a hand's width out and a little up, to edge-on in the slot
-      coin.position.set((1 - easeOut(a)) * 0.012 * (i - 1), slotY + 0.035 * (1 - easeInOut(a)), slotZ + 0.09 * (1 - easeInOut(a)) - 0.02 * Math.max(0, a - 0.8) * 5);
-      coin.rotation.set(Math.PI / 2 * (1 - easeInOut(a)), 0, 0);
-      coin.rotation.y = a * 0.5;
-      if (start + T.coin * 0.8 > t0 && start + T.coin * 0.8 <= this.t) sound('coin');
+      coin.visible = k > 0 && k < 1;
+      if (!coin.visible) return;
+      // up (quick while it's below the screen, slowing as it comes up), a beat lined up at
+      // the slot, then in
+      const UP = 0.62;
+      const HOLD = 0.77;
+      if (k < UP) {
+        // a curve from below the camera (off the bottom of the screen) up to the slot's mouth
+        const a = easeOut(k / UP);
+        const b = 1 - a;
+        const from = this.coinFrom[i];
+        const via = from.map((f, j) => (f + to[j]) / 2 + (j === 1 ? 0.03 : 0)); // (a slight arc)
+        coin.position.set(...from.map((f, j) => b * b * f + 2 * b * a * via[j] + a * a * to[j]));
+        // face up at you as it comes, turning flat (like the slot) before it's there
+        coin.rotation.set(Math.min(1, b * 1.6) * 1.2, 0, b * 0.5);
+      } else {
+        const a = k < HOLD ? 0 : easeInOut((k - HOLD) / (1 - HOLD));
+        coin.position.set(0, slotY, slotZ + 0.05 - a * 0.075);
+        coin.rotation.set(0, 0, 0);
+      }
+      const clink = start + T.coin * 0.93;
+      if (clink > t0 && clink <= this.t) sound('coin');
     });
   }
+
 
   // ---------------------------------------------------------------- the pile, tumbling
 
