@@ -69,7 +69,7 @@ midnight on the 1st). Pick a machine, then how it chooses:
 - **This set, for these dates**: from a start date to an end date; after it, random.
 
 Below, what it has this month: its art, its set, and what it gives (Moose Droppings: and its
-jackpot). With no sets of its type, a machine gives the store's own (the four Pals).
+jackpot). With no sets of its type, a machine is empty: it can't be played.
 Moose Droppings has one more setting: **Override daily backsplash image with prize set
 image** (its set's backdrop, if it has one, instead of the day's).
 

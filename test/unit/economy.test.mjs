@@ -5,7 +5,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { Membership, REWARDS, dayKey, dueFor, validZone } from '../../src/membership.js';
-import { Collection, PRICES, prizeContent, prizePools, FILLER_PRIZES, FILLER_SETS } from '../../src/rewards.js';
+import { Collection, PRICES, prizeContent, prizePools } from '../../src/rewards.js';
 import { act, ACTIONS, ADMIN_OPS, MAX_WATCH } from '../../src/economy.js';
 import { BOARD, DROP_STEP, boardFor, boardDays, boardOn, createWorld, dateOf, dayNumber, drop, simulateDrop, step } from '../../src/droppings-physics.js';
 import { rng } from '../../src/util.js';
@@ -17,6 +17,9 @@ const memoryStorage = () => {
 const NOW = Date.UTC(2026, 11, 2, 18); // 2 Dec 2026, 18:00 UTC
 const today = dayNumber(new Date(NOW));
 const board = boardFor(today);
+// (a set of each type: four pieces and a premium)
+const SETS = ['sticker', 'pin', 'figurine'].map((type) => ({ id: `${type}s`, name: type, type, items: [...['a', 'b', 'c', 'd'].map((x) => ({ id: `${type}-${x}`, name: x, file: `/media/${type}-${x}.png` })), { id: `${type}-gold`, name: 'gold', file: `/media/${type}-gold.png`, premium: true }] }));
+const CONTENT = prizeContent({ sets: SETS });
 
 function setup({ tokens = 0, admin = false, tz = 'America/Chicago' } = {}) {
   const storage = memoryStorage();
@@ -24,7 +27,7 @@ function setup({ tokens = 0, admin = false, tz = 'America/Chicago' } = {}) {
   member.state.tokens = tokens;
   const collection = new Collection(storage);
   const r = rng(7);
-  const content = prizeContent({});
+  const content = CONTENT;
   const ctx = { now: NOW, rand: r, seed: () => 12345, pools: (d) => prizePools(content, dateOf(d)), sets: content.sets, prizes: content.prizes, board: (d) => (d === today ? board : boardFor(d)), admin };
   return { member, collection, ctx, storage, run: (a) => act(member, collection, a, ctx) };
 }
@@ -93,6 +96,15 @@ test('a capsule machine: pay, and win one of its prizes', () => {
   assert.equal(run({ type: 'play', machine: 'gacha-9' }).error, 'No such machine');
 });
 
+test('an empty machine (no set of yours) takes nothing', () => {
+  const { member, collection } = setup({ tokens: 50 });
+  const empty = prizeContent({});
+  const ctx = { now: NOW, rand: rng(7), seed: () => 1, pools: (d) => prizePools(empty, dateOf(d)), sets: [], prizes: empty.prizes, board: () => board };
+  assert.equal(act(member, collection, { type: 'play', machine: 'gacha-1' }, ctx).error, 'This machine’s empty.');
+  assert.equal(act(member, collection, { type: 'play', machine: 'droppings', aim: 0, day: today }, ctx).error, 'This machine’s empty.');
+  assert.equal(member.state.tokens, 50);
+});
+
 test('Moose Droppings: the drop is played here, and the game plays it the same way', () => {
   const { run, member } = setup({ tokens: 100 });
   const aim = 0.0731;
@@ -110,15 +122,15 @@ test('Moose Droppings: the drop is played here, and the game plays it the same w
 
 test('turning in a set: one of each piece for a premium, and only a whole set', () => {
   const { run, collection } = setup();
-  const set = FILLER_SETS[1]; // the Pals pins
+  const set = CONTENT.sets.find((s) => s.id === 'pins');
   for (const id of set.pieces.slice(0, 3)) collection.add({ id, name: id, type: 'pin' });
   assert.equal(run({ type: 'turnIn', set: set.id }).error, 'You haven’t got the whole set yet');
   collection.add({ id: set.pieces[3], name: 'x', type: 'pin' });
   collection.add({ id: set.pieces[0], name: 'x', type: 'pin' }); // (a spare)
   const r = run({ type: 'turnIn', set: set.id });
-  assert.equal(r.prize.id, 'filler-pin-moose');
+  assert.equal(r.prize.id, 'pin-gold');
   assert.equal(r.set, set.id);
-  assert.equal(collection.count('filler-pin-moose'), 1);
+  assert.equal(collection.count('pin-gold'), 1);
   assert.deepEqual(set.pieces.map((id) => collection.count(id)), [1, 0, 0, 0], 'one of each used up; the spare kept');
   assert.equal(run({ type: 'turnIn', set: 'nope' }).error, 'No such set');
 });
@@ -171,9 +183,9 @@ test('admin mode\'s Testing tab: admins only', () => {
   admin.run({ type: 'admin', op: 'tokens', arg: '50' });
   assert.equal(admin.member.state.tokens, 50);
   admin.run({ type: 'admin', op: 'allPrizes' });
-  assert.equal(admin.collection.list().length, FILLER_PRIZES.length);
+  assert.equal(admin.collection.list().length, CONTENT.prizes.size);
   admin.run({ type: 'admin', op: 'prizes', arg: '3' });
-  assert.equal(admin.collection.list().reduce((n, p) => n + p.count, 0), FILLER_PRIZES.length + 3);
+  assert.equal(admin.collection.list().reduce((n, p) => n + p.count, 0), CONTENT.prizes.size + 3);
   admin.run({ type: 'admin', op: 'resetCard' });
   assert.equal(admin.member.state.visits, 1);
   assert.equal(member.state.tokens, 0);

@@ -10,6 +10,30 @@
 // keeps the suite fast and far from its timeouts there.
 import { test as base, expect } from '@playwright/test';
 
+// The prizes the tests play for: a set of each kind, four pieces and a premium.
+const PIXEL = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFBQIAX8jx0gAAAABJRU5ErkJggg==';
+const TRIANGLE = {
+  asset: { version: '2.0' },
+  scenes: [{ nodes: [0] }],
+  nodes: [{ mesh: 0 }],
+  meshes: [{ primitives: [{ attributes: { POSITION: 0 } }] }],
+  accessors: [{ bufferView: 0, componentType: 5126, count: 3, type: 'VEC3', min: [0, 0, 0], max: [1, 1, 0] }],
+  bufferViews: [{ buffer: 0, byteLength: 36 }],
+  buffers: [{ byteLength: 36, uri: `data:application/octet-stream;base64,${Buffer.from(new Float32Array([0, 0, 0, 1, 0, 0, 0, 1, 0]).buffer).toString('base64')}` }],
+};
+const TEST_CUSTOM = {
+  sets: ['sticker', 'pin', 'figurine'].map((type) => ({
+    id: `test-${type}s`,
+    name: `Test ${type}s`,
+    type,
+    items: ['a', 'b', 'c', 'd', 'gold'].map((x) => ({ id: `test-${type}-${x}`, name: `Test ${x}`, file: `test-${type}-${x}.${type === 'figurine' ? 'gltf' : 'png'}`, premium: x === 'gold' })),
+  })),
+  machines: {},
+  boards: [],
+  backdrops: [],
+  radio: [],
+};
+
 base.describe.configure({ mode: 'serial' });
 
 const test = base.extend({
@@ -36,6 +60,10 @@ const test = base.extend({
       });
       // keep tests offline and fast: no thumbnails, no embedded player
       await page.route(/(youtube(-nocookie)?\.com|ytimg\.com)/, (route) => route.abort());
+      // a prize set of each kind (the store has none of its own), with a tiny picture and model
+      await page.route(/\/custom\.json(\?|$)/, (route) => route.fulfill({ json: TEST_CUSTOM }));
+      await page.route(/\/custom\/test-[\w-]+\.png$/, (route) => route.fulfill({ contentType: 'image/png', body: Buffer.from(PIXEL, 'base64') }));
+      await page.route(/\/custom\/test-[\w-]+\.gltf$/, (route) => route.fulfill({ json: TRIANGLE }));
       await page.goto('/?manual'); // no render loop; frames happen only in advance()
       await page.waitForFunction(() => window.__bb?.plan, null, { timeout: 90_000 });
       await use({ page, errors });
@@ -513,7 +541,10 @@ test('out of the front door to your car: get in, put a prize on the dash, get ou
   // a prize won: it's yours to put on show
   const aimed = await page.evaluate(() => {
     const bb = window.__bb;
-    bb.collection.add({ id: 'filler-figurine-burger', name: 'Burger figurine', type: 'figurine' });
+    // (a prize drawn in code, so the test needs no uploaded model)
+    const prize = { id: 'test-figurine', name: 'Burger figurine', type: 'figurine', filler: 'burger' };
+    bb.known.set(prize.id, prize);
+    bb.collection.add(prize);
     const car = bb.store.car;
     bb.controls.teleport(car.position.x - 2.4, car.position.z + 1.5, -Math.PI / 2 + 0.5, -0.15); // beside it, looking at it
     bb.advance(0.1);
@@ -524,12 +555,12 @@ test('out of the front door to your car: get in, put a prize on the dash, get ou
   await advance(page, 1.3);
   expect(await page.evaluate(() => window.__bb.mode)).toBe('car');
   // the tray: tap the burger, and a ring comes up on each of the dashboard's five spots; tap one
-  const burger = page.locator('#car .car-tile[data-prize="filler-figurine-burger"]');
+  const burger = page.locator('#car .car-tile[data-prize="test-figurine"]');
   await burger.click();
   await expect(page.locator('#car .car-mark:not([hidden])')).toHaveCount(5);
   await page.locator('#car .car-mark[data-spot="dash-2"]').click();
   await expect.poll(() => page.evaluate(() => window.__bb.store.car.userData.spots['dash-2'].children.length)).toBe(1);
-  expect(await page.evaluate(() => JSON.parse(sessionStorage.getItem('bb.car'))), 'kept for this guest (until the browser closes)').toEqual({ 'dash-2': 'filler-figurine-burger' });
+  expect(await page.evaluate(() => JSON.parse(sessionStorage.getItem('bb.car'))), 'kept for this guest (until the browser closes)').toEqual({ 'dash-2': 'test-figurine' });
   await expect(page.locator('#car .car-marks')).toBeHidden();
   // one burger: it can't go in two places at once
   await expect(burger).toBeDisabled();

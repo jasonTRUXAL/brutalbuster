@@ -3,7 +3,7 @@
 // premiums only by turning a set in (or the Moose Droppings jackpot), and the collection.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { PRICES, MACHINES, FILLER_PRIZES, FILLER_SETS, prizeContent, prizePools, machineSet, backdropFor, isPremium, pickPrize, slotPrizes, setProgress, Collection } from '../../src/rewards.js';
+import { PRICES, MACHINES, prizeContent, prizePools, machineSet, backdropFor, isPremium, pickPrize, slotPrizes, setProgress, Collection } from '../../src/rewards.js';
 
 const item = (id, extra = {}) => ({ id, name: id, file: `/media/${id}.png`, ...extra });
 const set = (id, type, n, extra = {}) => ({ id, name: id, type, items: [...Array.from({ length: n }, (_, i) => item(`${id}-${i}`)), item(`${id}-gold`, { premium: true })], ...extra });
@@ -14,15 +14,14 @@ test('every play costs tokens; machines give stickers, pins and figurines', () =
   assert.deepEqual(MACHINES, { 'gacha-1': 'sticker', 'gacha-2': 'pin', 'gacha-3': 'figurine', 'gacha-4': 'figurine', droppings: 'figurine' });
 });
 
-test('with no sets of yours, each machine has the store\u2019s own: four Pals, the Golden Moose to turn them in for', () => {
-  const pools = prizePools(prizeContent({}), '2026-12-02');
-  for (const [m, type] of Object.entries(MACHINES)) {
-    assert.equal(pools[m].set, `pals-${type}`);
-    assert.equal(pools[m].regular.length, 4);
-    assert.deepEqual(pools[m].premium.map((p) => p.filler), ['moose']);
-  }
-  assert.equal(new Set(FILLER_PRIZES.map((p) => p.id)).size, FILLER_PRIZES.length);
-  assert.equal(FILLER_SETS.length, 3);
+test('with no sets of yours, every machine is empty', () => {
+  const c = prizeContent({});
+  assert.equal(c.sets.length, 0);
+  assert.equal(c.prizes.size, 0);
+  const pools = prizePools(c, '2026-12-02');
+  for (const m of Object.keys(MACHINES)) assert.deepEqual(pools[m], { set: null, sets: [], regular: [], premium: [] });
+  const slots = [0, 1, 2].map((index) => ({ index, jackpot: index === 1 }));
+  assert.deepEqual(slotPrizes(pools.droppings, slots, 5), [null, null, null]);
 });
 
 test('your sets: items of the set\u2019s type, premium or not; retired ones out of the set but still known', () => {
@@ -64,7 +63,7 @@ test('random each month: the same all month, a set of its type, not two figurine
     }
   }
   assert.equal(machineSet(c, 'gacha-1', '2026-12-14'), 's1');
-  assert.equal(machineSet(c, 'gacha-2', '2026-12-14'), 'pals-pin', 'no pin sets: the store\u2019s own');
+  assert.equal(machineSet(c, 'gacha-2', '2026-12-14'), null, 'no pin sets: empty');
 });
 
 test('a capsule machine gives its set\u2019s regular items; the Moose Droppings jackpot a premium', () => {
@@ -98,7 +97,7 @@ test('the Moose Droppings backdrop: its set\u2019s (if chosen), the board\u2019s
 test('how far you are with a set', () => {
   const data = new Map();
   const col = new Collection({ getItem: (k) => data.get(k) ?? null, setItem: (k, v) => data.set(k, v) });
-  const s = FILLER_SETS[0];
+  const s = prizeContent({ sets: [set('st', 'sticker', 4)] }).sets[0];
   assert.equal(setProgress(s, col).complete, false);
   for (const id of s.pieces) col.add({ id, name: id, type: 'sticker' });
   assert.equal(setProgress(s, col).complete, true);
@@ -111,7 +110,7 @@ test('your collection counts what you win, and keeps it', () => {
   const data = new Map();
   const storage = { getItem: (k) => data.get(k) ?? null, setItem: (k, v) => data.set(k, v) };
   const c = new Collection(storage);
-  const [a, b] = FILLER_PRIZES;
+  const [a, b] = [...prizeContent({ sets: [set('st', 'sticker', 2)] }).prizes.values()];
   assert.equal(c.add(a, Date.UTC(2026, 10, 1)), 1);
   assert.equal(c.add(a, Date.UTC(2026, 10, 2)), 2);
   c.add(b, Date.UTC(2026, 10, 3));
