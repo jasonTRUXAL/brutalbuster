@@ -4,13 +4,15 @@
 // from the spot's place in the car); the nearest lights up, and letting go there puts it on
 // show. A tap does the same in two steps (tap the prize, then a ring), for a finger or a
 // keyboard. A prize already on show can be dragged off its spot: onto another to move it,
-// or anywhere else to take it down. What's where is still CarDecor's (car.js).
+// or anywhere else to take it down. Arriving at a view, its rings light up for a moment
+// (`flash()`), to show what the view is for. What's where is still CarDecor's (car.js).
 import * as THREE from 'three';
 import { escapeHtml } from './util.js';
 
 const SNAP = 90; // px: how near a ring the pointer must be to drop there
 const GRAB = 44; // px: how near a placed prize's spot a press must be to pick it up
 const DRAG = 6; // px moved before a press counts as a drag (less is a tap)
+const FLASH = 1600; // ms the rings show on arriving at a view (style.css's markFlash)
 const _v = new THREE.Vector3();
 const _to = new THREE.Vector3();
 const _d = new THREE.Vector3();
@@ -30,6 +32,7 @@ export class CarDresser {
     this.held = null; // { prizeId, from: spotId | null, pointerId, x0, y0, dragging }
     this.selected = null; // a tapped tile's prize id, waiting for a ring to be tapped
     this.near = null; // the ring the held prize would drop on
+    this.flashing = null; // the timer while the rings light up on arriving at a view
 
     this.tray.addEventListener('pointerdown', (e) => {
       const tile = e.target.closest('.car-tile');
@@ -84,6 +87,7 @@ export class CarDresser {
 
   /** Out of the car (or at the drive-in): nothing in hand, no rings. */
   hide() {
+    this._stopFlash();
     this._cancel();
     this.selected = null;
     this.state = null;
@@ -110,9 +114,21 @@ export class CarDresser {
     return true;
   }
 
-  /** Each frame, while a prize is in hand: keep the rings on their spots (the view may be turning). */
+  /** Light up the rings in view for a moment, then fade them (just arrived at the view). */
+  flash() {
+    if (!this.state) return;
+    this._stopFlash();
+    void this.marks.offsetWidth; // (so a second flash starts its animation over)
+    this.flashing = setTimeout(() => {
+      this.flashing = null;
+      this._showMarks();
+    }, FLASH);
+    this._showMarks();
+  }
+
+  /** Each frame, while the rings are up: keep them on their spots (the view may be turning). */
   frame() {
-    if (this.active) this._place();
+    if (this.active || this.flashing) this._place();
   }
 
   // ---------------------------------------------------------------- internals
@@ -213,9 +229,16 @@ export class CarDresser {
     for (const m of this.marks.children) m.classList.toggle('near', m.dataset.spot === id);
   }
 
+  _stopFlash() {
+    clearTimeout(this.flashing);
+    this.flashing = null;
+    this.marks.classList.remove('flash');
+  }
+
   _showMarks() {
-    const on = this.active;
+    const on = this.active || Boolean(this.flashing);
     this.marks.hidden = !on;
+    this.marks.classList.toggle('flash', Boolean(this.flashing) && !this.active); // (with a prize in hand they just stay up)
     this.marks.classList.toggle('tappable', Boolean(this.selected));
     for (const m of this.marks.children) m.tabIndex = this.selected ? 0 : -1;
     if (on) this._place();
