@@ -15,10 +15,14 @@
 // (the road paint in outside.js).
 //
 // The video thumbnails are the exception. Materials flagged
-// `userData.thumbnail = true` (box covers, posters, the standee, the counter TV, the
-// held tape's front and back) keep their full-size textures and are drawn a second
-// time at full resolution, depth-tested against the low-res picture, so the tapes
-// stay recognisable while the store around them goes polygonal.
+// `userData.thumbnail = true` (the counter TV, the radio's display) keep their full-size
+// textures and are drawn a second time at full resolution, depth-tested against the
+// low-res picture, so they stay recognisable while the store around them goes polygonal.
+// A box's sleeve (the shelves' covers and box sets, the held tape's front and back, the
+// posters and the standee) is flagged `userData.thumbnail = 'masked'`: only the video's
+// picture on it is drawn again sharp, and its design (background, title, logos, stickers)
+// stays as the low-res pass drew it. Where the picture is comes in the texture's alpha,
+// painted by covers.js (maskedSleeve): 1 over the picture, a step less over the design.
 //
 // Every material has the PS1 shader from the start, and shared uniforms switch the
 // effects, so HD and SD run the same shaders with everything disabled. The fog stays set
@@ -118,6 +122,10 @@ const FRAG_MAP = /* glsl */ `
 	diffuseColor *= texture2D( map, uPsAffine > 0.5 ? vMapUv / vPsW : vMapUv );
 #else
 	#include <map_fragment>
+	#if defined( USE_MAP ) && defined( PS1_MASK )
+	// a sleeve's design (alpha under 1): in the sharp pass, keep the low-res pass's pixels
+	if ( uPsDepthOn > 0.5 && sampledDiffuseColor.a < 0.998 ) discard;
+	#endif
 #endif`;
 
 const FRAG_OUT = /* glsl */ `
@@ -147,7 +155,7 @@ const FRAG_EDITS = [
  * Add the PS1 effects to a built-in material's shader (as passed to onBeforeCompile).
  * Returns the anchors it couldn't find, which means three.js changed its shader chunks.
  */
-export function injectPS1(shader, { thumb = false, tone = true } = {}) {
+export function injectPS1(shader, { thumb = false, mask = false, tone = true } = {}) {
   const missing = [];
   const apply = (src, edits) =>
     edits.reduce((s, [anchor, code, how]) => {
@@ -157,7 +165,7 @@ export function injectPS1(shader, { thumb = false, tone = true } = {}) {
       }
       return s.replace(anchor, how === 'replace' ? code : `${anchor}\n${code}`);
     }, src);
-  const defs = thumb ? '#define PS1_THUMB\n' : '';
+  const defs = (thumb ? '#define PS1_THUMB\n' : '') + (thumb && mask ? '#define PS1_MASK\n' : '');
   shader.vertexShader = defs + apply(shader.vertexShader, VERT_EDITS);
   shader.fragmentShader = defs + (tone ? '#define PS1_TONE\n' : '') + apply(shader.fragmentShader, FRAG_EDITS);
   Object.assign(shader.uniforms, U);
@@ -177,7 +185,8 @@ let warned = false;
 
 function compilePS1(shader, renderer) {
   (own.get(this) ?? none).call(this, shader, renderer);
-  const missing = injectPS1(shader, { thumb: Boolean(this.userData.thumbnail), tone: this.toneMapped });
+  const { thumbnail } = this.userData;
+  const missing = injectPS1(shader, { thumb: Boolean(thumbnail), mask: thumbnail === 'masked', tone: this.toneMapped });
   if (missing.length && !warned) {
     warned = true;
     console.warn(`PS1 Mode: three.js shader chunks changed; missing ${missing.join(', ')}`);
@@ -194,7 +203,7 @@ for (const Mat of [THREE.MeshBasicMaterial, THREE.MeshStandardMaterial, THREE.Me
   });
   // (three's default key is the onBeforeCompile's source text: the material's own)
   Mat.prototype.customProgramCacheKey = function () {
-    return `${(own.get(this) ?? none).toString()}|ps1:${this.userData.thumbnail ? 'thumb' : 'world'}:${this.toneMapped ? 1 : 0}`;
+    return `${(own.get(this) ?? none).toString()}|ps1:${this.userData.thumbnail === 'masked' ? 'masked' : this.userData.thumbnail ? 'thumb' : 'world'}:${this.toneMapped ? 1 : 0}`;
   };
 }
 

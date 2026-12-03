@@ -446,7 +446,7 @@ function buildEntrance(root, B, mat, plan, catalog, colliders, trackArt, animate
     const stand = new THREE.Group();
     const face = new THREE.Mesh(new THREE.PlaneGeometry(0.85, 1.49), new THREE.MeshStandardMaterial({ map: tex, roughness: 0.7 }));
     trackArt(pick.id, face.material, 384);
-    face.material.userData.thumbnail = true; // sharp in PS1 Mode
+    face.material.userData.thumbnail = 'masked'; // its video picture sharp in PS1 Mode
     face.position.y = 0.2 + 0.745;
     stand.add(face);
     const backing = new THREE.Mesh(new THREE.BoxGeometry(0.87, 1.51, 0.01), new THREE.MeshStandardMaterial({ color: 0x8a7a5e, roughness: 1 }));

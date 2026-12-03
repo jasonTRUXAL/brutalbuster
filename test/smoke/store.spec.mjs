@@ -290,6 +290,30 @@ test('graphics HD, SD, PS1: SD draws at the screen’s own pixels; PS1 is blocky
   expect(ps1.glError, 'WebGL error in PS1 mode').toBe(0);
   expect(ps1.same, `matching neighbours: normal ${normal.same.toFixed(2)}, PS1 ${ps1.same.toFixed(2)}`).toBeGreaterThan(Math.max(0.5, normal.same + 0.3));
 
+  // a cover's picture is marked in its alpha (255), the design around it isn't: only the
+  // picture is drawn again sharp. One cover per template, with a stand-in thumbnail.
+  const mask = await page.evaluate(async () => {
+    const { coverData, drawCover } = await import('/src/covers.js');
+    const pic = Object.assign(document.createElement('canvas'), { width: 32, height: 18 });
+    pic.getContext('2d').fillRect(0, 0, 32, 18);
+    const video = window.__bb.catalog.videos[0];
+    const alphaAt = (ctx, x, y) => ctx.getImageData(x, y, 1, 1).data[3];
+    const out = [];
+    for (let seed = 0; seed < 4; seed++) {
+      const c = Object.assign(document.createElement('canvas'), { width: 160, height: 280 });
+      const ctx = c.getContext('2d', { willReadFrequently: true });
+      const d = { ...coverData(video, null, window.__bb.catalog.store), seed, thumb: { img: pic, crop: { sx: 0, sy: 0, sw: 32, sh: 18 } } };
+      drawCover(ctx, 160, 280, d);
+      // the picture sits round (80, 140) on Classic, Bleed (up top), Block and Chrome; the footer is design
+      out.push([alphaAt(ctx, 80, seed === 1 ? 90 : 140), alphaAt(ctx, 80, 272)]);
+    }
+    return out;
+  });
+  for (const [picture, footer] of mask) {
+    expect(picture, 'the picture is marked sharp').toBe(255);
+    expect(footer, 'the design is not').toBeLessThan(255);
+  }
+
   // the held tape goes through its own PS1 passes
   const slot = await genreSlot(page, 2);
   await page.evaluate((i) => window.__bb.pickUp(i), slot);

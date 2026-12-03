@@ -151,7 +151,7 @@ export class Inspector {
     const plastic = texFrom(drawPlastic, 64, 64, d);
     const sleeve = (map, thumbnail = false) => {
       const m = new THREE.MeshStandardMaterial({ map, roughness: 0.28, metalness: 0.0 });
-      m.userData.thumbnail = thumbnail; // front and back show the video's thumbnail: sharp in PS1 Mode
+      m.userData.thumbnail = thumbnail; // front and back show the video's thumbnail: sharp in PS1 Mode, the rest not
       return m;
     };
     const mats = [
@@ -159,8 +159,8 @@ export class Inspector {
       sleeve(spine), // -x spine
       sleeve(plastic),
       sleeve(plastic),
-      sleeve(front, true),
-      sleeve(back, true),
+      sleeve(front, 'masked'),
+      sleeve(back, 'masked'),
     ];
     this.mesh = new THREE.Mesh(new THREE.BoxGeometry(DIM.CASE_W, DIM.CASE_H, DIM.CASE_D), mats);
     this.subjects.add(this.mesh);
