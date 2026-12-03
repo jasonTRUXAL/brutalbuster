@@ -100,11 +100,11 @@ Live since 2026-11-04 (commit 8ac00de). The **PS1 mode** button (or `P`, or `?ps
 - 15-bit dithered colour;
 - distance fog.
 
-Box covers, posters, the standee, the counter TV and the held tape are redrawn sharp on top. How it works is in `src/ps1.js` and the "PS1 Mode flags" convention in CLAUDE.md.
+On box covers, box sets, posters, the standee and the held tape only the video picture is redrawn sharp on top; their design (background, title, logos, stickers) is as blocky as the rest. The counter TV is redrawn sharp whole. How it works is in `src/ps1.js` and the "PS1 Mode flags" convention in CLAUDE.md.
 
 - **Fixed alongside it:** the picked-up tape had been drawn *under* the dark backdrop, at about 30% brightness. Now it's in front of it, in both modes.
 - **Also fixed:** signs flickered into the boards behind them when polygons wobbled. Large textured surfaces are now split into tiles so the texture warp stays mild.
-- **Possible later:** pixelate the box design around each thumbnail, keeping only the thumbnail itself sharp. Today the whole box front, title included, stays sharp.
+- **Done (2026-12-02):** the box design around each thumbnail is pixelated too, keeping only the thumbnail itself sharp. Titles on the shelf are no longer readable in PS1 Mode (the hint bar names the aimed-at tape; a held tape's title still reads).
 
 ## Accounts, the server, and your own content (built 2026-12-01 to 12-02)
 
