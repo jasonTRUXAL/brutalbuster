@@ -593,13 +593,15 @@ export function buildOutside(root, plan, store = {}, feature = null, { catalog =
       traffic.push({ lane, x0: (k / PER_LANE) * 2 * RANGE + (rt() - 0.5) * 18, color: CAR_COLORS[Math.floor(rt() * CAR_COLORS.length)] });
     }
   }
-  for (const c of parked) {
+  // a parked car's footprint (the bumpers stand 0.16 out from the ends)
+  const footprint = (c) => {
     const along = Math.abs(Math.cos(c.yaw)) > 0.5; // (nose along x)
-    // (the bumpers stand 0.16 out from the ends)
     const hx = along ? CAR.L / 2 + 0.2 : CAR.W / 2 + 0.05;
     const hz = along ? CAR.W / 2 + 0.05 : CAR.L / 2 + 0.2;
-    block(c.x - hx, c.x + hx, c.z - hz, c.z + hz);
-  }
+    return { minX: c.x - hx, maxX: c.x + hx, minZ: c.z - hz, maxZ: c.z + hz };
+  };
+  for (const c of parked) colliders.push((c.box = footprint(c)));
+  for (const s of stalls) s.box = footprint(s); // (for other customers' cars: lot-cars.js)
   const bodyMat = new THREE.MeshBasicMaterial({ vertexColors: true });
   const bodies = new THREE.InstancedMesh(carGeometry(), bodyMat, parked.length + traffic.length);
   bodies.name = 'cars';

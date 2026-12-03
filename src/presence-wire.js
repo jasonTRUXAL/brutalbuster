@@ -4,11 +4,13 @@
 //
 // Positions are whole centimetres in int16 (±327 m covers the store, the lot and the
 // drive-in), the heading a byte (256 steps a turn). What someone's doing is a state and its
-// argument (which tape, machine or seat); their look is a number their browser picked once
-// and keeps (so a reconnect is the same person, and they look the same on every screen).
-// A snapshot of 50 people is about 800 bytes.
+// argument (which machine or seat; a tape is its video id's hash, `tapeKey()`, so every
+// screen finds the same video wherever its own catalogue shelves it, even one loaded before
+// a restock); their look is a number their browser picked once and keeps (so a reconnect is
+// the same person, and they look the same on every screen). A snapshot of 50 people is
+// about 800 bytes.
 //
-//   browser → room   'P' x z yaw state arg look                       11 bytes: me, now
+//   browser → room   'P' x z yaw state arg look                       13 bytes: me, now
 //   room → browser   'S' total n (id x z yaw state arg look age)×n     4 + 16n bytes: everyone
 //   room → browser   'Y' id                                            3 bytes: which id is you
 //
@@ -20,13 +22,13 @@ export const MAX_SNAP = 120; // the most people a snapshot carries (a room holds
 export const POS = 0x50; // 'P'
 export const SNAP = 0x53; // 'S'
 export const YOU = 0x59; // 'Y'
-const POS_BYTES = 11;
+const POS_BYTES = 13;
 const PERSON_BYTES = 16;
 
 /** What someone's doing (the state byte), and what its argument is. */
 export const STATE = {
   BROWSE: 0, // walking about, looking at the shelves
-  HOLD: 1, // holding a tape (arg: its slot)
+  HOLD: 1, // holding a tape (arg: tapeKey(its video id))
   MACHINE: 2, // playing a prize machine (arg: which, arcade.games' order)
   SIT: 3, // on a lounge couch (arg: the seat)
   QUEUE: 4, // at the till
@@ -36,8 +38,20 @@ export const STATE = {
 const cm = (m) => Math.max(-32768, Math.min(32767, Math.round(m * 100)));
 const byteYaw = (yaw) => Math.round(((yaw / (Math.PI * 2)) % 1 + 1) * 256) & 255;
 const u16 = (n) => Math.max(0, Math.min(65535, Math.round(n) || 0));
+const u32 = (n) => Number(n) >>> 0;
 
-/** Me, now, as the 11 bytes sent to the room. */
+/** A tape on the wire: its video id's 32-bit hash (FNV-1a, as util.js's `hash`). */
+export function tapeKey(videoId) {
+  let h = 0x811c9dc5;
+  const s = String(videoId);
+  for (let i = 0; i < s.length; i++) {
+    h ^= s.charCodeAt(i);
+    h = Math.imul(h, 0x01000193);
+  }
+  return h >>> 0;
+}
+
+/** Me, now, as the 13 bytes sent to the room. */
 export function encodePos(x, z, yaw, state = STATE.BROWSE, arg = 0, look = 0) {
   const b = new DataView(new ArrayBuffer(POS_BYTES));
   b.setUint8(0, POS);
@@ -45,8 +59,8 @@ export function encodePos(x, z, yaw, state = STATE.BROWSE, arg = 0, look = 0) {
   b.setInt16(3, cm(z));
   b.setUint8(5, byteYaw(yaw));
   b.setUint8(6, state & 255);
-  b.setUint16(7, u16(arg));
-  b.setUint16(9, u16(look));
+  b.setUint32(7, u32(arg));
+  b.setUint16(11, u16(look));
   return b.buffer;
 }
 
@@ -57,7 +71,7 @@ export function decodePos(buf) {
   if (b.getUint8(0) !== POS) return null;
   const state = b.getUint8(6);
   if (state > STATE.OUT) return null;
-  return { x: b.getInt16(1), z: b.getInt16(3), yaw: b.getUint8(5), state, arg: b.getUint16(7), look: b.getUint16(9) };
+  return { x: b.getInt16(1), z: b.getInt16(3), yaw: b.getUint8(5), state, arg: b.getUint32(7), look: b.getUint16(11) };
 }
 
 /** A snapshot: `people` are { id, x, z, yaw, state, arg, look, age } in the wire's units. */
@@ -75,10 +89,9 @@ export function encodeSnap(total, people) {
     b.setInt16(o + 4, p.z);
     b.setUint8(o + 6, p.yaw);
     b.setUint8(o + 7, p.state);
-    b.setUint16(o + 8, p.arg);
-    b.setUint16(o + 10, p.look);
-    b.setUint16(o + 12, u16(p.age));
-    // (2 bytes spare, for whatever's next)
+    b.setUint32(o + 8, u32(p.arg));
+    b.setUint16(o + 12, p.look);
+    b.setUint16(o + 14, u16(p.age));
   }
   return b.buffer;
 }
@@ -107,9 +120,9 @@ export function decode(buf) {
       z: b.getInt16(o + 4) / 100,
       yaw: (b.getUint8(o + 6) / 256) * Math.PI * 2,
       state: b.getUint8(o + 7),
-      arg: b.getUint16(o + 8),
-      look: b.getUint16(o + 10),
-      age: b.getUint16(o + 12),
+      arg: b.getUint32(o + 8),
+      look: b.getUint16(o + 12),
+      age: b.getUint16(o + 14),
     });
   }
   return { type: 'snap', total: b.getUint16(1), people };

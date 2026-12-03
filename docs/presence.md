@@ -381,7 +381,7 @@ cashier's moose hat now has big felt paddle antlers with tines, as well as the e
 brutalbuster.com and staging, or `?presence` locally. Without a room, or with `?fake`, it
 draws the made-up crowd as before.
 
-- **What each browser sends** (`presence-wire.js`, version 2, 11 bytes, only when it changes):
+- **What each browser sends** (`presence-wire.js`, 13 bytes, only when it changes):
   - where you are, and which way you face (sent once you've turned about 30°);
   - what you're doing: browsing; holding which tape; at which prize machine; on which seat;
     at the till; or outside / in your car (counted, never drawn);
@@ -402,8 +402,8 @@ draws the made-up crowd as before.
   - The monitor's CUSTOMERS counter is the room's count.
 - **Tested locally:**
   - The real Worker room ran under `wrangler dev`, with 35 simulated visitors
-    (`scripts/presence-bots.mjs` with `MIX=1` and `WALK=`, a map of the sales floor's
-    walkable points, so they keep to the aisles).
+    (`scripts/presence-bots.mjs`, which lays out the store it's pointed at from that store's
+    catalogues, so they keep to its aisles and pick up its tapes).
   - Two browsers worked out the same lounge seats and machine players.
   - When the 35 visitors were replaced, the old ones stayed put for 10 s, then dissolved,
     and their shelf gaps filled back in.
@@ -413,23 +413,24 @@ draws the made-up crowd as before.
 - No opting out: everyone in the store is shown.
 - Guests show up, as well as members.
 
-**On staging, behind a switch:** it does nothing for anyone who hasn't asked for it.
-- `?people`: the real people (or `?people&fake`, the made-up crowd; `?people&corner=300`,
-  the prize corner's simulation).
-- Without it, nothing connects to the presence room, no floating lights show, and the
-  Christmas tree stays at the far end of the counter. The tree only moves for the security
-  monitor, which only comes with `?people`.
+**On by default where there's a server** (brutalbuster.com and staging, decided
+2026-12-02): everyone sees the real people, with the counter's security monitor and their
+cars in the lot.
+- `?people=0` turns it all off. With it off, nothing connects to the presence room, and the
+  Christmas tree stays at the far end of the counter (it only moves for the monitor).
+- `?people&fake` shows the made-up crowd; `?people&corner=300` the prize corner's simulation.
+- Without a server (GitHub Pages, `npm run dev`) it's off unless `?people` asks for the
+  made-up crowd; `?people&presence` uses a local room (`wrangler dev`).
 
-**Gaps, to address separately:**
-- More than 200 people at once: a room holds 200 sockets. Past that, people need spreading
-  over more rooms (see "Scaling past one room"). Until then, the 201st is turned away and
-  sees nobody, though the store still works.
-- Tapes are sent by shelf slot number. After a restock, someone who loaded the store before
-  it keeps the old layout until they reload, so other screens could show the wrong cover in
-  their hands (and a gap in the wrong place). Sending the tape's id instead would fix this.
-- Other customers' cars have no colliders yet: you can walk through them. Each stall's
-  collider would come and go with its car, and the decorative cars the customers' cars
-  replace need theirs taken away.
+**Gaps:**
+- *Open:* more than 200 people at once. A room holds 200 sockets; past that, people need
+  spreading over more rooms (see "Scaling past one room"). Until then, the 201st is turned
+  away and sees nobody, though the store still works.
+- *Fixed:* tapes go over the wire as their video id's hash (`tapeKey()`, wire format with a
+  32-bit argument: 13 bytes up), not a shelf slot, so a store a restock apart finds the same
+  video, or shows them empty-handed if it hasn't got it.
+- *Fixed:* customers' cars are solid. Each stall's footprint is in the store's colliders
+  while a car's in it (`LotCars`, tested), and the decorative lot cars' go with them.
 
 ## Performance (measured, 2026-12-02)
 
