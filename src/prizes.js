@@ -75,7 +75,7 @@ export function buildPrizeCorner({ root, B, mat, plan, colliders, boards = [], t
   const startX = door.x + door.width / 2 + 0.62;
   const room = counterFront - 0.12 - (startX - 0.23);
   const n = Math.max(0, Math.min(GACHA_THEMES.length, Math.floor(room / GACHA.SPACING)));
-  // (EXPLORATORY: spread as far apart as the row allows, up to 56 cm, for elbow room)
+  // (spread as far apart as the row allows, up to 56 cm, for elbow room)
   const spacing = n > 1 ? Math.min(0.56, (counterFront - 0.12 - GACHA.W / 2 - startX) / (n - 1)) : GACHA.SPACING;
   const zRow = D / 2 - 0.36;
   const capsules = [];

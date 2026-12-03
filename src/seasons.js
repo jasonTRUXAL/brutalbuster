@@ -101,8 +101,8 @@ export function buildSeason({ root, plan, season, colliders, dropBox }) {
     const nookX = (dropBox.x + 0.3 + door.x - door.width / 2 - 0.19) / 2;
     pumpkin(nookX, 0, z - 0.3, 0.13);
     pumpkin(dropBox.x - 0.12, 1.1, z - 0.42, 0.11);
-    pumpkin(front + 0.12, counterTop, counter.zMax - 1.4, 0.12, -Math.PI / 2);
-    pumpkin(front + 0.14, counterTop, counter.zMax - 1.7, 0.09, -Math.PI / 2);
+    pumpkin(front + 0.12, counterTop, counter.zMax - 0.7, 0.12, -Math.PI / 2); // (on the counter, between the till and the door end)
+    pumpkin(front + 0.14, counterTop, counter.zMax - 0.98, 0.09, -Math.PI / 2);
     // carved faces, glowing (one texture, one draw call)
     const faceTex = toTexture(jackCanvas());
     const faceMat = new THREE.MeshBasicMaterial({ map: faceTex, transparent: true, toneMapped: false, depthWrite: false });

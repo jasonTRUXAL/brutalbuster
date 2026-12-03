@@ -120,7 +120,7 @@ function sofa(B, m, mm, len, depth, throws, seat0) {
   const arm = 0.18;
   const backD = 0.22;
   const feetH = 0.07;
-  const baseH = 0.22; // (EXPLORATORY: was 0.3; low enough for a seated shopper's feet to reach the floor. Your seated eye height is DIM.SEATED_EYE, so the view's unchanged)
+  const baseH = 0.22; // (low enough to sit on; your seated eye height is DIM.SEATED_EYE, not the cushion's)
   const seatY = feetH + baseH;
   for (const sx of [-1, 1]) for (const sz of [-1, 1]) B.boxAt(m.woodDark, mm, sx * (len / 2 - 0.08), feetH / 2, sz * (depth / 2 - 0.08), 0.06, feetH, 0.06);
   B.boxAt(m.fabric, mm, 0, feetH + baseH / 2, 0, len, baseH, depth);
