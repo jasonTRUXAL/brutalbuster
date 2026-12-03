@@ -1,45 +1,41 @@
-// Pretend visitors for the presence room (EXPLORATORY: docs/presence.md). Opens N WebSockets
-// to /api/presence, walks each one round the sales floor like a person browsing (walk a
-// few seconds, stand a while, sometimes stand a long time: watching the lounge's tape), and
-// counts what goes each way. The counts are what Cloudflare would bill: every message *in*
-// to the room is 1/20 of a request, messages out are free.
+// Pretend visitors for the presence room (docs/presence.md). Opens N WebSockets to
+// /api/presence and has each do what people do in the store, and counts what goes each
+// way. The counts are what Cloudflare would bill: every message *in* to the room is 1/20
+// of a request, messages out are free.
 //
 //   node scripts/presence-bots.mjs [url] [bots] [seconds] [moving]
-//   e.g. node scripts/presence-bots.mjs ws://localhost:8788/api/presence 30 60 0.4
+//   e.g. node scripts/presence-bots.mjs wss://staging.brutalbuster.com/api/presence 25 300 0.4
+//        node scripts/presence-bots.mjs ws://localhost:8789/api/presence 30 60 0.4
 //
-// `moving` is the share of the time a bot spends walking (0..1). With MIX=1 they do what
-// people do, too: the first few sit on the couches, play the prize machines (4 capsule
-// machines, Moose Droppings) and queue at the till, and some of the rest pick a tape up
-// now and then (SLOTS: how many slots the store has; HOLD: a list of slots to take, to put
-// the gaps where you're looking). Each bot keeps a look of its own (their colours, on screen).
-// WALK: a JSON file of the sales floor's walkable points ({ pts: [[x, z, slot]], nb }: the
-// tape by each point, and each point's neighbours), so they keep to the aisles and take a
-// tape from the shelf they're standing at.
-// On staging (wss://staging.brutalbuster.com/api/presence), its sign-in is passed with the
-// service token in .env.staging (scripts/staging-access.mjs).
-import fs from 'node:fs';
-import { TICK, STATE, decode, encodePos } from '../src/presence-wire.js';
+// `moving` is the share of the time a bot spends walking (0..1).
+//
+// The store's own layout: the script fetches that store's catalogues (catalog.json,
+// streams.json, from the same address) and lays the store out as the game does
+// (layout.js), so the bots walk its aisles (a grid of the sales floor's open floor, kept
+// clear of the shelves) and pick up tapes from the shelf they're standing at. MIX=0 makes
+// them only walk and stand (no jobs, no tapes). With MIX on (the default), the first few
+// have jobs: sitting on the couches (one sat down when it was full), playing the prize
+// machines (two at the first capsule machine) and queuing at the till. Each bot keeps a
+// look of its own (its colours, on screen). If the catalogues can't be had, they walk
+// within RANGE metres of the middle instead (through the shelves: they're not players).
+//
+// On staging, its sign-in is passed with the service token in .env.staging
+// (scripts/staging-access.mjs).
+import { TICK, STATE, decode, encodePos, tapeKey } from '../src/presence-wire.js';
+import { normalizeCatalog, addArea, AREAS } from '../src/catalog.js';
+import { planStore, slotMatrix } from '../src/layout.js';
+import { DIM } from '../src/config.js';
 import { accessFor } from './staging-access.mjs';
+import * as THREE from 'three';
 
-const [url = 'ws://localhost:8788/api/presence', bots = '20', seconds = '60', movingArg = '0.4'] = process.argv.slice(2);
+const [url = 'ws://localhost:8789/api/presence', bots = '20', seconds = '60', movingArg = '0.4'] = process.argv.slice(2);
 const N = Number(bots);
 const T = Number(seconds);
 const moving = Number(movingArg);
-
-let up = 0;
-let upBytes = 0;
-let down = 0;
-let downBytes = 0;
-let lastTotal = 0;
-let maxShown = 0;
-const sockets = [];
-const R = Number(process.env.RANGE || 8); // metres either side of the middle the bots keep to
-const MIX = process.env.MIX === '1';
-const SLOTS = Number(process.env.SLOTS || 200);
-const HOLD = (process.env.HOLD || '').split(',').filter(Boolean).map(Number);
-const WALK = process.env.WALK ? JSON.parse(fs.readFileSync(process.env.WALK, 'utf8')) : null;
-// the first bots' jobs, with MIX: seats 0-5 (one of each, then a second wanting seat 4), the
-// machines (two at the first capsule machine), and the till
+const MIX = process.env.MIX !== '0';
+const R = Number(process.env.RANGE || 4); // (without a map: metres either side of the middle)
+// the first bots' jobs: seats 0-5 (one of each, then a second wanting seat 4), the machines
+// (two at the first capsule machine), and the till
 const JOBS = [
   ...[1, 4, 0, 3, 5, 4].map((arg) => ({ state: STATE.SIT, arg })),
   ...[0, 0, 1, 2, 3, 4].map((arg) => ({ state: STATE.MACHINE, arg })),
@@ -49,24 +45,95 @@ const JOBS = [
 let seed = 7;
 const rand = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
 
+/**
+ * The sales floor's walkable points, on a half-metre grid kept clear of the shelves (the
+ * plan's colliders, a body's width out), each with its neighbours and the tape nearest
+ * it (within a metre), or null if the store's catalogues can't be had.
+ */
+async function walkMap() {
+  const site = new URL(url.replace(/^ws/, 'http'));
+  site.pathname = '/';
+  const get = async (file) => {
+    const u = new URL(file, site).href;
+    const res = await fetch(u, { headers: { ...accessFor(u), connection: 'close' } });
+    if (!res.ok) throw new Error(`${file}: ${res.status}`);
+    return res.json();
+  };
+  let plan;
+  try {
+    const catalog = normalizeCatalog(await get('catalog.json'));
+    for (const area of AREAS) addArea(catalog, area, await get(area.file).catch(() => ({ videos: [] })));
+    plan = planStore(catalog);
+  } catch (err) {
+    console.warn(`(no floor map: ${err.message}; walking within ${R} m of the middle)`);
+    return null;
+  }
+  const r = DIM.RADIUS + 0.05;
+  const free = (x, z) => !plan.colliders.some((c) => x > c.minX - r && x < c.maxX + r && z > c.minZ - r && z < c.maxZ + r);
+  const step = 0.5;
+  const pts = [];
+  const at = new Map();
+  for (let x = -plan.W / 2 + 0.5; x < plan.W / 2 - 0.4; x += step) {
+    for (let z = -plan.D / 2 + 0.5; z < plan.D / 2 - 3.4; z += step) {
+      // (not the doorway's strip at the front: nobody idles there)
+      if (!free(x, z)) continue;
+      at.set(`${x.toFixed(2)},${z.toFixed(2)}`, pts.length);
+      pts.push({ x, z, tape: null });
+    }
+  }
+  // the tape nearest each point, on the sales floor's open shelves
+  const m = new THREE.Matrix4();
+  const v = new THREE.Vector3();
+  const tapes = plan.slots.filter((s) => s.face && !s.box && s.face.room === 'main').map((s) => (v.setFromMatrixPosition(slotMatrix(s, m)), { x: v.x, z: v.z, key: tapeKey(s.video.id) }));
+  for (const p of pts) {
+    let best = 1.0;
+    for (const t of tapes) {
+      const d = Math.hypot(t.x - p.x, t.z - p.z);
+      if (d < best) [best, p.tape] = [d, t.key];
+    }
+  }
+  const nb = pts.map(({ x, z }) => {
+    const out = [];
+    for (const dx of [-step, 0, step]) {
+      for (const dz of [-step, 0, step]) {
+        const k = at.get(`${(x + dx).toFixed(2)},${(z + dz).toFixed(2)}`);
+        if ((dx || dz) && k !== undefined && free(x + dx / 2, z + dz / 2)) out.push(k);
+      }
+    }
+    return out;
+  });
+  console.log(`(floor map: ${pts.length} points, ${pts.filter((p) => p.tape !== null).length} by a shelf, from ${site.host})`);
+  return { pts, nb };
+}
+
+const map = await walkMap();
+
+let up = 0;
+let upBytes = 0;
+let down = 0;
+let downBytes = 0;
+let lastTotal = 0;
+let maxShown = 0;
+const sockets = [];
+
 for (let i = 0; i < N; i++) {
   // (Node's WebSocket takes headers: the token, for staging only)
   const ws = new WebSocket(url, { headers: accessFor(url.replace(/^ws/, 'http')) });
   ws.binaryType = 'arraybuffer';
   const bot = { ws, x: (rand() * 2 - 1) * R * 0.8, z: (rand() * 2 - 1) * R * 0.8, yaw: rand() * 6.28, walking: false, until: 0, clock: 0, sent: false, look: 1 + Math.floor(rand() * 65534), job: MIX ? JOBS[i] : null, state: STATE.BROWSE, arg: 0 };
   if (bot.job) Object.assign(bot, bot.job);
-  if (WALK) {
-    bot.at = Math.floor(rand() * WALK.pts.length);
-    [bot.x, bot.z] = WALK.pts[bot.at];
+  if (map) {
+    bot.at = Math.floor(rand() * map.pts.length);
+    ({ x: bot.x, z: bot.z } = map.pts[bot.at]);
   }
   ws.onmessage = (e) => {
     if (typeof e.data === 'string') return;
     down++;
     downBytes += e.data.byteLength;
-    const m = decode(e.data);
-    if (m?.type === 'snap') {
-      lastTotal = m.total;
-      maxShown = Math.max(maxShown, m.people.length);
+    const msg = decode(e.data);
+    if (msg?.type === 'snap') {
+      lastTotal = msg.total;
+      maxShown = Math.max(maxShown, msg.people.length);
     }
   };
   ws.onerror = () => {};
@@ -84,31 +151,29 @@ const timer = setInterval(() => {
       b.walking = !b.job && rand() < moving;
       b.until = t + (b.walking ? 2 + rand() * 4 : rand() < 0.15 ? 30 + rand() * 60 : 3 + rand() * 8);
       if (b.walking) b.yaw = rand() * 6.28;
-      // (standing at a shelf, a tape in their hands now and then)
+      // (standing at a shelf, the tape nearest in their hands now and then)
       if (MIX && !b.job) {
-        const holding = !b.walking && rand() < 0.5;
-        const by = WALK ? WALK.pts[b.at][2] : -1;
-        const slot = HOLD.length ? HOLD[sockets.indexOf(b) % HOLD.length] : by >= 0 ? by : WALK ? -1 : Math.floor(rand() * SLOTS);
-        Object.assign(b, holding && slot >= 0 ? { state: STATE.HOLD, arg: slot } : { state: STATE.BROWSE, arg: 0 });
+        const tape = map && !b.walking && rand() < 0.5 ? map.pts[b.at].tape : null;
+        Object.assign(b, tape !== null ? { state: STATE.HOLD, arg: tape } : { state: STATE.BROWSE, arg: 0 });
         b.sent = false;
       }
     }
     let moved = !b.sent;
-    if (b.walking && WALK) {
+    if (b.walking && map) {
       // along the aisles: on to a neighbouring point (not straight back), and the next
       if (b.next === undefined) {
-        const nb = WALK.nb[b.at].filter((k) => k !== b.prev);
+        const nb = map.nb[b.at].filter((k) => k !== b.prev);
         b.next = nb.length ? nb[Math.floor(rand() * nb.length)] : b.prev ?? b.at;
       }
-      const [tx, tz] = WALK.pts[b.next];
+      const { x: tx, z: tz } = map.pts[b.next];
       const d = Math.hypot(tx - b.x, tz - b.z);
-      const step = Math.min(d, 1.2 * dt);
+      const stride = Math.min(d, 1.2 * dt);
       if (d > 1e-6) {
         b.yaw = Math.atan2(tx - b.x, tz - b.z);
-        b.x += ((tx - b.x) / d) * step;
-        b.z += ((tz - b.z) / d) * step;
+        b.x += ((tx - b.x) / d) * stride;
+        b.z += ((tz - b.z) / d) * stride;
       }
-      if (d <= step + 1e-6) {
+      if (d <= stride + 1e-6) {
         b.prev = b.at;
         b.at = b.next;
         b.next = undefined;
@@ -121,11 +186,12 @@ const timer = setInterval(() => {
     }
     b.clock += dt;
     if (moved && b.clock >= TICK) {
-      b.ws.send(encodePos(b.x, b.z, b.yaw, b.state, b.arg, b.look));
+      const msg = encodePos(b.x, b.z, b.yaw, b.state, b.arg, b.look);
+      b.ws.send(msg);
       b.sent = true;
       b.clock = 0;
       up++;
-      upBytes += 11;
+      upBytes += msg.byteLength;
     }
   }
   if (t >= T) {
