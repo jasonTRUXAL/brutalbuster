@@ -167,7 +167,7 @@ async function main() {
   const today = dayNumber();
   const pools = prizePools(prizeStock, dateOf(today));
   const feature = featureFor(catalog.videos); // tonight's film at the drive-in
-  const store = buildStore(scene, plan, catalog, { season, phase: timeParam || phaseFor(new Date()), boards, tryBoard: admin ? tryBoard() : null, droppingsPool: pools.droppings, feature });
+  const store = buildStore(scene, plan, catalog, { cctv: params.has('people'), season, phase: timeParam || phaseFor(new Date()), boards, tryBoard: admin ? tryBoard() : null, droppingsPool: pools.droppings, feature });
   mark('store built');
   // each capsule machine's label is its set's, and the Moose Droppings backdrop the day's (rewards.js backdropFor)
   const art = {
@@ -276,6 +276,7 @@ async function main() {
   // (membership.js), the prizes, the car and the front door's keys: kept with a member's
   // Twitch account, or for a guest only until the browser closes (account.js).
   const account = await accountFile;
+  const presenceOn = params.has('presence') || (params.has('people') && account.available && !params.has('fake') && !params.has('corner'));
   if (people) {
     // the made-up crowd, with a player's spot at each prize machine (crouched at a capsule
     // machine, standing at the drop board: where your own camera goes to play)
@@ -288,7 +289,7 @@ async function main() {
     // staging, or ?presence locally); else, or with ?fake, a made-up crowd. (`?corner=300`:
     // the prize corner's simulation, 300 playing the capsule machines)
     const sim = Number(params.get('corner')) || 0;
-    peopleLive = (account.available || params.has('presence')) && !params.has('fake') && !sim;
+    peopleLive = presenceOn && !sim;
     if (peopleLive) {
       people.follow(presence, [cashier(store.register)], machines);
       presence.lights = false;
@@ -299,8 +300,9 @@ async function main() {
     lotCars.set(people.people.map((p) => p.id));
   }
   const { storage } = account;
-  // (only where there's an API to talk to: brutalbuster.com and staging, or ?presence locally)
-  if (account.available || params.has('presence')) {
+  // (only with ?people, where there's an API to talk to: brutalbuster.com and staging; or
+  // ?presence locally, which without ?people draws everyone as floating lights)
+  if (presenceOn) {
     const ws = new URL('api/presence', location.href);
     ws.protocol = ws.protocol === 'https:' ? 'wss:' : 'ws:';
     presence.connect(ws.href);

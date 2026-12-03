@@ -408,13 +408,28 @@ draws the made-up crowd as before.
   - When the 35 visitors were replaced, the old ones stayed put for 10 s, then dissolved,
     and their shelf gaps filled back in.
 
-**Not done yet:**
-- Moving between rooms of 200: past one room, see "Scaling past one room".
-- The slot numbers assume everyone has the same catalogue. After a restock, someone who
-  loaded the store before it keeps the old layout until they reload, so their tapes (and
-  gaps) could show the wrong cover on other screens. Sending the tape's id instead would
-  fix that.
-- The lot cars' colliders.
+**Decided (2026-12-02):**
+- The free Cloudflare plan.
+- No opting out: everyone in the store is shown.
+- Guests show up, as well as members.
+
+**On staging, behind a switch:** it does nothing for anyone who hasn't asked for it.
+- `?people`: the real people (or `?people&fake`, the made-up crowd; `?people&corner=300`,
+  the prize corner's simulation).
+- Without it, nothing connects to the presence room, no floating lights show, and the
+  Christmas tree stays at the far end of the counter. The tree only moves for the security
+  monitor, which only comes with `?people`.
+
+**Gaps, to address separately:**
+- More than 200 people at once: a room holds 200 sockets. Past that, people need spreading
+  over more rooms (see "Scaling past one room"). Until then, the 201st is turned away and
+  sees nobody, though the store still works.
+- Tapes are sent by shelf slot number. After a restock, someone who loaded the store before
+  it keeps the old layout until they reload, so other screens could show the wrong cover in
+  their hands (and a gap in the wrong place). Sending the tape's id instead would fix this.
+- Other customers' cars have no colliders yet: you can walk through them. Each stall's
+  collider would come and go with its car, and the decorative cars the customers' cars
+  replace need theirs taken away.
 
 ## Performance (measured, 2026-12-02)
 
