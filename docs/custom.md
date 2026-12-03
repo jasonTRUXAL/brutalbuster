@@ -1,7 +1,34 @@
 # Your own prizes, games, boards, backdrops and radio
 
-Everything here is made in **admin mode** on **staging.brutalbuster.com** (sign in with
-Twitch, press **Ctrl+Shift+A**), tried there, then published to brutalbuster.com.
+Everything here is made in **admin mode** (sign in with Twitch, press **Ctrl+Shift+A**),
+on brutalbuster.com as a draft, or on staging.brutalbuster.com and published from there into
+brutalbuster.com's draft. Players see a draft once an owner or admin approves it.
+
+## Staff
+
+Admin mode is only for staff (`src/roles.js`); for anyone else, Ctrl+Shift+A does nothing.
+
+| | Content (prizes, games, boards, radio) | Approve the draft | Testing tab | Add or remove mods | Add or remove admins |
+|---|---|---|---|---|---|
+| **Owner** (`ADMINS` in `wrangler.jsonc`) | ✓ | ✓ | ✓ | ✓ | ✓ |
+| **Admin** | ✓ | ✓ | ✓ | ✓ | |
+| **Mod** | ✓ (as a draft) | | | | |
+
+Owners and admins add people in the **Staff** tab by their Twitch name (they needn't have
+signed in yet); it takes effect the next time the store loads for them. Each store
+(brutalbuster.com, staging) has its own list. On staging everyone who gets past Cloudflare
+Access is an owner.
+
+## Drafts (brutalbuster.com)
+
+On brutalbuster.com every change goes into the **draft**, made from the live content the
+first time. A bar over the tabs says what's in it (how many changes, who started it, who
+changed it last). **Preview it in the store** reloads the store built from the draft, in
+your browser only (prizes won while previewing still come from the live sets). An owner or
+admin can **Approve** it (press twice: it replaces the live content, and players see it on
+their next visit) or **Discard** it. A prize deleted outright in a draft is taken out of
+players' collections only when the draft is approved. Every approval and discard is logged
+(the `draft_log` table).
 
 ## Prizes
 
@@ -90,10 +117,11 @@ minute): they're only downloaded when the radio's first turned on. An empty list
 
 ## Store
 
-**Store** tab: the car radio, every file uploaded, and **Publish to brutalbuster.com**
-(press twice): everything here (prizes, sets, games, boards, backdrops, radio) goes to the
-live store, which players see on their next visit. A prize deleted outright here is taken
-out of brutalbuster.com's players' collections too.
+**Store** tab: the car radio and every file uploaded. On staging, for owners and admins,
+also **Publish to brutalbuster.com's draft** (press twice): everything here (prizes, sets,
+games, boards, backdrops, radio) replaces brutalbuster.com's draft, for an owner or admin to
+approve there; and **Copy from brutalbuster.com**, which replaces staging's content with what
+brutalbuster.com's players have now, to work from.
 
 ## Where there's no server: custom.json
 

@@ -7,23 +7,19 @@
 // Droppings drops are decided here (with this server's dice), lounge watching can't add up
 // to more than the time that's passed, the day (for the visit and streak) is the member's
 // own time zone, which may only change once a week, and admin mode's Testing tab works
-// only for ADMINS (a var: Twitch user ids, or * for everyone, as on staging).
+// only for owners and admins (src/roles.js, worker/staff.js).
 import { Membership, validZone } from '../src/membership.js';
 import { Collection, prizeContent, prizePools } from '../src/rewards.js';
 import { act, ACTIONS, MAX_WATCH } from '../src/economy.js';
 import { boardOn, createWorld, dateOf } from '../src/droppings-physics.js';
 import { json } from './http.js';
+import { can } from '../src/roles.js';
+import { roleOf } from './staff.js';
 import { contentVersion, liveContent } from './content.js';
 
 const MAX_ACTIONS = 20;
 const ZONE_HOLD = 7 * 86400000; // how long before the time zone can change again
 const CONTENT_TTL = 300000; // custom.json and the board days, re-read every 5 minutes
-
-/** True if `user` may use admin mode's Testing tab here. */
-export function isAdmin(env, user) {
-  const list = String(env.ADMINS || '').split(',').map((s) => s.trim()).filter(Boolean);
-  return list.includes('*') || list.includes(String(user.id));
-}
 
 /** A member's card and collection as the browser keeps them ({ 'bb.member': json, 'bb.prizes': json }), or {}. */
 export async function savedEconomy(env, userId) {
@@ -93,7 +89,8 @@ export async function actions(request, url, env, user) {
   const list = Array.isArray(body?.actions) ? body.actions : null;
   if (!list?.length || list.length > MAX_ACTIONS) return json({ error: `Send 1 to ${MAX_ACTIONS} actions` }, 400);
   const store = await storeContent(env, url);
-  const admin = isAdmin(env, user);
+  // (the Testing tab's ops: owners and admins; asked only when one's sent)
+  const admin = list.some((a) => a?.type === 'admin') && can(await roleOf(env, user), 'testing');
 
   // (two tabs at once: whoever saves second starts again from the first one's result)
   for (let attempt = 0; attempt < 4; attempt++) {

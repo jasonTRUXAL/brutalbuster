@@ -8,8 +8,9 @@
 //   POST /api/auth/logout     sign out (this browser)
 //   PUT  /api/save            save progress: { set: { key: value }, remove: [key] } (the car, the front door)
 //   POST /api/act             tokens and prizes: the game's actions, decided here (economy.js)
-//   …/api/custom, /api/publish, /api/media, /media/*: the store's own content (content.js)
-//   …/api/admin/*: admin mode's records of it (catalog.js)
+//   …/api/custom, /api/publish, /api/pull, /api/media, /media/*: the store's own content (content.js)
+//   …/api/admin/staff: owners, admins and mods (staff.js)
+//   …/api/admin/*: admin mode's records of the content, and its draft (catalog.js)
 //   GET  /api/presence        a WebSocket to a room of who else is in the store (presence.js)
 //   GET  /api/presence/rooms  how many are in each room
 //
@@ -21,10 +22,11 @@
 // The membership card comes from Twitch (twitch.js): asked at sign-in, and again once a day.
 import { checkSave } from '../src/saves.js';
 import { cookie, json, parseCookies, randomId, safeReturn, sha256 } from './http.js';
-import { actions, isAdmin, savedEconomy } from './economy.js';
+import { actions, savedEconomy } from './economy.js';
+import { roleOf, staff } from './staff.js';
 import { SCOPES, membership, refreshed, sealRefresh } from './twitch.js';
-import { getContent, listMedia, publish, serveMedia, upload } from './content.js';
-import { catalog, purge } from './catalog.js';
+import { getContent, listMedia, publish, pull, serveMedia, upload } from './content.js';
+import { catalog } from './catalog.js';
 import { memberNumber } from '../src/membership.js';
 
 export { PresenceRoom } from './presence.js';
@@ -72,7 +74,9 @@ async function route(request, url, env, ctx) {
     case '/api/custom':
       return m === 'GET' ? getContent(url, env, (await session(request, env))?.user) : notAllowed();
     case '/api/publish':
-      return m === 'POST' ? jsonOnly(request) || publish(env, (await session(request, env))?.user, purge) : notAllowed();
+      return m === 'POST' ? jsonOnly(request) || publish(env, (await session(request, env))?.user) : notAllowed();
+    case '/api/pull':
+      return m === 'POST' ? jsonOnly(request) || pull(env, (await session(request, env))?.user) : notAllowed();
     case '/api/media': {
       const s = await session(request, env);
       if (m === 'GET') return listMedia(env, s?.user);
@@ -84,7 +88,9 @@ async function route(request, url, env, ctx) {
       if (url.pathname.startsWith('/api/admin/')) {
         if (m !== 'GET' && m !== 'DELETE' && jsonOnly(request)) return jsonOnly(request);
         // (a DELETE has no body; it can't come from another site's form, and the session cookie is SameSite)
-        return catalog(request, url, env, (await session(request, env))?.user);
+        const user = (await session(request, env))?.user;
+        if (!user) return json({ error: 'Not signed in' }, 401);
+        return url.pathname === '/api/admin/staff' || url.pathname.startsWith('/api/admin/staff/') ? staff(request, url, env, user) : catalog(request, url, env, user);
       }
       return json({ error: 'Not found' }, 404);
   }
@@ -140,7 +146,8 @@ async function me(request, env, ctx) {
       login: u.login,
       name: u.display_name,
       avatar: u.avatar,
-      admin: isAdmin(env, u),
+      // admin mode: owner, admin or mod (src/roles.js), or null
+      role: await roleOf(env, u),
       // the membership card: member since they followed (or, if they don't, since they signed in here)
       since: u.followed_at || u.created_at,
       following: Boolean(u.followed_at),

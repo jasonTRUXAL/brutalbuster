@@ -9,7 +9,6 @@ import { Collection, PRICES, prizeContent, prizePools, FILLER_PRIZES, FILLER_SET
 import { act, ACTIONS, ADMIN_OPS, MAX_WATCH } from '../../src/economy.js';
 import { BOARD, DROP_STEP, boardFor, boardDays, boardOn, createWorld, dateOf, dayNumber, drop, simulateDrop, step } from '../../src/droppings-physics.js';
 import { rng } from '../../src/util.js';
-import { isAdmin } from '../../worker/economy.js';
 
 const memoryStorage = () => {
   const m = new Map();
@@ -169,8 +168,4 @@ test('admin mode\'s Testing tab: admins only', () => {
   assert.equal(admin.member.state.visits, 1);
   assert.equal(member.state.tokens, 0);
   assert.ok(ACTIONS.includes('play') && ADMIN_OPS.includes('resetCard'));
-  assert.equal(isAdmin({ ADMINS: '25121723, 42' }, { id: '42' }), true);
-  assert.equal(isAdmin({ ADMINS: '25121723' }, { id: '42' }), false);
-  assert.equal(isAdmin({ ADMINS: '*' }, { id: '42' }), true);
-  assert.equal(isAdmin({}, { id: '42' }), false);
 });

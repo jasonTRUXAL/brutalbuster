@@ -1029,6 +1029,10 @@ body.drag-look #crosshair { display: none; }
 
 /* ------------------------------------------------------------ admin: the store's own content (admin-content.js) */
 .ce-toast { margin: 0 18px 8px; font-size: 0.92rem; }
+/* the draft bar (a store with drafts: admin-content.js draftBar) */
+.ce-draft { margin: 0 18px 8px; padding: 8px 12px; border: 1px dashed #f2c200; border-radius: 6px; font-size: 0.92rem; }
+.ce-draft p { margin: 0 0 6px; }
+.ce-draft p:last-child { margin: 0; }
 .ce-toast .ok { color: #3ddc84; }
 .ce-toast .bad, .ce-notes .bad, .bad { color: #ff6b6b; }
 .warn { color: var(--yellow); }
