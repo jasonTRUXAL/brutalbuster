@@ -470,7 +470,7 @@ export class ContentEditor {
     const art = droppings ? set.backsplash : set.label;
     el.innerHTML = `<div class="gm-card">
         <div class="gm-art ce-${droppings ? 'backsplash' : 'label'}"${art ? ` style="background-image:url(${esc(customUrl(art))})"` : ''}>${art ? '' : '<span>The store’s own art</span>'}</div>
-        <div><b>${esc(set.name)}</b> <span class="pz-type">${PLURAL[set.type]}</span>${set.builtIn ? ' <span class="ce-hint">(the store’s own)</span>' : ''}
+        <div><b>${esc(set.name)}</b> <span class="pz-type">${PLURAL[set.type]}</span>
           <p class="ce-hint">It gives:</p><div class="pz-items gm-gives"></div>
           ${droppings ? '<p class="ce-hint">And the jackpot:</p><div class="pz-items gm-jackpot"></div>' : ''}
           ${droppings && draft.backsplash && !set.backsplash ? '<p class="warn">This set has no backdrop of its own: the day’s is used.</p>' : ''}

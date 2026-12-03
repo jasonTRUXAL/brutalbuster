@@ -107,6 +107,7 @@ function play(member, collection, a, ctx) {
   if (!(machine in MACHINES)) return { error: 'No such machine' };
   const droppings = machine === 'droppings';
   let pool = ctx.pools(dayNumber(new Date(now)))[machine];
+  if (!pool?.regular.length) return { error: 'This machine’s empty.' };
   let landed = null;
   let seed;
   if (droppings) {
@@ -121,6 +122,7 @@ function play(member, collection, a, ctx) {
     landed = simulateDrop(board, aim, seed, ctx.world?.(day));
     // (never, on a checked board: nothing's charged, and they can drop again)
     if (!landed) return { error: 'It bounced out! Have another go.' };
+    if (!pool?.regular.length) return { error: 'This machine’s empty.' };
     landed.prize = slotPrizes(pool, board.slots, board.day)[landed.index];
   }
   const price = PRICES[droppings ? 'droppings' : 'gacha'];
