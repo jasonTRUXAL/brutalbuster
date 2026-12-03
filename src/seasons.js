@@ -1,8 +1,9 @@
 // Seasonal decorations, put up by the calendar (calendar.js): Halloween in October, the
 // winter holidays from December to Twelfth Night, Valentine's in early February. Each is
 // a few batched props plus one instanced string of twinkling lights, so a season costs
-// a handful of draw calls. All of it sits round the shop front and the counter, where
-// it's in nobody's way.
+// a handful of draw calls. All of it sits round the shop front, the counter, the endcaps'
+// tops and up by the ceiling, where it's in nobody's way. The door wreaths are built into
+// the door leaves (`doors.leaves` from store.js), so they swing open with them.
 import * as THREE from 'three';
 import { DIM, BRAND } from './config.js';
 import { Batcher, signPlane } from './fixtures.js';
@@ -20,7 +21,7 @@ const THEMES = {
  * Put up `season`'s decorations under `root`, adding any footprints to `colliders`.
  * Returns { group, update(dt, t) } (the twinkle, falling snow), or null for no season.
  */
-export function buildSeason({ root, plan, season, colliders, dropBox, cctv = false }) {
+export function buildSeason({ root, plan, season, colliders, dropBox, doors = null, cctv = false }) {
   const theme = THEMES[season];
   if (!theme) return null;
   const { W, D, door, counter } = plan;
@@ -147,12 +148,70 @@ export function buildSeason({ root, plan, season, colliders, dropBox, cctv = fal
     const star = new THREE.SphereGeometry(0.07, 4, 2); // (a diamond: an octahedron, indexed like the rest of the batch)
     star.translate(tx, counterTop + 2.16 * k, tz);
     B.add(glow('#ffe27a'), star);
-    // a wreath on each door leaf
-    for (const dx of [-door.width / 4, door.width / 4]) {
-      const wreath = new THREE.TorusGeometry(0.17, 0.05, 8, 18);
-      wreath.translate(door.x + dx, 1.55, z - 0.06);
-      B.add(paint('#1f6b3a'), wreath);
-      B.box(paint('#d6262b'), door.x + dx, 1.4, z - 0.09, 0.1, 0.07, 0.03);
+    // presents round the tree's pot (along the counter's back piece, or along the counter)
+    const gifts = cctv
+      ? [[tx - 0.16, tz + 0.2, 0.15, 0.12, 0.13, '#2a5db0', '#ffd34d', 0.3], [tx + 0.17, tz - 0.22, 0.12, 0.16, 0.12, '#f2f2f2', '#d0202a', -0.2], [tx + 0.12, tz + 0.2, 0.1, 0.08, 0.1, '#1f7a3a', '#f2f2f2', 0.6]]
+      : [[tx - 0.3, tz + 0.04, 0.16, 0.13, 0.14, '#2a5db0', '#ffd34d', 0.25], [tx + 0.29, tz - 0.06, 0.13, 0.17, 0.13, '#f2f2f2', '#d0202a', -0.3], [tx + 0.47, tz + 0.08, 0.11, 0.09, 0.11, '#1f7a3a', '#f2f2f2', 0.5]];
+    for (const [gx, gz, w, h, d, c, ribbon, yaw] of gifts) gift(B, paintMat, gx, counterTop, gz, w, h, d, c, ribbon, yaw);
+
+    // the strings of lights along the window and the counter ride on garland (following the
+    // bulbs' scallops, just under them)
+    const cg = [];
+    for (let zz = counter.zMin + 0.08; zz <= counter.zMax - 0.08; zz += 0.05) cg.push([front - 0.035, 0.965 - 0.04 * Math.abs(Math.sin(zz * 3)), zz]);
+    garland(B, paintMat, cg, rng(31));
+    const wg = [];
+    for (let x = -W / 2 + 0.15; x <= W / 2 - 0.15; x += 0.05) wg.push([x, head - 0.035 - 0.06 * Math.abs(Math.sin(x * 2.2)), z - 0.09]);
+    garland(B, paintMat, wg, rng(32));
+
+    // garland swagged across the top of each endcap that faces the door, a bow where it's
+    // hung, a few lights and a candy cane hooked on one end
+    const er = rng(1224);
+    plan.faces.filter((f) => f.kind === 'endcap' && f.n.z > 0.5).forEach((f, i) => {
+      const at = (a, y) => [f.origin.x + f.t.x * a, y, f.origin.z + 0.04];
+      const L = f.length;
+      const top = DIM.UNIT_H + 0.005;
+      const pts = [];
+      for (let a = 0.03; a <= L - 0.03 + 1e-6; a += (L - 0.06) / 24) pts.push(at(a, top - 0.085 * Math.abs(Math.sin((a / L) * Math.PI * 2))));
+      garland(B, paintMat, pts, er);
+      for (const a of [0.03, L / 2, L - 0.03]) bow(B, paintMat, ...at(a, top), 1, a === L / 2 ? 0.8 : 0.6);
+      pts.forEach(([x, y, zz], j) => {
+        if (j % 3 !== 1) return;
+        const b = new THREE.SphereGeometry(0.018, 6, 4);
+        b.translate(x, y - 0.03, zz + 0.02);
+        B.add(glow(theme.lights[(j + i) % theme.lights.length]), b);
+      });
+      candyCane(B, paintMat, ...at(i % 2 ? L - 0.03 : 0.03, top - 0.01), i % 2 ? 1 : -1);
+    });
+
+    // baubles and paper snowflakes hung from the ceiling over the front of the shop, in lines
+    // over the gondolas (so they never hide an aisle sign from the door), well over everyone's
+    // heads and short of the counter and its TV
+    const shiny = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.25 });
+    const fr = rng(1225);
+    const zBack = Math.max(...plan.gondolas.map((g) => g.zFront)) + 0.7;
+    const zFront = z - 1.1;
+    const clear = (x) => plan.aisleSigns.every((a) => Math.abs(x - a.x) > 0.95);
+    const xs = [...plan.gondolas.map((g) => g.x), -W / 2 + 0.55].filter((x) => x < front - 0.5 && clear(x));
+    const rows = Math.max(1, Math.round((zFront - zBack) / 0.75));
+    xs.forEach((x0, xi) => {
+      for (let row = 0; row <= rows; row++) {
+        const x = x0 + (fr() - 0.5) * 0.12;
+        const zz = zBack + ((zFront - zBack) * row) / rows + (fr() - 0.5) * 0.2;
+        const y = 2.55 + fr() * 0.4;
+        B.box(paint('#d8d8d8'), x, (y + DIM.CEILING) / 2, zz, 0.004, DIM.CEILING - y, 0.004); // its thread
+        if ((xi + row) % 2) snowflake(B, paintMat, x, y - 0.15, zz, 0.15, fr() * Math.PI);
+        else bauble(B, shiny, x, y, zz, 0.06 + fr() * 0.03, ORNAMENTS[Math.floor(fr() * ORNAMENTS.length)]);
+      }
+    });
+
+    // a wreath on each door leaf, hung from its top rail on a ribbon, so it swings with the door
+    for (const { group: leaf, side, width, height } of doors?.leaves ?? []) {
+      const LB = new Batcher();
+      const wx = (-side * width) / 2;
+      const wy = 1.56;
+      wreath(LB, paintMat, wx, wy, -0.1, rng(side > 0 ? 11 : 12));
+      LB.box(paint('#d0202a'), wx, (wy + 0.17 + height - 0.08) / 2, -0.042, 0.03, height - 0.08 - wy - 0.17, 0.005);
+      LB.build(leaf);
     }
     // snow falling in the lot outside
     animated.push(snow(group, W, z));
@@ -197,6 +256,216 @@ export function buildSeason({ root, plan, season, colliders, dropBox, cctv = fal
       for (const a of animated) a.update(dt, t);
     },
   };
+}
+
+// ------------------------------------------------------------- winter props
+// Built in the paint material's draw call, with a colour per vertex: `rough()` and
+// `speckle()` give needles and ribbon some texture without a texture (PS1 Mode friendly).
+
+const ORNAMENTS = ['#c8102e', '#1f7a3a', '#d4a017', '#2a5db0', '#c9ccd6', '#8e24aa'];
+
+// 0..1 from a vertex's position: the same for every copy of a vertex (where a ring's
+// seam closes), so bumps and flecks never split the surface open
+function fleck(x, y, z, k = 0) {
+  const n = Math.sin(x * 127.1 + y * 311.7 + z * 74.7 + k * 19.3) * 43758.5453;
+  return n - Math.floor(n);
+}
+
+/** Push each vertex in or out along its normal by up to `amount`: a lumpy, needly surface. */
+function rough(geo, amount, k = 0) {
+  const p = geo.attributes.position;
+  const nr = geo.attributes.normal;
+  for (let i = 0; i < p.count; i++) {
+    const d = (fleck(p.getX(i), p.getY(i), p.getZ(i), k) - 0.5) * 2 * amount;
+    p.setXYZ(i, p.getX(i) + nr.getX(i) * d, p.getY(i) + nr.getY(i) * d, p.getZ(i) + nr.getZ(i) * d);
+  }
+  return geo;
+}
+
+/** Colour every vertex `base`, some of them flecked toward `alt`. */
+function speckle(geo, base, alt, k = 0) {
+  const a = new THREE.Color(base);
+  const b = new THREE.Color(alt);
+  const c = new THREE.Color();
+  const p = geo.attributes.position;
+  const col = new Float32Array(p.count * 3);
+  for (let i = 0; i < p.count; i++) {
+    const f = fleck(p.getX(i), p.getY(i), p.getZ(i), k + 7);
+    c.copy(a).lerp(b, f * f);
+    col.set([c.r, c.g, c.b], i * 3);
+  }
+  geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
+  return geo;
+}
+
+const UP = new THREE.Vector3(0, 1, 0);
+const _q = new THREE.Quaternion();
+const _m = new THREE.Matrix4();
+const _s = new THREE.Vector3(1, 1, 1);
+
+/** A sprig of needles: a thin four-sided cone from `pos` pointing along `dir`. */
+function sprig(B, paintMat, pos, dir, len, color) {
+  const g = new THREE.ConeGeometry(len * 0.28, len, 4);
+  g.translate(0, len / 2, 0);
+  g.applyMatrix4(_m.compose(pos, _q.setFromUnitVectors(UP, dir), _s));
+  B.add(paintMat, speckle(g, color, '#0d2e18'));
+}
+
+function randomDir(r) {
+  const u = r() * 2 - 1;
+  const a = r() * Math.PI * 2;
+  const s = Math.sqrt(1 - u * u);
+  return new THREE.Vector3(s * Math.cos(a), u, s * Math.sin(a));
+}
+
+/** A rope of pine through `pts` ([x, y, z] each), bristling with sprigs. */
+function garland(B, paintMat, pts, r, radius = 0.026) {
+  const curve = new THREE.CatmullRomCurve3(pts.map(([x, y, z]) => new THREE.Vector3(x, y, z)));
+  const len = curve.getLength();
+  const tube = new THREE.TubeGeometry(curve, Math.max(4, Math.round(len / 0.04)), radius, 5, false);
+  B.add(paintMat, speckle(rough(tube, radius * 0.4), '#1d5e33', '#4a9a52'));
+  for (let d = 0; d < len; d += 0.03) {
+    const dir = randomDir(r);
+    const pos = curve.getPointAt(d / len).addScaledVector(dir, radius * 0.6);
+    sprig(B, paintMat, pos, dir, 0.045 + r() * 0.025, r() < 0.5 ? '#1f6b3a' : '#2d7d45');
+  }
+}
+
+/**
+ * A ribbon bow at (x, y, z), facing `facing` along z (-1: toward -z): two loops, a knot
+ * and two tails, all thin enough to sit in front of whatever it's tied to.
+ */
+function bow(B, paintMat, x, y, z, facing = -1, s = 1, color = '#d0202a') {
+  const dz = facing * 0.01 * s;
+  for (const side of [-1, 1]) {
+    const loop = new THREE.TorusGeometry(0.03 * s, 0.009 * s, 4, 10);
+    loop.scale(1.25, 0.7, 0.5);
+    loop.rotateZ(side * 0.35);
+    loop.translate(x + side * 0.036 * s, y + 0.008 * s, z + dz);
+    B.add(paintMat, speckle(loop, color, '#ff6b6b', 3));
+    const tail = new THREE.BoxGeometry(0.022 * s, 0.085 * s, 0.004 * s);
+    tail.translate(0, -0.04 * s, 0);
+    tail.rotateZ(side * 0.32);
+    tail.translate(x + side * 0.008 * s, y - 0.006 * s, z + dz * 0.6);
+    B.add(paintMat, speckle(tail, color, '#8a0f18', 4));
+  }
+  const knot = new THREE.BoxGeometry(0.026 * s, 0.024 * s, 0.018 * s);
+  knot.translate(x, y, z + dz * 1.4);
+  B.add(paintMat, speckle(knot, '#a8141e', color, 5));
+}
+
+/**
+ * A door wreath centred on (x, y, z) and facing -z: a lumpy ring of pine with sprigs all
+ * round, holly berries, a few baubles and a bow seated on its bottom.
+ */
+function wreath(B, paintMat, x, y, z, r) {
+  const R = 0.15;
+  const T = 0.045;
+  const ring = new THREE.TorusGeometry(R, T, 6, 22);
+  ring.scale(1, 1, 0.75);
+  ring.translate(x, y, z);
+  B.add(paintMat, speckle(rough(ring, 0.012), '#1d5e33', '#3f8f4a'));
+  const onTube = (a, phi, lift) => {
+    // a point `lift` out from the tube's surface at angle `a` round the ring and `phi` round
+    // the tube (0 outward, π/2 toward the front, π inward)
+    const n = new THREE.Vector3(Math.cos(a) * Math.cos(phi), Math.sin(a) * Math.cos(phi), -Math.sin(phi) * 0.75);
+    return { pos: new THREE.Vector3(x + Math.cos(a) * R, y + Math.sin(a) * R, z).addScaledVector(n.clone().normalize(), T * 0.8 + lift), n: n.normalize() };
+  };
+  for (let i = 0; i < 90; i++) {
+    const { pos, n } = onTube((i / 90) * Math.PI * 2 + r() * 0.1, -0.3 + r() * 3.3, -0.012);
+    sprig(B, paintMat, pos, n.add(randomDir(r).multiplyScalar(0.5)).normalize(), 0.032 + r() * 0.02, i % 3 ? '#1f6b3a' : '#3a8f4e');
+  }
+  // holly berries in threes, round the top and sides (the bow has the bottom)
+  for (const a of [0.5, 1.35, 2.25, 3.0, -0.35, 3.75]) {
+    for (let k = 0; k < 3; k++) {
+      const { pos } = onTube(a + (k - 1) * 0.1, 1.25 + (k % 2) * 0.35, 0.012);
+      const b = new THREE.SphereGeometry(0.014, 6, 4);
+      b.translate(pos.x, pos.y, pos.z);
+      B.add(paintMat, speckle(b, '#c8102e', '#ff5050', k));
+    }
+  }
+  for (const [a, c] of [[0.95, '#d4a017'], [2.65, '#c9ccd6'], [-0.85, '#d4a017'], [4.1, '#c9ccd6']]) {
+    const { pos } = onTube(a, 1.4, 0.018);
+    const b = new THREE.SphereGeometry(0.022, 8, 6);
+    b.translate(pos.x, pos.y, pos.z);
+    B.add(paintMat, speckle(b, c, '#ffffff', 2));
+  }
+  bow(B, paintMat, x, y - R - 0.01, z - T * 0.75 - 0.02, -1, 1.25);
+}
+
+/** A present: a box with a ribbon round it both ways and a little bow on top. */
+function gift(B, paintMat, x, y, z, w, h, d, color, ribbon, yaw) {
+  const parts = [
+    [new THREE.BoxGeometry(w, h, d), color],
+    [new THREE.BoxGeometry(w + 0.004, h + 0.004, 0.022), ribbon],
+    [new THREE.BoxGeometry(0.022, h + 0.004, d + 0.004), ribbon],
+  ];
+  for (const [g, c] of parts) {
+    g.rotateY(yaw);
+    g.translate(x, y + h / 2, z);
+    B.add(paintMat, speckle(g, c, c, 0));
+  }
+  // the bow, turned to lie on the lid
+  const tmp = new Batcher();
+  bow(tmp, paintMat, 0, 0, 0, -1, 0.55, ribbon);
+  for (const g of tmp.lists.get(paintMat)) {
+    g.rotateX(Math.PI / 2);
+    g.rotateY(yaw);
+    g.translate(x, y + h + 0.006, z);
+    B.add(paintMat, g);
+  }
+}
+
+/** A candy cane hanging from (x, y, z), its hook curling toward `dir` (±1 along x). */
+function candyCane(B, paintMat, x, y, z, dir) {
+  const r = 0.03;
+  const pts = [new THREE.Vector3(x - dir * r, y - 0.2, z), new THREE.Vector3(x - dir * r, y - 0.05, z)];
+  for (let k = 0; k <= 6; k++) {
+    const a = Math.PI - (k / 6) * Math.PI * 0.95;
+    pts.push(new THREE.Vector3(x + dir * r * Math.cos(a), y + r * Math.sin(a) - 0.02, z));
+  }
+  const curve = new THREE.CatmullRomCurve3(pts);
+  const segs = 48;
+  const radial = 6;
+  const g = new THREE.TubeGeometry(curve, segs, 0.009, radial, false);
+  // spiral stripes, by where each vertex is along and round the tube
+  const col = new Float32Array(g.attributes.position.count * 3);
+  for (let v = 0; v < g.attributes.position.count; v++) {
+    const i = Math.floor(v / (radial + 1));
+    const j = v % (radial + 1);
+    const red = ((i / segs) * 9 + j / radial) % 1 < 0.45;
+    col.set(red ? [0.8, 0.05, 0.1] : [0.95, 0.95, 0.93], v * 3);
+  }
+  g.setAttribute('color', new THREE.BufferAttribute(col, 3));
+  B.add(paintMat, g);
+}
+
+/** A glass bauble on its cap, hanging at (x, y, z) by the top of its cap. */
+function bauble(B, mat, x, y, z, rad, color) {
+  const ball = new THREE.SphereGeometry(rad, 10, 8);
+  ball.translate(x, y - 0.025 - rad, z);
+  B.add(mat, speckle(ball, color, '#ffffff', 9));
+  const cap = new THREE.CylinderGeometry(rad * 0.22, rad * 0.22, 0.028, 6);
+  cap.translate(x, y - 0.014, z);
+  B.add(mat, speckle(cap, '#d4a017', '#fff1a8'));
+}
+
+/** A paper snowflake (six branched arms) centred on (x, y, z), turned `yaw` about the vertical. */
+function snowflake(B, paintMat, x, y, z, rad, yaw) {
+  const m = new THREE.Matrix4().makeRotationY(yaw).setPosition(x, y, z);
+  for (let k = 0; k < 6; k++) {
+    const a = (k / 6) * Math.PI * 2;
+    const arm = (len, w, at, ang) => {
+      const g = new THREE.BoxGeometry(w, len, 0.006);
+      g.translate(0, len / 2, 0);
+      g.rotateZ(ang);
+      g.translate(-Math.sin(a) * at, Math.cos(a) * at, 0);
+      g.applyMatrix4(m);
+      B.add(paintMat, speckle(g, '#eef4ff', '#bcd4ff', k));
+    };
+    arm(rad, 0.016, 0, a);
+    for (const side of [-1, 1]) arm(rad * 0.38, 0.012, rad * 0.55, a + side * 0.8);
+  }
 }
 
 function hashSeason(s) {

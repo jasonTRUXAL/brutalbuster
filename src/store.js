@@ -135,7 +135,7 @@ export function buildStore(scene, plan, catalog, { cctv = false, season = null, 
   // ---- checkout counter, entrance, decor
   const register = buildCounter(root, B, mat, plan, catalog, animated);
   const dropBox = buildEntrance(root, B, mat, plan, catalog, extraColliders, trackArt, animated);
-  const decorations = buildSeason({ root, plan, season, colliders: extraColliders, dropBox, cctv });
+  const decorations = buildSeason({ root, plan, season, colliders: extraColliders, dropBox, doors, cctv });
   if (decorations) animated.push(decorations);
   const setPhase = (p) => {
     outside.setPhase(p);
@@ -260,12 +260,16 @@ function buildFrontWall(root, B, mat, plan) {
     for (const zz of [-0.07, 0.07]) LB.box(mat.chrome, (along * w) / 2, 1.05, zz, w - 0.25, 0.04, 0.04); // push bars, both sides
     LB.build(leaf);
     root.add(leaf);
-    return { leaf, s };
+    return { leaf, s, w };
   });
   let open = 0;
   let shake = 0; // (a locked door rattling in its frame when you try it)
   const doors = {
     locked: false,
+    // each leaf's group (decorations hung on it swing with it), the side it's hinged on
+    // (-1 left, 1 right) and its width; its local x runs from the hinge (x = 0) toward the
+    // middle as -side, its z is the glass (negative is inside the shop)
+    leaves: leaves.map(({ leaf, s, w }) => ({ group: leaf, side: s, width: w, height: dh })),
     rattle() {
       shake = 0.35;
     },

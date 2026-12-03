@@ -1470,3 +1470,41 @@ test('admin mode: Ctrl+Shift+A opens the board editor; the board checks; templat
   await expect(page.locator('#admin')).toBeHidden();
   await expect(page.locator('#btn-admin')).toBeHidden();
 });
+
+test('winter: the door wreaths hang on the door leaves and swing open with them', async ({ store: page }, testInfo) => {
+  test.skip(isPhone(testInfo), 'same on phone');
+  const r = await page.evaluate(async () => {
+    const bb = window.__bb;
+    const { buildSeason } = await import('/src/seasons.js');
+    const { doors } = bb.store;
+    const before = doors.leaves.map((l) => l.group.children.length);
+    const root = new bb.scene.constructor(); // (a throwaway parent for the rest of the season)
+    buildSeason({ root, plan: bb.plan, season: 'winter', colliders: [], dropBox: { x: 0 }, doors });
+    const added = doors.leaves.map((l, i) => l.group.children.slice(before[i]));
+    const centre = (m) => {
+      m.geometry.computeBoundingBox();
+      return m.geometry.boundingBox.getCenter(new bb.camera.position.constructor()).applyMatrix4(m.matrixWorld);
+    };
+    const { door, D } = bb.plan;
+    bb.setDoor('');
+    bb.controls.teleport(door.x, D / 2 - 5, Math.PI);
+    for (let i = 0; i < 60; i++) bb.advance(1 / 30); // (shut, from however the last test left it)
+    const shut = added.map((a) => centre(a[0]));
+    bb.setDoor('open');
+    bb.controls.teleport(door.x, D / 2 - 0.6, Math.PI);
+    for (let i = 0; i < 40; i++) bb.advance(1 / 30);
+    const open = added.map((a) => centre(a[0]));
+    // tidy up: the wreaths came on top of any the page already has
+    added.flat().forEach((m) => {
+      m.removeFromParent();
+      m.geometry.dispose();
+    });
+    bb.setDoor('');
+    bb.controls.teleport(door.x, D / 2 - 5, Math.PI);
+    bb.advance(1 / 30);
+    return { added: added.map((a) => a.length), moved: shut.map((s, i) => s.distanceTo(open[i])), inside: shut.map((s) => s.z < D / 2) };
+  });
+  expect(r.added, 'one batched wreath per leaf').toEqual([1, 1]);
+  expect(r.inside, 'hung on the inside of the glass').toEqual([true, true]);
+  for (const d of r.moved) expect(d, 'the wreath moves with its leaf').toBeGreaterThan(0.2);
+});
