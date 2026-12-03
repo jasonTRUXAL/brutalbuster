@@ -37,6 +37,26 @@ test('rejects duplicate ids, unknown aisles and malformed fields', () => {
   assert.match(errs, /year/);
 });
 
+test('playthroughs: the playlist video ids, each a tape in the file, once', () => {
+  const cat = rawCatalog(4);
+  cat.playthroughs = [cat.videos[2].id, cat.videos[0].id];
+  assert.deepEqual(errorsOf(cat), []);
+  cat.playthroughs = [cat.videos[2].id, 'nope', cat.videos[2].id];
+  const errs = errorsOf(cat).join('\n');
+  assert.match(errs, /playthroughs\[1\] "nope" is not the id of a video/);
+  assert.match(errs, /playthroughs\[2\] .* listed twice/);
+  cat.playthroughs = 'nope';
+  assert.match(errorsOf(cat).join('\n'), /playthroughs must be an array/);
+});
+
+test('normalizeCatalog keeps the playthroughs that are stocked, in order', () => {
+  const raw = rawCatalog(4);
+  raw.videos[1].hidden = true;
+  raw.playthroughs = [raw.videos[3].id, raw.videos[1].id, raw.videos[0].id, raw.videos[0].id];
+  assert.deepEqual(normalizeCatalog(raw).playthroughs, [raw.videos[3].id, raw.videos[0].id]);
+  assert.deepEqual(normalizeCatalog(rawCatalog(2)).playthroughs, []);
+});
+
 test('rejects aisle ids that are not slugs, and bad colours', () => {
   const cat = rawCatalog(2, 1);
   cat.aisles.push({ id: 'Not A Slug', name: 'x' }, { id: 'ok-id', name: 'ok', color: 'red' });

@@ -69,7 +69,6 @@ for (const n of [1, 15, 742, 1500]) {
 
     await t.test('within a year, tapes run in upload order', () => {
       for (const sec of streams.sections.filter((s) => s.kind === 'genre')) {
-        // (the tapes inside a box set are where the box is, not in this order)
         const dates = slots.filter((s) => s.section === sec && !s.box).map((s) => s.video.publishedAt);
         assert.deepEqual(dates, [...dates].sort(), `${sec.label} is out of order`);
       }

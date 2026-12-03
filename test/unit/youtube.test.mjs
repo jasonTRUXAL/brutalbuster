@@ -182,6 +182,20 @@ test('buildCatalog with aislesBy "year": one aisle per year, newest first', () =
   assert.deepEqual(validateCatalog(catalog).errors, []);
 });
 
+test('buildCatalog lists the Full Playthroughs playlist stocked videos, in its order', () => {
+  const cfg = { store: config.store, youtube: { aislesBy: 'year', fullPlaythroughs: 'PLtest' }, aisles: [] };
+  const videos = [
+    v('aaaaaaaaaaa', 'Toonstruck | Full Playthrough', { publishedAt: '2026-09-07T00:00:00Z' }),
+    v('bbbbbbbbbbb', 'Sam & Max Hit the Road | Full Playthrough', { publishedAt: '2026-10-08T00:00:00Z' }),
+    v('ccccccccccc', 'Hidden', { publishedAt: '2026-10-09T00:00:00Z' }),
+  ];
+  const playthroughs = ['bbbbbbbbbbb', 'zzzzzzzzzzz', 'ccccccccccc', 'aaaaaaaaaaa', 'bbbbbbbbbbb']; // (another channel's, a hidden one, a repeat)
+  const { catalog } = buildCatalog({ config: cfg, overrides: { ccccccccccc: { hidden: true } }, channel, videos, playthroughs });
+  assert.deepEqual(catalog.playthroughs, ['bbbbbbbbbbb', 'aaaaaaaaaaa']);
+  assert.deepEqual(validateCatalog(catalog).errors, []);
+  assert.equal(buildCatalog({ config: cfg, channel, videos }).catalog.playthroughs, undefined, 'no playlist, no field');
+});
+
 test('catalogTargets: the sales floor plus one catalog per area', () => {
   const targets = catalogTargets({
     store: { name: 'TEST' },
@@ -202,4 +216,6 @@ test('store.config.json stocks Streams from moose2, shelved by year', () => {
   // (moose2's channel ID: named directly, so the restock never has to read its page)
   assert.deepEqual(parseChannel(streams.config.youtube.channel), { id: 'UCd6Tp3QcHhagsbSpyxmlzpg' });
   assert.equal(streams.config.youtube.aislesBy, 'year');
+  // its box sets: moose2's own Full Playthroughs playlist
+  assert.equal(streams.config.youtube.fullPlaythroughs, 'PLDbUIhv7XTWQiDvzvTLprSkMhabI5YmvQ');
 });
