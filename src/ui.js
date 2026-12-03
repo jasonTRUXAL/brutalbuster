@@ -32,6 +32,7 @@ export class UI {
     this.card = $('#card');
     this.receipt = $('#receipt');
     this.toasts = $('#toasts');
+    addEventListener('resize', () => this._placeToasts());
     this.play = $('#play');
     this.car = $('#car');
     this.hints = $('#hints');
@@ -193,6 +194,7 @@ export class UI {
   setMode(mode) {
     this.mode = mode;
     document.body.dataset.mode = mode;
+    requestAnimationFrame(() => this._placeToasts()); // (once the new mode's panels are laid out)
     const inStore = mode !== 'splash';
     this.splash.hidden = mode !== 'splash';
     this.hud.hidden = !inStore || mode === 'inspect' || mode === 'play' || mode === 'sit' || mode === 'car';
@@ -481,10 +483,40 @@ export class UI {
   notice(text, bold = '') {
     const t = document.createElement('div');
     t.className = 'toast';
-    t.innerHTML = `${bold ? `<b>${escapeHtml(bold)}</b>` : ''}${escapeHtml(text)}`;
-    this.toasts.appendChild(t);
+    t.innerHTML = `${bold ? `<b>${escapeHtml(bold)}</b>` : ''}${text ? `<span>${escapeHtml(text)}</span>` : ''}`;
+    this._addToast(t);
     setTimeout(() => t.remove(), 4000);
     return t;
+  }
+
+  /** Put a toast up, bottom middle, just above whatever's docked at the bottom. */
+  _addToast(t) {
+    this.toasts.appendChild(t);
+    this._placeToasts();
+  }
+
+  /**
+   * Toasts sit in the middle at the bottom, above the hint bar and the remote (#bottom)
+   * and, where they're docked down there, the prize corner's or the held tape's panel.
+   * Measured when a toast goes up and when the mode changes (not every frame); the hint
+   * bar keeps its room while faded out, so the toasts don't jump when it comes and goes.
+   * At a machine with its panel docked at the bottom (a phone), above the panel is the
+   * game itself, and every play spends tokens: there they go up top instead.
+   */
+  _placeToasts() {
+    if (!this.toasts.firstChild) return;
+    const h = innerHeight;
+    const cx = innerWidth / 2;
+    let top = h;
+    for (const el of document.querySelectorAll('#bottom, .play-panel, .inspect-panel')) {
+      const r = el.getBoundingClientRect();
+      if (!r.width || !r.height) continue; // hidden
+      if (r.bottom < h * 0.6 || r.left > cx + 160 || r.right < cx - 160) continue; // not under the toasts
+      top = Math.min(top, r.top);
+    }
+    const up = this.mode === 'play' && top < h;
+    this.toasts.classList.toggle('up', up);
+    this.toasts.style.bottom = up ? '' : `${Math.round(Math.max(h - top + 12, 24))}px`;
   }
 
   /**
@@ -507,13 +539,13 @@ export class UI {
     } else {
       t = document.createElement('div');
       t.className = 'toast';
-      this.toasts.appendChild(t);
+      this._addToast(t);
       this._lastToast = { el: t, amount: event.amount, top: event.amount, note: event.note };
     }
     const l = this._lastToast;
     l.at = now;
     const n = Math.abs(l.amount);
-    t.innerHTML = `<b>${l.amount > 0 ? '+' : '−'}${n} TOKEN${n === 1 ? '' : 'S'}</b>${escapeHtml(l.note || '')}`;
+    t.innerHTML = `<b>${l.amount > 0 ? '+' : '−'}${n} TOKEN${n === 1 ? '' : 'S'}</b>${l.note ? `<span>${escapeHtml(l.note)}</span>` : ''}`;
     l.timer = setTimeout(() => t.remove(), 4000);
   }
 

@@ -1890,7 +1890,7 @@ async function main() {
     // test hooks: inspect state and step the simulation deterministically
     window.__bb = {
       plan, catalog, controls, camera, scene, presence, get people() { return people; }, get monitor() { return monitor; }, renderer, tapes, boxSets, atlas, openBox, swapTape, member, openCard, returnTape, checkOut, ejectTape, shelveTape, restoreRental, audio, inspector, store, arcade, ps1, culling, theater, setPS1, setGraphics, goToVideo, pickUp, putBack, grab, insertTape, sitDown, standUp, setMode, raySlot, aim, enterPlay, exitPlay,
-      carSeat, decor, collection, dresser, enterCar, carView, leaveCar, radio, keys, takeKeys, tryDoor, setDoor,
+      ui, carSeat, decor, collection, dresser, enterCar, carView, leaveCar, radio, keys, takeKeys, tryDoor, setDoor,
       get doorState() { return doorState; },
       get mode() { return mode; },
       get graphics() { return graphics; },

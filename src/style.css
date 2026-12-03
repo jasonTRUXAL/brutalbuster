@@ -303,11 +303,20 @@ kbd {
   height: 6px;
   margin: -3px 0 0 -3px;
   border-radius: 50%;
+  border: 0 solid var(--yellow);
   background: rgba(255, 255, 255, 0.85);
   box-shadow: 0 0 0 1.5px rgba(0, 0, 0, 0.5);
-  transition: transform 0.15s ease, background 0.15s;
+  transition: width 0.15s ease, height 0.15s ease, margin 0.15s ease, border-width 0.15s ease, background-color 0.15s;
 }
-#crosshair.on { transform: scale(2.2); background: var(--yellow); }
+/* on something you can use: a hollow yellow ring (box-sizing keeps the border inside) */
+#crosshair.on {
+  width: 22px;
+  height: 22px;
+  margin: -11px 0 0 -11px;
+  border-width: 2.5px;
+  background-color: transparent;
+  box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.45), inset 0 0 0 1px rgba(0, 0, 0, 0.45);
+}
 body.mouse-free #crosshair { display: none; }
 #resume-hint {
   position: absolute;
@@ -749,34 +758,44 @@ body.drag-look #crosshair { display: none; }
 .chip-tokens.bump { animation: tokenBump 0.5s ease; }
 @keyframes tokenBump { 30% { transform: scale(1.14); border-color: var(--yellow); } }
 
+/* Toasts: bottom middle, above the hint bar and anything else docked down there
+   (ui.js _placeToasts() sets their bottom), newest at the bottom. */
 #toasts {
   position: fixed;
-  top: max(64px, calc(env(safe-area-inset-top) + 56px));
-  right: max(16px, env(safe-area-inset-right));
+  left: 50%;
+  bottom: calc(max(14px, env(safe-area-inset-bottom)) + 64px);
+  transform: translateX(-50%);
   z-index: 30;
+  width: max-content;
+  max-width: calc(100vw - 24px);
   display: flex;
   flex-direction: column;
-  align-items: flex-end;
+  align-items: center;
   gap: 8px;
   pointer-events: none;
+  transition: bottom 0.25s ease;
 }
+#toasts.up { top: max(56px, calc(env(safe-area-inset-top) + 48px)); bottom: auto; }
 .toast {
-  padding: 8px 14px;
+  max-width: 100%;
+  padding: 11px 20px 10px;
   border-radius: 999px;
-  background: rgba(12, 14, 34, 0.9);
-  border: 1px solid rgba(255, 198, 26, 0.6);
-  font: 400 1.15rem/1 var(--display);
+  background: rgba(12, 14, 34, 0.92);
+  border: 1.5px solid rgba(255, 198, 26, 0.75);
+  font: 400 1.45rem/1.05 var(--display);
   letter-spacing: 0.06em;
+  text-align: center;
   color: var(--text);
-  box-shadow: 0 8px 30px rgba(0, 0, 0, 0.45);
+  box-shadow: 0 8px 30px rgba(0, 0, 0, 0.5), 0 0 18px rgba(255, 198, 26, 0.18);
   animation: toastIn 0.35s cubic-bezier(0.2, 0.8, 0.2, 1), toastOut 0.4s ease 3.4s forwards;
 }
-.toast b { color: var(--yellow); font-weight: 400; margin-right: 0.35em; }
-@keyframes toastIn { from { opacity: 0; transform: translateY(-10px) scale(0.96); } }
-@keyframes toastOut { to { opacity: 0; transform: translateY(-6px); } }
+.toast b { color: var(--yellow); font-weight: 400; }
+.toast b + span { margin-left: 0.35em; }
+@keyframes toastIn { from { opacity: 0; transform: translateY(12px) scale(0.94); } }
+@keyframes toastOut { to { opacity: 0; transform: translateY(8px); } }
 @media (max-width: 520px) {
   #toasts { gap: 6px; }
-  .toast { padding: 6px 11px; font-size: 0.95rem; }
+  .toast { padding: 8px 14px 7px; font-size: 1.15rem; }
 }
 
 /* The membership card: on a computer it fills the screen and never scrolls as a page: the
