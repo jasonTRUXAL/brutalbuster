@@ -13,7 +13,7 @@ import { FONT } from './fonts.js';
 import { makeCanvas, rng, shuffle } from './util.js';
 import { CrtScreen } from './crt.js';
 import { buildPrizeCorner } from './prizes.js';
-import { Batcher, tiledPlane, signPlane, batchWall, flatGeometry, buildGondolaShell, buildFace, addPoster } from './fixtures.js';
+import { Batcher, tiledPlane, signPlane, batchWall, troffers, flatGeometry, buildGondolaShell, buildFace, addPoster } from './fixtures.js';
 import { buildAnnex } from './rooms.js';
 import { buildSeason } from './seasons.js';
 import { buildOutside } from './outside.js';
@@ -83,19 +83,10 @@ export function buildStore(scene, plan, catalog, { cctv = false, season = null, 
   const aisleXs = plan.aisleSigns.map((a) => a.x);
   const lightZs = [];
   for (let z = D / 2 - 1.6; z > -D / 2 + 0.8; z -= 2.4) lightZs.push(z);
-  const troffer = new THREE.InstancedMesh(
-    new THREE.BoxGeometry(0.6, 0.03, 1.2),
-    new THREE.MeshBasicMaterial({ color: 0xfffbf0, toneMapped: false }),
-    aisleXs.length * lightZs.length,
-  );
-  let ti = 0;
-  const tm = new THREE.Matrix4();
-  for (const x of aisleXs) for (const z of lightZs) troffer.setMatrixAt(ti++, tm.makeTranslation(x, DIM.CEILING - 0.015, z));
-  root.add(troffer);
-  for (const x of aisleXs) for (const z of lightZs) B.box(mat.chrome, x, DIM.CEILING - 0.008, z, 0.66, 0.012, 1.26);
+  root.add(...troffers(mat.chrome, aisleXs.flatMap((x) => lightZs.map((z) => [x, DIM.CEILING, z]))));
 
   // ---- walls, with the openings to the hallway and the Extras room
-  for (const w of plan.walls) if (w.room === 'main') batchWall(B, mat.wall, w);
+  for (const w of plan.walls) if (w.room === 'main') batchWall(B, mat.wall, w, plan.walls);
 
   const doors = buildFrontWall(root, B, mat, plan); // (its doors open as you come up to them, once unlocked)
   animated.push(doors);

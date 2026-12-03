@@ -10,7 +10,7 @@ import { DIM, BRAND } from './config.js';
 import { FONT } from './fonts.js';
 import { neonTexture, panelTexture, cardboardTexture } from './textures.js';
 import { rng, shuffle } from './util.js';
-import { Batcher, signPlane, batchWall, flatGeometry, buildGondolaShell, buildFace, addPoster } from './fixtures.js';
+import { Batcher, signPlane, batchWall, troffers, flatGeometry, buildGondolaShell, buildFace, addPoster } from './fixtures.js';
 import { buildLounge } from './lounge.js';
 import { buildCabinets } from './cabinets.js';
 import { visibleRooms } from './layout.js';
@@ -52,7 +52,7 @@ export function buildAnnex({ scene, root, mat, plan, catalog, trackArt, animated
   cardboard.map.wrapS = cardboard.map.wrapT = THREE.RepeatWrapping;
 
   // ---- shells: walls, floors, ceilings
-  for (const w of plan.walls) if (batch[w.room]) batchWall(batch[w.room], walls[w.room], w);
+  for (const w of plan.walls) if (batch[w.room]) batchWall(batch[w.room], walls[w.room], w, plan.walls);
   for (const id of ROOMS) {
     const r = plan[id];
     const top = id === 'hall' ? H : DIM.CEILING;
@@ -68,6 +68,15 @@ export function buildAnnex({ scene, root, mat, plan, catalog, trackArt, animated
     const r = bounds[id];
     batch[id].add(carpet, fadedFloor(r.x0, r.x1, r.z0, r.z1, colourAt));
   }
+  // Under each doorway, a strip of the floor 3 mm down across the seam between two rooms'
+  // floors. Out of sight, except through the crack that seam opens in PS1 Mode when the
+  // vertices snap (the sky showed through it), where it shows the same floor.
+  const SEAM = 0.12;
+  const under = (B, material, g) => B.add(material, g.translate(0, -0.003, 0));
+  under(batch.hall, carpet, fadedFloor(-W / 2 - SEAM, -W / 2 + SEAM, hall.z0, hall.z1, fades.hall));
+  under(batch.hall, carpet, fadedFloor(hall.x0 - SEAM, hall.x0 + SEAM, hall.z0, hall.z1, fades.hall));
+  under(batch.lounge, carpet, fadedFloor(lounge.arch.x0, lounge.arch.x1, zDiv - SEAM, zDiv + SEAM, fades.lounge));
+  under(batch.extras, floors.extras, flatGeometry(extras.door.x0, extras.door.x1, -D / 2 - SEAM, -D / 2 + SEAM, 0, 1 / 0.6));
 
   // ---- door casings round every opening
   // (an opening in the x = `at` wall spans z from..to; casings stand `out` metres proud
@@ -134,23 +143,12 @@ export function buildAnnex({ scene, root, mat, plan, catalog, trackArt, animated
   const loungeParts = buildLounge({ group: group.lounge, B: batch.lounge, mat, plan, animated, scene });
 
   // ---- ceiling lights: troffers like the sales floor's (the lounge has its lamp instead)
-  const panels = []; // [room, x, ceiling height, z]
-  for (const [id, xs] of [['streams', [streams.x0 + 2.0, streams.x1 - 2.0]], ['extras', [(extras.x0 + extras.x1) / 2]]]) {
-    const room = plan[id];
-    for (let z = room.z1 - 1.6; z > room.z0 + 0.8; z -= 2.4) for (const x of xs) panels.push([id, x, DIM.CEILING, z]);
+  const panels = []; // [x, ceiling height, z]
+  for (const [room, xs] of [[streams, [streams.x0 + 2.0, streams.x1 - 2.0]], [extras, [(extras.x0 + extras.x1) / 2]]]) {
+    for (let z = room.z1 - 1.6; z > room.z0 + 0.8; z -= 2.4) for (const x of xs) panels.push([x, DIM.CEILING, z]);
   }
-  panels.push(['hall', (hall.x0 + hall.x1) / 2, H, hz]);
-  const troffer = new THREE.InstancedMesh(
-    new THREE.BoxGeometry(0.6, 0.03, 1.2),
-    new THREE.MeshBasicMaterial({ color: 0xfffbf0, toneMapped: false }),
-    panels.length,
-  );
-  const tm = new THREE.Matrix4();
-  panels.forEach(([id, x, y, z], i) => {
-    troffer.setMatrixAt(i, tm.makeTranslation(x, y - 0.015, z));
-    batch[id].box(mat.chrome, x, y - 0.008, z, 0.66, 0.012, 1.26);
-  });
-  root.add(troffer);
+  panels.push([(hall.x0 + hall.x1) / 2, H, hz]);
+  root.add(...troffers(mat.chrome, panels));
 
   // A few point lights (each costs per-pixel work everywhere, so as few as will do).
   const light = (color, intensity, x, y, z, distance) => {

@@ -421,6 +421,10 @@ export class ProjectorScreen {
         blending: THREE.NoBlending,
       }),
     };
+    // The screen is 5 mm in front of its frame: decals (see ps1.js), or in PS1 Mode the
+    // frame broke through it in dark slivers when seen from an angle (and, with a tape
+    // playing, patched over the video)
+    for (const m of Object.values(this.materials)) m.userData.decal = true;
     this.mesh = new THREE.Mesh(tiledPlane(s.w, s.h, 0.5), this.materials.logo);
     this.mesh.name = 'lounge-screen';
     this.mesh.position.set(s.x - 0.025, s.y, s.z);
@@ -429,7 +433,7 @@ export class ProjectorScreen {
 
     const tex = logoTexture();
     this.logoMat = new THREE.MeshBasicMaterial({ map: tex, transparent: true, depthWrite: false, toneMapped: false });
-    this.logoMat.userData.decal = true;
+    this.logoMat.userData.decal = 2; // (on the screen, itself a decal)
     this.lw = 0.62;
     this.lh = this.lw / 2;
     this.logo = new THREE.Mesh(new THREE.PlaneGeometry(this.lw, this.lh), this.logoMat);
