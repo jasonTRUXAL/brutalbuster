@@ -206,6 +206,13 @@ export class BoxSetShelves {
     this.hovered = -1;
     this.hoverMatrix = new THREE.Matrix4();
     this.hoverInverse = new THREE.Matrix4();
+    // (none at all, as when Streams has no Full Playthroughs yet: empty, not missing, so
+    // flush(), paintSome() and hit() have nothing to do rather than failing every frame)
+    this.cells = new Map();
+    this.pages = [];
+    this.base = [];
+    this.inverse = [];
+    this.centers = [];
     if (!boxes.length) return;
     const lift = new THREE.Matrix4().makeTranslation(0, (BOX.H - DIM.CASE_H) / 2, -(BOX.D - DIM.CASE_D) / 2);
     this.base = boxes.map((b) => slotMatrix(b, new THREE.Matrix4()).multiply(lift));
@@ -213,8 +220,6 @@ export class BoxSetShelves {
     this.centers = this.base.map((m) => new THREE.Vector3().setFromMatrixPosition(m));
 
     // one art cell per set (copies share)
-    this.cells = new Map();
-    this.pages = [];
     for (const b of boxes) {
       if (this.cells.has(b.boxSet.id)) continue;
       const n = this.cells.size;
