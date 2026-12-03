@@ -23,9 +23,13 @@ export function mountGamePanel(el, game, { isTouch, status = () => ({}) }) {
   el.innerHTML = '';
   const body = game.kind === 'gacha' ? gachaPanel(el, game, isTouch) : droppingsPanel(el, game, isTouch);
   const counts = statsRow(el, game, status);
+  // (on a phone the panel's over the bottom of the machine: style.css slides it away while a
+  // play's on, `busy`)
+  const root = el.closest('#play');
   return () => {
     body();
     counts();
+    root?.classList.toggle('busy', game.busy);
   };
 }
 
