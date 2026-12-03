@@ -6,7 +6,7 @@
 // wrong (no API, as on GitHub Pages and `npm run dev`; the free tier's daily limit; a
 // dropped connection) just leaves the store empty of others: nothing else waits on it.
 import * as THREE from 'three';
-import { TICK, STATE, decode, encodePos } from './presence-wire.js';
+import { TICK, STATE, MOVE, decode, encodePos } from './presence-wire.js';
 import { roomAt } from './layout.js';
 
 const SIZE = 0.09; // the light's radius, metres
@@ -80,10 +80,16 @@ export class Presence {
       if (msg?.type === 'you') this.you = msg.id;
       else if (msg?.type === 'snap') this.snapshot(msg);
     };
-    ws.onclose = () => {
+    ws.onclose = (e) => {
       this.ws = null;
+      this.others.clear(); // (people.js keeps them a moment: whoever's in the next room stays)
+      // moved into a busier room: rejoin at once (the lobby says which)
+      if (e.code === MOVE) {
+        this.retry = 1;
+        setTimeout(() => this.connect(this.url), 300);
+        return;
+      }
       this.total = 0;
-      this.others.clear();
       // a room that's full or a limit that's hit: try again later, not in a loop
       setTimeout(() => this.connect(this.url), Math.min(300, (this.retry *= 2)) * 1000);
     };

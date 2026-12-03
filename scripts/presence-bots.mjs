@@ -21,7 +21,7 @@
 //
 // On staging, its sign-in is passed with the service token in .env.staging
 // (scripts/staging-access.mjs).
-import { TICK, STATE, decode, encodePos, tapeKey } from '../src/presence-wire.js';
+import { TICK, STATE, MOVE, decode, encodePos, tapeKey } from '../src/presence-wire.js';
 import { normalizeCatalog, addArea, AREAS } from '../src/catalog.js';
 import { planStore, slotMatrix } from '../src/layout.js';
 import { DIM } from '../src/config.js';
@@ -116,16 +116,12 @@ let lastTotal = 0;
 let maxShown = 0;
 const sockets = [];
 
-for (let i = 0; i < N; i++) {
+let moves = 0;
+/** A bot's WebSocket (again, when its room moves it into a busier one). */
+function open(bot) {
   // (Node's WebSocket takes headers: the token, for staging only)
   const ws = new WebSocket(url, { headers: accessFor(url.replace(/^ws/, 'http')) });
   ws.binaryType = 'arraybuffer';
-  const bot = { ws, x: (rand() * 2 - 1) * R * 0.8, z: (rand() * 2 - 1) * R * 0.8, yaw: rand() * 6.28, walking: false, until: 0, clock: 0, sent: false, look: 1 + Math.floor(rand() * 65534), job: MIX ? JOBS[i] : null, state: STATE.BROWSE, arg: 0 };
-  if (bot.job) Object.assign(bot, bot.job);
-  if (map) {
-    bot.at = Math.floor(rand() * map.pts.length);
-    ({ x: bot.x, z: bot.z } = map.pts[bot.at]);
-  }
   ws.onmessage = (e) => {
     if (typeof e.data === 'string') return;
     down++;
@@ -134,10 +130,36 @@ for (let i = 0; i < N; i++) {
     if (msg?.type === 'snap') {
       lastTotal = msg.total;
       maxShown = Math.max(maxShown, msg.people.length);
+      bot.sees = msg.people.length; // (in its room, itself included)
     }
   };
+  ws.onclose = (e) => {
+    if (e.code !== MOVE) return;
+    moves++;
+    bot.sent = false;
+    setTimeout(() => open(bot), 300);
+  };
   ws.onerror = () => {};
+  bot.ws = ws;
+}
+
+for (let i = 0; i < N; i++) {
+  const bot = { ws: null, x: (rand() * 2 - 1) * R * 0.8, z: (rand() * 2 - 1) * R * 0.8, yaw: rand() * 6.28, walking: false, until: 0, clock: 0, sent: false, look: 1 + Math.floor(rand() * 65534), job: MIX ? JOBS[i] : null, state: STATE.BROWSE, arg: 0 };
+  if (bot.job) Object.assign(bot, bot.job);
+  if (map) {
+    bot.at = Math.floor(rand() * map.pts.length);
+    ({ x: bot.x, z: bot.z } = map.pts[bot.at]);
+  }
+  open(bot);
   sockets.push(bot);
+}
+// ROOMS=1: every 10 s, how many each bot sees in its room (its own included)
+if (process.env.ROOMS === '1') {
+  setInterval(() => {
+    const seen = {};
+    for (const b of sockets) seen[b.sees ?? 0] = (seen[b.sees ?? 0] || 0) + 1;
+    console.log(`${Math.round((Date.now() - started) / 1000)}s  store: ${lastTotal}  rooms seen (people in it: bots): ${JSON.stringify(seen)}  moves: ${moves}`);
+  }, 10000);
 }
 
 const started = Date.now();
@@ -204,6 +226,7 @@ const timer = setInterval(() => {
       movingShare: moving,
       roomCount: lastTotal,
       largestSnapshot: maxShown,
+      movedRooms: moves,
       up: { messages: up, bytes: upBytes, perBotHour: Math.round(perBotHour(up)) },
       down: { messages: down, bytes: downBytes, perBotHourKB: Math.round(perBotHour(downBytes) / 1024) },
       billedRequestsPerBotHour: Math.round(perBotHour(up) / 20 * 10) / 10,
