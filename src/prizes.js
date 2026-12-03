@@ -243,6 +243,7 @@ function addCapsules(parent, mats, capsules) {
 
 // ------------------------------------------------------------------ Moose Droppings stall
 
+const HOLDER_Y = 0.006; // the ball's cup, above where the ball hangs
 const TILT = (14 * Math.PI) / 180; // the board leans back against its prop
 const TABLE = { W: 1.0, D: 0.56, H: 0.78 };
 const THEME_STYLE = {
@@ -288,7 +289,8 @@ function buildDroppingsStall(B, mat, mats, parent, board, x, z, rotY, paysOut = 
   }
   B.boxAt(mats.woodDark, bm, 0, H / 2 - 0.012, 0.006, W, 0.024, 0.014);
   B.boxAt(mats.woodDark, bm, 0, slots.y0 - 0.008, 0.012, 2 * inner + 0.032, 0.016, 0.024); // slot floor
-  B.geomAt(mats.brass, new THREE.CylinderGeometry(0.004, 0.004, 2 * inner, 10).rotateZ(Math.PI / 2).translate(0, dropY + 0.03, 0.02), bm); // drop rail
+  // the drop rail, just over the cup's rim (HOLDER_Y, the cup's middle, plus half its height), so the cup rides along it
+  B.geomAt(mats.brass, new THREE.CylinderGeometry(0.004, 0.004, 2 * inner, 10).rotateZ(Math.PI / 2).translate(0, dropY + HOLDER_Y + 0.007 + 0.004, ball + 0.004), bm);
 
   // painted face: wood, art, slot colours and labels, nail shadows
   const labels = paysOut.map((p) => p && shortName(p.name));
@@ -317,7 +319,7 @@ function buildDroppingsStall(B, mat, mats, parent, board, x, z, rotY, paysOut = 
   const holder = new THREE.Mesh(new THREE.CylinderGeometry(0.014, 0.01, 0.014, 16, 1, true), mats.brass);
   holder.material = mats.brass.clone();
   holder.material.side = THREE.DoubleSide;
-  holder.position.set(0, dropY + 0.006, ball + 0.004);
+  holder.position.set(0, dropY + HOLDER_Y, ball + 0.004);
   boardGroup.add(holder);
   const ballMesh = new THREE.Mesh(new THREE.SphereGeometry(ball, 20, 14), mats.ball);
   ballMesh.position.set(0, dropY, ball + 0.002);
