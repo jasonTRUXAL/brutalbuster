@@ -1,7 +1,9 @@
 // Who else is in the store (EXPLORATORY: see docs/presence.md). One Durable Object is one
 // room of people who can see each other: everyone's browser keeps a WebSocket open to it
-// (GET /api/presence), sends where it is at most every TICK while it moves (8 bytes), and
-// gets back a snapshot of everyone else, sent at most every TICK while anyone moves.
+// (GET /api/presence), sends where it is and what it's doing at most every TICK, only when
+// that changes (11 bytes), and gets back a snapshot of everyone, sent at most every TICK
+// while anything changes. The room adds how long each has been doing it (`age`): the
+// prize corner's and the couches' rules need who started first.
 //
 // Written for Cloudflare's billing (docs/presence.md has the sums):
 // - The WebSocket Hibernation API (`ctx.acceptWebSocket`): while nobody moves, the object
@@ -15,7 +17,7 @@
 // - Positions live in each socket's attachment (a few bytes, survives hibernation), not in
 //   storage: nothing here is written to disk.
 import { DurableObject } from 'cloudflare:workers';
-import { MAX_SHOWN, TICK, decodePos, encodeSnap, encodeYou } from '../src/presence-wire.js';
+import { MAX_SNAP, TICK, decodePos, encodeSnap, encodeYou } from '../src/presence-wire.js';
 
 const MAX_PEOPLE = 200; // sockets one room takes; past this the browser is told the room's full
 const RATE = 4; // position messages a second a socket may send before they're ignored
@@ -62,6 +64,8 @@ export class PresenceRoom extends DurableObject {
       else ws.serializeAttachment(a);
       return;
     }
+    // (when they started doing what they're doing: kept while it's the same thing)
+    if (!a.p || a.p.state !== p.state || a.p.arg !== p.arg) a.since = now;
     a.p = p;
     ws.serializeAttachment(a);
     this.touch();
@@ -93,13 +97,16 @@ export class PresenceRoom extends DurableObject {
     this.dirty = false;
     const sockets = this.ctx.getWebSockets().filter((s) => s.readyState === WebSocket.OPEN);
     const people = [];
+    const now = Date.now();
     for (const s of sockets) {
       const a = s.deserializeAttachment();
-      if (a?.p) people.push({ id: a.id, ...a.p });
+      if (a?.p) people.push({ id: a.id, ...a.p, age: (now - (a.since ?? now)) / 1000 });
     }
-    // Everyone gets the same snapshot (they skip their own id): one encode per tick. Past
-    // MAX_SHOWN a real version would send each socket its nearest; see docs/presence.md.
-    const snap = encodeSnap(sockets.length, people.slice(0, MAX_SHOWN + 1));
+    // Everyone gets the same snapshot (they skip their own id): one encode per tick. Those
+    // outside aren't drawn, so they go last; past MAX_SNAP a room's people are counted, not
+    // sent (see docs/presence.md).
+    people.sort((a, b) => (a.state === 5) - (b.state === 5));
+    const snap = encodeSnap(sockets.length, people.slice(0, MAX_SNAP));
     for (const s of sockets) {
       try {
         s.send(snap);

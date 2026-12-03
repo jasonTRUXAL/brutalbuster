@@ -1,17 +1,31 @@
-// Other people in the store, as little floating lights (EXPLORATORY: see docs/presence.md).
-// A WebSocket to the Worker's presence room (worker/presence.js): where I am goes up at most
-// every TICK, and only when I've moved; everyone else comes back as snapshots, eased
-// between so they glide. One instanced mesh draws them all (one draw call). Anything going
+// Other people in the store (EXPLORATORY: see docs/presence.md). A WebSocket to the Worker's
+// presence room (worker/presence.js): where I am and what I'm doing goes up at most every
+// TICK, and only when it changes; everyone else comes back as snapshots, eased between so
+// they glide. With `?people` they're drawn as people (people.js reads `others`); without,
+// as little floating lights, one instanced mesh (one draw call). Anything going
 // wrong (no API, as on GitHub Pages and `npm run dev`; the free tier's daily limit; a
 // dropped connection) just leaves the store empty of others: nothing else waits on it.
 import * as THREE from 'three';
-import { MAX_SHOWN, TICK, decode, encodePos } from './presence-wire.js';
+import { TICK, STATE, decode, encodePos } from './presence-wire.js';
 import { roomAt } from './layout.js';
 
 const SIZE = 0.09; // the light's radius, metres
 const HOVER = 1.25; // how high it floats (about chest height), metres above the floor
 const MOVED = 0.08; // metres moved before a new position is worth sending
 const PING = 25; // seconds between keepalives (answered without waking the room)
+const TURNED = 0.5; // radians turned before it's worth sending (people face the shelf they're at)
+const MAX_LIGHTS = 32;
+
+/** This browser's look: a number picked once and kept (a device setting, like the graphics). */
+function myLook() {
+  try {
+    let n = Number(localStorage.getItem('bb.look'));
+    if (!n) localStorage.setItem('bb.look', String((n = 1 + Math.floor(Math.random() * 65535))));
+    return n;
+  } catch {
+    return 1 + Math.floor(Math.random() * 65535);
+  }
+}
 
 export class Presence {
   constructor(plan) {
@@ -24,6 +38,8 @@ export class Presence {
     this.sendClock = 0;
     this.pingClock = 0;
     this.retry = 1;
+    this.look = myLook();
+    this.lights = true; // (off while people.js draws them as people)
     this.stats = { up: 0, upBytes: 0, down: 0, downBytes: 0, since: performance.now() };
 
     const geo = new THREE.IcosahedronGeometry(SIZE, 1);
@@ -34,7 +50,7 @@ export class Presence {
     mat.blendDst = THREE.OneMinusSrcAlphaFactor;
     mat.blendSrcAlpha = THREE.ZeroFactor;
     mat.blendDstAlpha = THREE.OneFactor;
-    this.mesh = new THREE.InstancedMesh(geo, mat, MAX_SHOWN);
+    this.mesh = new THREE.InstancedMesh(geo, mat, MAX_LIGHTS);
     this.mesh.count = 0;
     this.mesh.frustumCulled = false;
     this.mesh.name = 'presence';
@@ -86,7 +102,7 @@ export class Presence {
         o.from = this.at(o, now);
         o.to = p;
         o.at = now;
-      } else this.others.set(p.id, { from: p, to: p, at: now, shown: 0 });
+      } else this.others.set(p.id, { id: p.id, from: p, to: p, at: now, shown: 0 });
     }
     for (const id of this.others.keys()) if (!seen.has(id)) this.others.delete(id);
   }
@@ -95,11 +111,14 @@ export class Presence {
   at(o, now) {
     const k = Math.min(1, (now - o.at) / TICK);
     const e = k * k * (3 - 2 * k);
-    return { x: o.from.x + (o.to.x - o.from.x) * e, y: o.from.y + (o.to.y - o.from.y) * e, z: o.from.z + (o.to.z - o.from.z) * e, yaw: o.to.yaw };
+    return { x: o.from.x + (o.to.x - o.from.x) * e, z: o.from.z + (o.to.z - o.from.z) * e, yaw: o.to.yaw, moving: k < 1 && Math.hypot(o.to.x - o.from.x, o.to.z - o.from.z) > 0.05 };
   }
 
-  /** Every frame: send where I am if it's time and I've moved, and place everyone else. */
-  update(dt, camera, visibleRooms) {
+  /**
+   * Every frame: send where I am and what I'm doing (`me`: { state, arg }, STATE's) if it's
+   * time and something's changed, and place everyone else.
+   */
+  update(dt, camera, visibleRooms, me = { state: STATE.BROWSE, arg: 0 }) {
     const ws = this.ws;
     if (ws && ws.readyState === WebSocket.OPEN) {
       this.sendClock += dt;
@@ -107,15 +126,13 @@ export class Presence {
       const p = camera.position;
       const yaw = Math.atan2(-camera.matrixWorld.elements[8], -camera.matrixWorld.elements[10]);
       const s = this.sent;
-      // (turning on the spot doesn't count: nobody sees which way a light faces, and every
-      // message the room receives is billed)
-      const moved = !s || Math.hypot(p.x - s.x, p.z - s.z) > MOVED || Math.abs(p.y - s.y) > MOVED;
-      if (moved && this.sendClock >= TICK) {
-        // (the floor under the camera, so the light floats at the same height whoever's crouching)
-        ws.send(encodePos(p.x, p.y, p.z, yaw));
+      const turn = s ? Math.abs(Math.atan2(Math.sin(yaw - s.yaw), Math.cos(yaw - s.yaw))) : 0;
+      const changed = !s || Math.hypot(p.x - s.x, p.z - s.z) > MOVED || turn > TURNED || me.state !== s.state || me.arg !== s.arg;
+      if (changed && this.sendClock >= TICK) {
+        ws.send(encodePos(p.x, p.z, yaw, me.state, me.arg, this.look));
         this.stats.up++;
-        this.stats.upBytes += 8;
-        this.sent = { x: p.x, y: p.y, z: p.z, yaw };
+        this.stats.upBytes += 11;
+        this.sent = { x: p.x, z: p.z, yaw, state: me.state, arg: me.arg };
         this.sendClock = 0;
         this.pingClock = 0;
       } else if (this.pingClock > PING) {
@@ -126,15 +143,16 @@ export class Presence {
 
     const now = performance.now() / 1000;
     let i = 0;
-    for (const o of this.others.values()) {
-      if (i >= MAX_SHOWN) break;
+    for (const o of this.lights ? this.others.values() : []) {
+      if (i >= MAX_LIGHTS) break;
+      if (o.to.state === STATE.OUT) continue;
       const q = this.at(o, now);
       // only the rooms in view (RoomCulling's), so nobody shows through a wall that isn't drawn
       if (visibleRooms && !visibleRooms.has(roomAt(this.plan, q))) continue;
       o.shown = Math.min(1, o.shown + dt * 2); // (fades in)
       const bob = Math.sin(now * 2 + o.to.x) * 0.04;
       const scale = o.shown;
-      this.m.makeScale(scale, scale, scale).setPosition(q.x, Math.min(q.y, HOVER + 0.4) - 0.35 + bob, q.z);
+      this.m.makeScale(scale, scale, scale).setPosition(q.x, HOVER + bob, q.z);
       this.mesh.setMatrixAt(i, this.m);
       // a colour per person, from their id (the same on every screen)
       this.c.setHSL(((o.to.id ?? 0) * 0.618) % 1, 0.8, 0.65);

@@ -27,10 +27,12 @@ import { slotMatrix, slotNormal, roomAt } from './layout.js';
 import { atlasMaterial } from './tapes.js';
 import { seatPlan } from './seats.js';
 import { MachineRoom } from './machines.js';
+import { STATE } from './presence-wire.js';
 
 export const MAX = 50;
 const NEAR = 0.3; // metres (a foot): closer than this, they're gone
 const FADE_FROM = 0.6; // metres: they start dissolving here
+const GRACE = 10; // seconds someone gone from the room stays (a dropped connection's back by then), before they dissolve
 const SHIRTS = [0xd8423a, 0x3a6fd8, 0x2f9e5a, 0xe8b830, 0x8a4fc8, 0xe8e4da, 0x2a2a30, 0xe07a2a, 0x3ab8c8, 0xc84f8a, 0x6a8a3a, 0x9a2a4a];
 const PANTS = [0x34466e, 0x2a2a30, 0x5a4a3a, 0x4a5a6a, 0x3a5a8a, 0x6a6a5a];
 const SKIN = [0xf2d0b0, 0xe0b090, 0xc08a60, 0x8a5a3a, 0x5a3a24];
@@ -216,6 +218,76 @@ export class People {
    * A crowd member with `turns` ([[start, end, machine]], seconds) plays to that timetable
    * (the 300-player simulation: cornerCrowd()).
    */
+  /**
+   * The real thing: everyone in the presence room (presence.js's `others`), followed every
+   * frame, instead of a made-up crowd. A person is keyed by their look (their browser's own
+   * number), so a reconnect is the same person, and keeps their place in the list (so
+   * whoever's shown stays shown). Someone gone from the room stays where they were for
+   * GRACE, then dissolves. `reserved`: the tapes you've got (main.js keeps it): someone
+   * else putting the same one back doesn't fill the gap yours left.
+   */
+  follow(presence, staff, machines) {
+    this.set([], staff, machines);
+    this.source = presence;
+    this.reserved = new Set();
+  }
+
+  /** The presence room's latest, into the crowd: where everyone is, and what they're doing. */
+  sync(dt) {
+    const src = this.source;
+    const now = performance.now() / 1000;
+    const seen = new Set();
+    for (const o of src.others.values()) {
+      const w = o.to;
+      const key = w.look ? `look:${w.look}` : `id:${o.id}`;
+      if (seen.has(key)) continue; // (the same browser twice, in two tabs: one person)
+      seen.add(key);
+      let p = this.byId.get(key);
+      if (!p) {
+        p = { id: key, fade: 0, walk: null, slot: null, num: w.look || o.id };
+        this.byId.set(key, p);
+        this.people.push(p);
+      }
+      p.lost = 0;
+      const q = src.at(o, now);
+      p.x = q.x;
+      p.z = q.z;
+      p.yaw = q.yaw;
+      p.moving = q.moving;
+      const slot = w.state === STATE.HOLD && w.arg < this.plan.slots.length ? w.arg : null;
+      if (slot !== p.slot) this.retape(p, slot);
+      p.pose = w.state === STATE.MACHINE ? (this.machines[w.arg]?.crouch ? 'crouch' : 'play') : w.state === STATE.SIT ? 'sit' : w.state === STATE.QUEUE ? 'queue' : w.state === STATE.OUT ? 'away' : null;
+      p.at = w.arg;
+      p.since = this.time - w.age - (now - o.at); // (when they started, on our clock)
+    }
+    // gone from the room: where they were for a moment, then they dissolve and go
+    for (const p of this.people) {
+      if (seen.has(p.id)) continue;
+      p.moving = false;
+      p.lost = (p.lost || 0) + dt;
+      if (p.lost > GRACE) p.pose = 'gone';
+    }
+    const left = this.people.filter((p) => p.pose === 'gone' && p.fade <= 0.01);
+    for (const p of left) {
+      this.retape(p, null);
+      this.byId.delete(p.id);
+    }
+    if (left.length) this.people = this.people.filter((p) => !left.includes(p));
+  }
+
+  /** Someone's tape: the one they've taken (its gap on the shelf), or none (it's back). */
+  retape(p, slot) {
+    if (p.slot != null) {
+      if (this.gaps && !this.reserved?.has(p.slot) && ![...this.people].some((q) => q !== p && q.slot === p.slot)) this.tapes.show(p.slot);
+      this.held.delete(p.id);
+    }
+    p.slot = slot;
+    if (slot != null) {
+      if (this.gaps) this.tapes.hide(slot);
+      if (this.hold) this.held.set(p.id, this.tapeFor(slot));
+    }
+  }
+
   set(people, staff = [], machines = []) {
     for (const p of this.people) if (p.slot != null && this.gaps) this.tapes.show(p.slot);
     this.people = people;
@@ -276,7 +348,7 @@ export class People {
         if (doorway) ok = false;
         else if (p.pose === 'sit') ok = this.seating.has(p.id);
         else if (p.pose === 'crouch' || p.pose === 'play' || p.exit) ok = this.atMachine.has(p.id) || Boolean(p.exit); // (machines.js)
-        else if (p.pose === 'away') ok = false; // (between turns, in the simulation: off somewhere we don't track)
+        else if (p.pose === 'away' || p.pose === 'gone') ok = false; // (outside, or between turns in the simulation; or gone)
         else if (p.pose === 'queue') ok = queue++ < 2;
       }
       p.shown = ok && shown < MAX;
@@ -489,6 +561,7 @@ export class People {
   /** Where everyone is and what they're doing, this frame. `visibleRooms`: only those rooms' people are drawn. */
   update(dt, camera, visibleRooms, mySeat = -1) {
     this.time += dt;
+    if (this.source) this.sync(dt);
     this.corner(dt, this.time, camera);
     this.choose(mySeat);
     const T = this.time;
@@ -499,7 +572,7 @@ export class People {
     let n = 0;
     for (const p of [...this.staff, ...this.people]) {
       // where they are now: walkers pace their stretch of aisle, there and back
-      let x = p.x, z = p.z, yaw = p.yaw, moving = false;
+      let x = p.x, z = p.z, yaw = p.yaw, moving = Boolean(p.moving);
       if (p.pose === 'sit' && this.seating?.has(p.id)) {
         // on the seat they're shown in: hips just in front of the back cushions, facing the screen
         const seat = this.plan.lounge.seats[this.seating.get(p.id)];
@@ -519,7 +592,7 @@ export class People {
         moving = true;
       }
       const staff = this.staff.includes(p);
-      const num = typeof p.id === 'number' ? p.id : 3;
+      const num = p.num ?? (typeof p.id === 'number' ? p.id : 3); // (their look: live, their browser's own number)
       // the cashier keeps an eye on you while you're near the till
       let look = 0;
       if (staff) {

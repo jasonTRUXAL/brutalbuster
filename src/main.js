@@ -33,6 +33,7 @@ import { CarDresser } from './car-dress.js';
 import { CarRadio, RadioDisplay, radioTracks } from './radio.js';
 import { loadAccount, signIn, signOut } from './account.js';
 import { Presence } from './presence.js';
+import { STATE } from './presence-wire.js';
 import { People, fakeCrowd, cornerCrowd, cashier } from './people.js';
 import { LotCars } from './lot-cars.js';
 import { SecurityMonitor } from './security-cam.js';
@@ -185,6 +186,8 @@ async function main() {
   let monitor = null;
   let lotCars = null;
   let pillowKey = '';
+  let peopleLive = false; // (drawing the presence room's real people, not a made-up crowd)
+  let carsClock = 0;
   if (params.has('people')) {
     people = new People({ plan, catalog, tapes, scene, hold: params.get('hold') !== '0', gaps: params.get('gaps') !== '0', rules: params.get('rules') !== '0' });
     monitor = new SecurityMonitor(plan, { hide: [store.outside], phase: () => store.phase });
@@ -281,10 +284,18 @@ async function main() {
       const yaw = Math.atan2(t.x - p.x, t.z - p.z);
       return { x: p.x - Math.sin(yaw) * 0.15, z: p.z - Math.cos(yaw) * 0.15, yaw, crouch: p.y < 1.2 };
     });
-    // (`?corner=300`: the prize corner's simulation, 300 playing the capsule machines)
+    // The real people in the store, where there's a presence room (brutalbuster.com and
+    // staging, or ?presence locally); else, or with ?fake, a made-up crowd. (`?corner=300`:
+    // the prize corner's simulation, 300 playing the capsule machines)
     const sim = Number(params.get('corner')) || 0;
-    const crowd = fakeCrowd(plan, { count: Number(params.get('crowd')) || 16, machines, players: !sim, register: store.register });
-    people.set(sim ? [...crowd, ...cornerCrowd(sim, machines)] : crowd, [cashier(store.register)], machines);
+    peopleLive = (account.available || params.has('presence')) && !params.has('fake') && !sim;
+    if (peopleLive) {
+      people.follow(presence, [cashier(store.register)], machines);
+      presence.lights = false;
+    } else {
+      const crowd = fakeCrowd(plan, { count: Number(params.get('crowd')) || 16, machines, players: !sim, register: store.register });
+      people.set(sim ? [...crowd, ...cornerCrowd(sim, machines)] : crowd, [cashier(store.register)], machines);
+    }
     lotCars.set(people.people.map((p) => p.id));
   }
   const { storage } = account;
@@ -894,6 +905,18 @@ async function main() {
     controls.unlock();
     ui.showCard(member.state, { rewards: REWARDS, holder: account.user });
     showCollection();
+  }
+
+  /** What you're doing, for the presence room (presence-wire.js's STATE, and its argument). */
+  function doing(room) {
+    if (mode === 'car' || room === 'outside') return { state: STATE.OUT, arg: 0 };
+    if (mode === 'play' && arcade.active) return { state: STATE.MACHINE, arg: arcade.games.indexOf(arcade.active) };
+    if (theater.seat) return { state: STATE.SIT, arg: plan.lounge.seats.indexOf(theater.seat) };
+    const slot = mode === 'inspect' && heldSlot >= 0 ? heldSlot : carried ? carried.slot : -1;
+    if (slot >= 0) return { state: STATE.HOLD, arg: slot };
+    const r = store.register;
+    if (Math.abs(camera.position.x - (r.front - 0.6)) < 0.7 && Math.abs(camera.position.z - r.z) < 0.8) return { state: STATE.QUEUE, arg: 0 };
+    return { state: STATE.BROWSE, arg: 0 };
   }
 
   /**
@@ -1659,9 +1682,20 @@ async function main() {
     if (theater.stage === 'playing' && !theater.paused && (theater.venue.id === 'lounge' || theater.level > 0)) economy.watch(dt);
     // back inside, the drive-in's film stops (it'd only be using the player for nothing)
     if (theater.venue.id === 'drivein' && theater.video && room !== 'outside') theater.eject();
-    if (mode !== 'splash') presence.update(dt, camera, culling.visible);
+    if (mode !== 'splash') presence.update(dt, camera, culling.visible, doing(room));
     if (people) {
-      monitor.update(dt, camera, people.people.length + 1);
+      monitor.update(dt, camera, peopleLive ? Math.max(1, presence.total) : people.people.length + 1);
+      if (peopleLive) {
+        // (the tapes you've got: someone else putting the same one back doesn't fill your gap)
+        people.reserved.clear();
+        if (heldSlot >= 0) people.reserved.add(heldSlot);
+        if (carried) people.reserved.add(carried.slot);
+        // a car in the lot for everyone here (inside or out), once a second
+        if ((carsClock += dt) > 1) {
+          carsClock = 0;
+          lotCars.set(people.people.filter((p) => p.pose !== 'gone').map((p) => p.id));
+        }
+      }
       lotCars.update(dt);
       // (the rooms the security monitor's showing too, when it's drawing its picture this frame)
       const mySeat = theater.seat ? plan.lounge.seats.indexOf(theater.seat) : -1;

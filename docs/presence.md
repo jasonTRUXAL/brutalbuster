@@ -375,6 +375,46 @@ player has their own copy of the game, so which machine we show them at is our c
 **The till.** The register and cashier have moved towards the middle of the counter. The
 cashier's moose hat now has big felt paddle antlers with tines, as well as the ears.
 
+## The live feed (built, 2026-12-02)
+
+`?people` now draws the real people in the store wherever there's a presence room:
+brutalbuster.com and staging, or `?presence` locally. Without a room, or with `?fake`, it
+draws the made-up crowd as before.
+
+- **What each browser sends** (`presence-wire.js`, version 2, 11 bytes, only when it changes):
+  - where you are, and which way you face (sent once you've turned about 30°);
+  - what you're doing: browsing; holding which tape; at which prize machine; on which seat;
+    at the till; or outside / in your car (counted, never drawn);
+  - your **look**: a number your browser picks once and keeps (`bb.look`, a device setting
+    like the graphics). It sets your colours on everyone's screen, and it makes a
+    reconnect the same person.
+- **What the room sends:** a snapshot of everyone, 16 bytes a person, up to 120 people
+  (`MAX_SNAP`). It adds how long each has been doing what they're doing, which is what the
+  prize corner and the couches go by.
+- **The store** (`People.follow()` / `sync()`):
+  - Movement is eased between snapshots; someone moving is drawn walking.
+  - A tape someone's holding leaves its gap on the shelf. A tape you've got yourself stays
+    a gap even if someone else puts the same one back (`reserved`).
+  - Someone gone from the room stays where they were for 10 s (`GRACE`: a dropped
+    connection is back by then), then dissolves. Their gap fills back in.
+  - People keep their place in the list, so whoever's shown stays shown.
+  - Lot cars: everyone in the room gets one, inside or out, and theirs goes when they leave.
+  - The monitor's CUSTOMERS counter is the room's count.
+- **Tested locally:**
+  - The real Worker room ran under `wrangler dev`, with 35 simulated visitors
+    (`scripts/presence-bots.mjs` with `MIX=1` and `WALK=`, a map of the sales floor's
+    walkable points, so they keep to the aisles).
+  - Two browsers worked out the same lounge seats and machine players.
+  - When the 35 visitors were replaced, the old ones stayed put for 10 s, then dissolved,
+    and their shelf gaps filled back in.
+
+**Not done yet:**
+- Moving between rooms of 200: past one room, see "Scaling past one room".
+- The slot numbers assume everyone has the same catalogue. During a restock, someone on
+  the old one could show the wrong tape for a few minutes; sending the tape's id instead
+  would fix that.
+- The lot cars' colliders.
+
 ## Performance (measured, 2026-12-02)
 
 These were measured in headless Edge with the made-up crowd: about 30 people shown, 8 of
