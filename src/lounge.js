@@ -636,7 +636,7 @@ class TapeIntro {
     this.texture.needsUpdate = true;
   }
 
-  /** The title, upper case, wrapped onto at most three lines. */
+  /** The title, upper case, wrapped onto at most three lines (two, above three lines of details). */
   _titleLines(ctx) {
     if (this._wrapped) return this._wrapped;
     const words = this.info.title.toUpperCase().split(/\s+/).filter(Boolean);
@@ -650,9 +650,10 @@ class TapeIntro {
       } else line = next;
     }
     if (line) lines.push(line);
-    if (lines.length > 3) {
-      lines.length = 3;
-      lines[2] = `${lines[2].replace(/\s*\S+$/, '')}…`;
+    const max = this.info.lines.length > 2 ? 2 : 3;
+    if (lines.length > max) {
+      lines.length = max;
+      lines[max - 1] = `${lines[max - 1].replace(/\s*\S+$/, '')}…`;
     }
     this._wrapped = lines;
     return lines;

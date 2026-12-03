@@ -14,6 +14,10 @@
 // as you walk away) and "the tape has ended" all go through YouTube's embed messages (the
 // same ones its own iframe API sends).
 //
+// Nobody rewinds: take a tape out part way through and it remembers where (bookmarks.js),
+// and next time it picks up from there (the intro says RESUMING AT …); the remote's ⏮
+// takes it back to the start.
+//
 // The drive-in (drivein.js) borrows the same player: a screen is a "venue" (addVenue()),
 // and putting a film on at one takes the player there, stopping whatever was on at the
 // other.
@@ -27,15 +31,20 @@ const YT = 'https://www.youtube-nocookie.com';
 const PX = 1280; // the player's width in CSS pixels (720p), scaled down to the screen
 const SIT_TIME = 0.75;
 const START_WAIT = 3; // after the intro, how long to wait for the picture before showing the player anyway
+const MARK_EVERY = 60; // s: while a tape plays, where it's got to is saved this often (in case the page dies)
 const MONTHS = ['JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OCT', 'NOV', 'DEC'];
 const _look = new THREE.Matrix4();
 const _hit = new THREE.Vector3();
 const UP = new THREE.Vector3(0, 1, 0);
 
 export class Theater {
-  /** `parts` is what buildLounge() returned (the screen and the VCR's display). */
-  constructor({ plan, parts, canvas }) {
+  /**
+   * `parts` is what buildLounge() returned (the screen and the VCR's display);
+   * `bookmarks` (bookmarks.js) remembers where each tape was stopped.
+   */
+  constructor({ plan, parts, canvas, bookmarks = null }) {
     this.plan = plan;
+    this.bookmarks = bookmarks;
     this.L = plan.lounge;
 
     this.css = new CSS3DRenderer();
@@ -77,6 +86,9 @@ export class Theater {
     this.playing = false; // has the player said it's playing?
     this.paused = false;
     this.time = 0; // where the tape is, in seconds (as the player last said)
+    this.duration = 0; // how long it is (as the player said; 0 until it does)
+    this.from = 0; // where it started this time (a remembered spot, or 0)
+    this.markIn = MARK_EVERY;
     this.captions = load('bb.cc') === '1'; // subtitles: off unless you've turned them on
     this.shown = false;
     this.volume = -1;
@@ -86,6 +98,13 @@ export class Theater {
     this.onEnded = null;
     this.onPicture = null; // the video's just come up on the screen
     window.addEventListener('message', (e) => this._message(e));
+    // leaving the page (or switching away): where the tape's got to, saved straight away
+    const leaving = () => {
+      this._mark();
+      this.bookmarks?.flush();
+    };
+    window.addEventListener('pagehide', leaving);
+    document.addEventListener('visibilitychange', () => document.visibilityState === 'hidden' && leaving());
   }
 
   // ------------------------------------------------------------ the VCR
@@ -165,18 +184,21 @@ export class Theater {
     this.eject();
     this.prepare();
     this.video = video;
+    this.from = this.time = this.bookmarks?.resumeAt(video.youtubeId) || 0; // (where it was stopped last time)
+    this.duration = 0;
+    this.markIn = MARK_EVERY;
     this.cued = false;
     if (this.heard) this._cue();
     this.stage = 'intro';
     this.playing = false;
     this.paused = false;
-    this.time = 0;
-    this.projection.startIntro(tapeDetails(video));
+    this.projection.startIntro(tapeDetails(video, this.from));
     this.display.setState('load');
   }
 
-  _src(video, autoplay) {
+  _src(video, autoplay, start = 0) {
     const q = new URLSearchParams({ autoplay: autoplay ? 1 : 0, controls: 0, rel: 0, modestbranding: 1, playsinline: 1, iv_load_policy: 3, disablekb: 1, enablejsapi: 1, origin: location.origin });
+    if (start > 0) q.set('start', Math.floor(start));
     return `${YT}/embed/${video ? encodeURIComponent(video.youtubeId) : ''}?${q}`;
   }
 
@@ -185,7 +207,7 @@ export class Theater {
   }
 
   _cue() {
-    this._command('cueVideoById', { videoId: this.video.youtubeId, startSeconds: 0 });
+    this._command('cueVideoById', { videoId: this.video.youtubeId, startSeconds: Math.floor(this.from) });
     this.cued = true;
   }
 
@@ -197,13 +219,18 @@ export class Theater {
     if (this.heard && this.cued) this._command('playVideo');
     else {
       this.fallback = true;
-      this.iframe.src = this._src(this.video, true);
+      this.iframe.src = this._src(this.video, true, this.from);
     }
   }
 
-  /** Stop the tape: the screen goes back to the bouncing logo. */
-  eject() {
+  /**
+   * Stop the tape: the screen goes back to the bouncing logo. Where it got to is
+   * remembered for next time, unless it played to the end (`finished`).
+   */
+  eject(finished = false) {
     if (!this.video) return;
+    if (finished) this.bookmarks?.finished(this.video.youtubeId);
+    else this._mark();
     if (this.fallback) this.iframe.src = this._src(null, false); // back to the empty player
     else this._command('stopVideo');
     this.video = null;
@@ -212,6 +239,15 @@ export class Theater {
     this.paused = false;
     this.projection.setMode(this.venue.idle);
     this.display.setState('idle');
+  }
+
+  /**
+   * Remember where the tape's got to. Only once its picture's up and the player's been
+   * telling us the time: taken out during the intro, or from a player that never answered
+   * (so the time's unknown), the spot it went in at stands.
+   */
+  _mark() {
+    if (this.video && this.stage === 'playing' && this.heard && !this.fallback) this.bookmarks?.stop(this.video.youtubeId, this.time, this.duration);
   }
 
   // ------------------------------------------------------------ the remote
@@ -227,6 +263,14 @@ export class Theater {
     this.time = Math.max(0, this.time - seconds);
     this._command('seekTo', this.time, true);
     this.display.counter = this.time;
+  }
+
+  /** Back to the start of the tape (a resumed one, say). */
+  startOver() {
+    if (!this.controllable) return;
+    this.time = 0;
+    this._command('seekTo', 0, true);
+    this.display.counter = 0;
   }
 
   togglePause() {
@@ -266,6 +310,7 @@ export class Theater {
     }
     const info = data?.event === 'infoDelivery' ? data.info : null;
     if (typeof info?.currentTime === 'number' && this.stage === 'playing') this.display.counter = this.time = info.currentTime;
+    if (typeof info?.duration === 'number' && info.duration > 0) this.duration = info.duration;
     const state = data?.event === 'onStateChange' ? data.info : info?.playerState;
     if (state === 1) this.playing = true;
     if ((state === 1 || state === 2) && this.stage === 'playing' && !this.fallback) {
@@ -275,7 +320,7 @@ export class Theater {
     if (state === 0 && this.stage === 'playing') {
       // the end of the tape
       const video = this.video;
-      this.eject();
+      this.eject(true);
       this.onEnded?.(video);
     }
   }
@@ -355,8 +400,13 @@ export class Theater {
       this.stage = 'playing';
       this.projection.setMode('blip');
       this.display.setState('play');
+      this.display.counter = this.time; // (from where it resumed)
       if (this.controllable) this._applyCaptions();
       this.onPicture?.();
+    }
+    if (this.stage === 'playing' && !this.paused && (this.markIn -= dt) <= 0) {
+      this.markIn = MARK_EVERY;
+      this._mark();
     }
     const level = this.venue.level(camera.position);
     this.level = this.stage === 'playing' && !this.paused ? level : 0; // (the store's music ducks under it)
@@ -388,13 +438,23 @@ export class Theater {
   }
 }
 
-/** What the screen shows of a tape before it plays: its title, then the date it went up and its length. */
-export function tapeDetails(video) {
+/**
+ * What the screen shows of a tape before it plays: its title, then the date it went up and
+ * its length, and where it picks up from if it was stopped part way (`from`, seconds).
+ */
+export function tapeDetails(video, from = 0) {
   const lines = [];
   const d = video.publishedAt ? new Date(video.publishedAt) : null;
   if (d && !Number.isNaN(d.getTime())) lines.push(`PUBLISHED ${MONTHS[d.getUTCMonth()]} ${String(d.getUTCDate()).padStart(2, '0')} ${d.getUTCFullYear()}`);
   if (video.duration) lines.push(`LENGTH ${video.duration}`);
+  if (from > 0) lines.push(`RESUMING AT ${counterText(from)}`);
   return { title: video.title, lines };
+}
+
+/** Seconds as the VCR's counter shows them: 0:12:34. */
+export function counterText(seconds) {
+  const t = Math.floor(seconds);
+  return `${Math.floor(t / 3600)}:${String(Math.floor(t / 60) % 60).padStart(2, '0')}:${String(t % 60).padStart(2, '0')}`;
 }
 
 // localStorage can be missing or refuse (private browsing): then it just isn't remembered

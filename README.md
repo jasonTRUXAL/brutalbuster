@@ -73,7 +73,7 @@ The store name, subtitle and tagline are under `store` in `store.config.json`. T
 | Put your rental in the lounge's VCR | walk up to it holding it, click (or `E`) | walk up to it, tap |
 | Take the tape out of the VCR | walk up to it empty-handed, click (or `E`) | walk up to it, tap |
 | Sit on a couch | aim at it and click (or `E`) | tap it |
-| The VCR's remote (on the couch, or at the VCR, once a tape's playing) | `R` back 5 seconds (`←` too on the couch), `Space` pause / play, `T` subtitles, or its buttons | its buttons |
+| The VCR's remote (on the couch, or at the VCR, once a tape's playing) | `0` (or `Home`) from the start, `R` back 5 seconds (`←` too on the couch), `Space` pause / play, `T` subtitles, or its buttons | its buttons |
 | Crouch | hold `C` | **Crouch** (tap again to stand) |
 | Find a title | `F` | **Find a tape** |
 | Your membership card | `M`, or the token count (in the bar at the bottom) | the token count |
@@ -243,7 +243,7 @@ To try the build on Cloudflare's runtime locally: `npm run build`, then `npx wra
 
 ## What's next
 
-- **The lounge VCR.** Possible next steps: a "rewinding…" pause, or picking up where you left off.
+- **The lounge VCR.** Take a tape out part way through and it picks up there next time (the intro says RESUMING AT …; ⏮ on the remote starts it over). Kept with a member's account (`bb.tapes`), or a guest's session. No "rewinding…" pause (decided 2026-12-02).
 - **Stock Extras** once its list is ready.
 - Ambient store audio (fluorescent hum, muzak, the clack of a case).
 - A rentals counter that remembers what you've watched.
