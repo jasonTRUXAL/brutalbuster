@@ -127,3 +127,44 @@ export function decode(buf) {
   }
   return { type: 'snap', total: b.getUint16(1), people };
 }
+
+// ---------------------------------------------------------------- rooms
+// A room holds at most ROOM people, so everyone in it can be shown (people.js shows 50):
+// nobody's hidden for want of room, and who's shown only changes when someone comes or
+// goes. Past that, more rooms, kept even: a newcomer goes to the emptiest, and another
+// room opens once they're all full, so nobody's put in a nearly empty overflow room.
+// (Two in different rooms don't see each other.)
+export const ROOM = 50;
+
+/**
+ * Which room a newcomer joins: `counts` is { name: people in it now }. Returns a name:
+ * the emptiest room that isn't full, or a new one ("room-N") when every room is.
+ */
+export function pickRoom(counts, size = ROOM) {
+  let best = null;
+  for (const [name, n] of Object.entries(counts)) {
+    if (n < size && (best === null || n < counts[best] || (n === counts[best] && name < best))) best = name;
+  }
+  if (best !== null) return best;
+  for (let i = 1; ; i++) if (!(`room-${i}` in counts)) return `room-${i}`;
+}
+
+/**
+ * Whether room `name` (with `counts[name]` people) should move into another: the fullest
+ * other room with space for them all, if there's one bigger than it (so a few people
+ * stranded in a room of their own join the crowd as soon as someone leaves it). Returns
+ * that room's name, or null.
+ */
+export function mergeInto(name, counts, size = ROOM) {
+  const n = counts[name] ?? 0;
+  if (!n) return null;
+  let best = null;
+  for (const [other, m] of Object.entries(counts)) {
+    // (bigger rooms take smaller; of two the same size, the later one moves: never both ways)
+    if (other !== name && (m > n || (m === n && other < name)) && m + n <= size && (best === null || m > counts[best])) best = other;
+  }
+  return best;
+}
+
+/** The close code a room gives its sockets when they're to move (the browser rejoins at once). */
+export const MOVE = 4001;

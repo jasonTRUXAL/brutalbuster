@@ -70,7 +70,8 @@ browser ◀──one snapshot of everyone, at most twice a second─────
   - **Keepalive pings** are answered by Cloudflare without waking the room, and they're
     free.
   - **Nothing is written to storage.** Positions live in each socket's attachment.
-  - **Limits:** 200 people per room, and 4 messages a second per socket. A socket that
+  - **Limits:** 50 people per room (since 2026-12-02; the prototype had one room of 200), and
+    4 messages a second per socket. A socket that
     floods is closed (tested: after 13 messages).
 - **`src/presence-wire.js`:** the message format, shared by both sides and unit-tested.
   Positions are whole centimetres. A position is 8 bytes; a snapshot is 4 bytes plus 9
@@ -185,6 +186,9 @@ a little more lag in how the lights glide.
 to Paid first. For the head count alone, Free is plenty.
 
 ## Scaling past one room
+
+*Built 2026-12-02: rooms of 50 and a lobby, as "Gaps" below describes. What follows is the
+reasoning from when the prototype had one room for everyone, capped at 200.*
 
 The prototype has **one room for everyone**, capped at 200. Past that:
 
@@ -423,9 +427,27 @@ cars in the lot.
   made-up crowd; `?people&presence` uses a local room (`wrangler dev`).
 
 **Gaps:**
-- *Open:* more than 200 people at once. A room holds 200 sockets; past that, people need
-  spreading over more rooms (see "Scaling past one room"). Until then, the 201st is turned
-  away and sees nobody, though the store still works.
+- *Fixed:* more than 200 people at once. The store is now rooms of up to 50 (`ROOM`), as many
+  as needed, and nobody is turned away:
+  - **A lobby** (the same Durable Object class, named `lobby`) sends each newcomer to the
+    emptiest room that isn't full (`pickRoom`), opening another only when every room is
+    full. It keeps its list in storage, because an idle lobby is put to sleep.
+  - **Everyone in a room can be shown** (people.js shows 50), so nobody's hidden for want of
+    room, and who's shown only changes when someone comes or goes.
+  - **Merging:** a room tells the lobby its head count on every change, and every 30 s while
+    anyone's in it (an alarm: a lounge full of people watching sends nothing). The lobby
+    answers with the store's total, which is what the counter shows, and whether to move:
+    a few stranded in a small room move into a bigger room with space for them all
+    (`mergeInto`) as soon as someone leaves it. Moving is the room closing its sockets with
+    `MOVE` and the browsers rejoining at once, so the crowd simply appears.
+  - **The trade-off:** two people in different rooms don't see each other.
+  - **Cost:** two requests a visit (the lobby's answer and the room's), plus a report a room
+    a change and every 30 s.
+  - **Tested** with `wrangler dev` and simulated visitors:
+    - 120 people made rooms of 50, 50 and 20, and everyone's counter read 120.
+    - 3 people in a room of their own moved into the crowd about 20 s after 5 left it, and
+      then saw 48.
+  - `GET /api/presence/rooms` shows the lobby's counts.
 - *Fixed:* tapes go over the wire as their video id's hash (`tapeKey()`, wire format with a
   32-bit argument: 13 bytes up), not a shelf slot, so a store a restock apart finds the same
   video, or shows them empty-handed if it hasn't got it.
