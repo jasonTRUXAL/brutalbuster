@@ -1,0 +1,181 @@
+// Staff and drafts (src/roles.js, worker/staff.js, worker/catalog.js, worker/content.js):
+// who may do what, and on a store with drafts, that a change waits in the draft until an
+// owner or admin approves it. The Worker's code runs against a real SQLite database with
+// the migrations applied (node:sqlite, through a small stand-in for D1).
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import { DatabaseSync } from 'node:sqlite';
+import { can, canManage, roleFrom } from '../../src/roles.js';
+import { roleOf, staff } from '../../worker/staff.js';
+import { catalog } from '../../worker/catalog.js';
+import { getContent, publish, pull } from '../../worker/content.js';
+
+/** A D1-shaped database (prepare/bind/first/all/run, batch as one transaction) over node:sqlite, migrations applied. */
+function d1() {
+  const db = new DatabaseSync(':memory:');
+  for (const f of fs.readdirSync('migrations').sort()) db.exec(fs.readFileSync(`migrations/${f}`, 'utf8'));
+  const stmt = (sql, args = []) => ({
+    bind: (...a) => stmt(sql, a),
+    first: async () => db.prepare(sql).get(...args) ?? null,
+    all: async () => ({ results: db.prepare(sql).all(...args) }),
+    run: async () => db.prepare(sql).run(...args),
+    _run: () => (/^\s*(SELECT|WITH)/i.test(sql) ? { results: db.prepare(sql).all(...args) } : (db.prepare(sql).run(...args), { results: [] })),
+  });
+  return {
+    raw: db,
+    prepare: (sql) => stmt(sql),
+    async batch(list) {
+      db.exec('BEGIN');
+      try {
+        const out = list.map((s) => s._run());
+        db.exec('COMMIT');
+        return out;
+      } catch (err) {
+        db.exec('ROLLBACK');
+        throw err;
+      }
+    },
+  };
+}
+
+const OWNER = { id: '1' };
+const ADMIN = { id: '2' };
+const MOD = { id: '3' };
+const PLAYER = { id: '4' };
+const PIC = `/media/${'a'.repeat(32)}.png`;
+
+function store(vars = {}) {
+  const DB = d1();
+  for (const [u, login] of [[OWNER, 'owner'], [ADMIN, 'boss'], [MOD, 'helper'], [PLAYER, 'player']]) {
+    DB.raw.prepare('INSERT INTO users (id, login, display_name, created_at, last_seen_at) VALUES (?, ?, ?, 0, 0)').run(u.id, login, login);
+  }
+  DB.raw.prepare(`INSERT INTO roles VALUES ('2', 'boss', 'boss', 'admin', '1', 0), ('3', 'helper', 'helper', 'mod', '1', 0)`).run();
+  return { DB, ADMINS: '1', MEDIA: {}, ...vars };
+}
+
+const call = async (fn, env, user, method, path, body) => {
+  const url = new URL(`https://x${path}`);
+  const req = new Request(url, { method, headers: { 'Content-Type': 'application/json' }, body: body ? JSON.stringify(body) : undefined });
+  const res = await fn(req, url, env, user);
+  return { status: res.status, ...(await res.json()) };
+};
+const admin = (env, user, method, path, body) => call(catalog, env, user, method, `/api/admin/${path}`, body);
+const count = (env, table) => env.DB.raw.prepare(`SELECT COUNT(*) AS n FROM ${table}`).get().n;
+
+test('roles: owners do everything, admins all but admins, mods only the content', () => {
+  assert.equal(roleFrom('25121723, 42', '42', null), 'owner');
+  assert.equal(roleFrom('*', '42', null), 'owner');
+  assert.equal(roleFrom('25121723', '42', 'mod'), 'mod');
+  assert.equal(roleFrom('25121723', '42', 'owner'), null, 'owner only comes from the var');
+  assert.equal(roleFrom('', '42', null), null);
+  for (const what of ['content', 'approve', 'testing', 'staff']) assert.ok(can('owner', what) && can('admin', what), what);
+  assert.ok(can('mod', 'content'));
+  for (const what of ['approve', 'testing', 'staff']) assert.equal(can('mod', what), false, what);
+  for (const what of ['content', 'testing']) assert.equal(can(null, what), false, what);
+  assert.ok(canManage('owner', 'admin') && canManage('owner', 'mod') && canManage('admin', 'mod'));
+  assert.equal(canManage('admin', 'admin'), false);
+  assert.equal(canManage('mod', 'mod'), false);
+  assert.equal(canManage('owner', 'owner'), false);
+});
+
+test('a role comes from the var or the roles table', async () => {
+  const env = store();
+  assert.deepEqual(await Promise.all([OWNER, ADMIN, MOD, PLAYER, null].map((u) => roleOf(env, u))), ['owner', 'admin', 'mod', null, null]);
+});
+
+test('with drafts, a mod’s change waits in the draft till an admin approves it', async () => {
+  const env = store({ DRAFTS: '1' });
+  const made = await admin(env, MOD, 'POST', 'sets', { name: 'Winter', type: 'sticker' });
+  assert.equal(made.ok, true);
+  await admin(env, MOD, 'POST', 'items', { set: made.id, name: 'Snowmoose', file: PIC });
+  assert.equal(count(env, 'prize_sets'), 0, 'players see nothing yet');
+  assert.equal(count(env, 'draft_prize_sets'), 1);
+  const cat = await admin(env, MOD, 'GET', 'catalog');
+  assert.equal(cat.sets[0].name, 'Winter', 'staff see the draft');
+  assert.equal(cat.draft.changes, 2);
+  assert.equal(cat.draft.started.by, 'helper');
+
+  // the store's list: live for players, the draft for staff who ask for it
+  const list = async (user, q = '') => (await getContent(new URL(`https://x/api/custom${q}`), { ...env, ASSETS: { fetch: async () => new Response('{}') } }, user)).json();
+  assert.equal((await list(PLAYER, '?draft')).draft, undefined);
+  assert.equal((await list(MOD, '?draft')).custom.sets[0].items[0].name, 'Snowmoose');
+  const modView = await list(MOD);
+  assert.deepEqual([modView.edit, modView.drafts, modView.approve], [true, true, false]);
+
+  assert.equal((await admin(env, MOD, 'POST', 'draft/approve')).status, 403, 'a mod can’t approve');
+  assert.equal((await admin(env, PLAYER, 'GET', 'catalog')).status, 403, 'a player can’t see it');
+  const ok = await admin(env, ADMIN, 'POST', 'draft/approve');
+  assert.equal(ok.ok, true);
+  assert.equal(count(env, 'prize_sets'), 1);
+  assert.equal(count(env, 'prize_items'), 1);
+  assert.equal(count(env, 'draft_prize_sets'), 0, 'the draft is gone');
+  assert.equal(env.DB.raw.prepare('SELECT action, changes FROM draft_log').get().action, 'approved');
+  assert.ok(env.DB.raw.prepare(`SELECT version FROM content`).get().version > 0, 'the live version moved on');
+  assert.equal((await admin(env, MOD, 'GET', 'catalog')).draft, null);
+});
+
+test('a prize deleted in a draft leaves players’ collections alone till it’s approved', async () => {
+  const env = store({ DRAFTS: '1' });
+  const set = await admin(env, OWNER, 'POST', 'sets', { name: 'Old', type: 'pin' });
+  const item = await admin(env, OWNER, 'POST', 'items', { set: set.id, name: 'Gone', file: PIC });
+  await admin(env, OWNER, 'POST', 'draft/approve');
+  env.DB.raw.prepare(`INSERT INTO economy (user_id, member, prizes, version, updated_at) VALUES ('4', 'null', ?, 0, 0)`).run(JSON.stringify({ items: { [item.id]: { count: 1 } } }));
+  await admin(env, MOD, 'POST', `items/${item.id}/retire`);
+  await admin(env, MOD, 'DELETE', `items/${item.id}`);
+  const held = () => JSON.parse(env.DB.raw.prepare(`SELECT prizes FROM economy`).get().prizes).items[item.id];
+  assert.ok(held(), 'still theirs while it’s a draft');
+  assert.equal(count(env, 'prize_items'), 1);
+  await admin(env, ADMIN, 'POST', 'draft/discard');
+  assert.ok(held(), 'discarded: nothing changed');
+  await admin(env, MOD, 'POST', `items/${item.id}/retire`);
+  await admin(env, MOD, 'DELETE', `items/${item.id}`);
+  const r = await admin(env, ADMIN, 'POST', 'draft/approve');
+  assert.equal(r.removed, 1);
+  assert.equal(held(), undefined);
+});
+
+test('without drafts (staging), changes are live straight away', async () => {
+  const env = store();
+  await admin(env, MOD, 'POST', 'sets', { name: 'Now', type: 'sticker' });
+  assert.equal(count(env, 'prize_sets'), 1);
+  assert.equal(count(env, 'draft_prize_sets'), 0);
+  assert.equal((await admin(env, OWNER, 'POST', 'draft/approve')).status, 400);
+});
+
+test('staging publishes into brutalbuster.com’s draft, and copies its live content back', async () => {
+  const prod = store({ DRAFTS: '1' });
+  const staging = store({ PROD_DB: prod.DB });
+  await admin(staging, OWNER, 'POST', 'sets', { name: 'From staging', type: 'figurine' });
+  assert.equal((await publish(staging, MOD)).status, 403, 'mods don’t publish');
+  assert.equal((await (await publish(staging, ADMIN)).json()).ok, true);
+  assert.equal(count(prod, 'prize_sets'), 0, 'not live there yet');
+  assert.equal((await admin(prod, ADMIN, 'GET', 'catalog')).sets[0].name, 'From staging');
+  await admin(prod, ADMIN, 'POST', 'draft/approve');
+  assert.equal(count(prod, 'prize_sets'), 1);
+
+  await admin(prod, MOD, 'POST', 'sets', { name: 'Made live', type: 'pin' });
+  await admin(prod, ADMIN, 'POST', 'draft/approve');
+  assert.equal((await (await pull(staging, OWNER)).json()).ok, true);
+  assert.deepEqual(staging.DB.raw.prepare('SELECT name FROM prize_sets ORDER BY name').all().map((r) => r.name), ['From staging', 'Made live']);
+});
+
+test('the staff list: owners add admins and mods, admins only mods, mods nothing', async () => {
+  const env = store();
+  const add = (user, login, role) => call(staff, env, user, 'POST', '/api/admin/staff', { login, role });
+  assert.equal((await add(MOD, 'player', 'mod')).status, 403);
+  assert.equal((await call(staff, env, MOD, 'GET', '/api/admin/staff')).status, 403);
+  assert.equal((await add(ADMIN, 'player', 'admin')).status, 403, 'an admin can’t make an admin');
+  assert.equal((await add(ADMIN, 'player', 'mod')).ok, true);
+  assert.equal(await roleOf(env, PLAYER), 'mod');
+  assert.equal((await call(staff, env, ADMIN, 'DELETE', '/api/admin/staff/2')).status, 403, 'nor remove one');
+  assert.equal((await add(OWNER, 'player', 'admin')).ok, true);
+  assert.equal(await roleOf(env, PLAYER), 'admin');
+  assert.equal((await add(ADMIN, 'player', 'mod')).status, 403, 'nor take an admin down to mod');
+  assert.equal((await call(staff, env, OWNER, 'DELETE', '/api/admin/staff/4')).ok, true);
+  assert.equal(await roleOf(env, PLAYER), null);
+  const list = await call(staff, env, ADMIN, 'GET', '/api/admin/staff');
+  assert.deepEqual(list.staff.map((s) => [s.name, s.role]), [['boss', 'admin'], ['helper', 'mod']]);
+  assert.equal(list.owners[0].name, 'owner');
+  assert.equal((await add(OWNER, 'not a name!', 'mod')).status, 400);
+});

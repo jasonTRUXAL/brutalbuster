@@ -1,23 +1,41 @@
 // The store's own content, live: prize sets and items, how each machine picks its set,
-// Moose Droppings boards and backdrops (their tables, migrations/0005; edited by admins in
+// Moose Droppings boards and backdrops (their tables, migrations/0005; edited by staff in
 // admin mode: catalog.js) and the car radio (the `content` row, which also keeps the
 // version every change bumps). Assembled here into the one list the game and the economy
 // read (rewards.js has its shape); until anything's been saved, a store uses the
 // custom.json it was built with. Files are in R2 (MEDIA, one bucket both stores share: a
-// file's name is its contents' hash, so the same file is the same object). Publish (on
-// staging) copies it all to brutalbuster.com through PROD_DB, a binding only staging has.
+// file's name is its contents' hash, so the same file is the same object).
 //
-//   GET  /api/custom        the live list, its version, and what this visitor may do with it
-//   POST /api/publish       staging's content to brutalbuster.com (admins, on staging)
-//   POST /api/media         upload a file (admins): its bytes, named by X-File-Name
-//   GET  /api/media         the uploaded files (admins)
+// Drafts (DRAFTS, a var: brutalbuster.com): changes go into a copy of the tables
+// (draft_*, migrations/0006), which staff can preview in the store (?draft) and an owner
+// or admin approves (it replaces the live tables) or throws away. Staging has no drafts:
+// changes there are live there, and Publish copies them all into brutalbuster.com's draft
+// through PROD_DB (a binding only staging has); Copy from brutalbuster.com does the reverse,
+// from its live tables.
+//
+//   GET  /api/custom        the live list (?draft: the draft, for staff), its version, and what this visitor may do
+//   POST /api/publish       staging's content into brutalbuster.com's draft (owners, admins, on staging)
+//   POST /api/pull          brutalbuster.com's live content to staging (owners, admins, on staging)
+//   POST /api/media         upload a file (staff): its bytes, named by X-File-Name
+//   GET  /api/media         the uploaded files (staff)
 //   GET  /media/<file>      an uploaded file (anyone)
 import { MEDIA, mediaExt, sniff } from '../src/custom-check.js';
+import { can } from '../src/roles.js';
 import { json } from './http.js';
-import { isAdmin } from './economy.js';
+import { roleOf } from './staff.js';
 
 const ID = 'custom';
-export const TABLES = ['prize_sets', 'prize_items', 'machines', 'boards', 'backdrops'];
+/** The content's tables and their columns (the draft's are the same, named draft_…). */
+export const COLUMNS = {
+  prize_sets: ['id', 'name', 'type', 'label', 'backsplash', 'created_by', 'created_at', 'updated_by', 'updated_at'],
+  prize_items: ['id', 'set_id', 'name', 'file', 'premium', 'retired_at', 'retired_by', 'created_by', 'created_at', 'updated_by', 'updated_at'],
+  machines: ['id', 'mode', 'sets', 'set_id', 'from_date', 'until_date', 'backsplash', 'updated_by', 'updated_at'],
+  boards: ['id', 'name', 'pins', 'image', 'date', 'rotation', 'created_by', 'created_at', 'updated_by', 'updated_at'],
+  backdrops: ['id', 'file', 'frequency', 'created_by', 'created_at', 'updated_by', 'updated_at'],
+};
+export const TABLES = Object.keys(COLUMNS);
+/** The tables' names: the live ones (''), or the draft's ('draft_'). */
+export const tables = (prefix = '') => Object.fromEntries([...TABLES, 'content'].map((t) => [t, prefix + t]));
 
 /** The version every change bumps (0: nothing saved yet): cheap, for knowing when to read the list again. */
 export async function contentVersion(env) {
@@ -25,16 +43,20 @@ export async function contentVersion(env) {
   return row?.version || 0;
 }
 
-/** The live list, assembled from a database's tables (`db`: this store's, or brutalbuster.com's). */
-export async function assemble(db) {
+/** The draft's row ({ version, based_on, started_by, started_at, updated_by, updated_at }), or null: none, or no draft tables yet. */
+export const draftRow = (db) => db.prepare('SELECT * FROM draft_content WHERE id = ?').bind(ID).first().catch(() => null);
+
+/** The list, assembled from a database's tables (`db`: this store's, or brutalbuster.com's; `prefix`: 'draft_' for the draft). */
+export async function assemble(db, prefix = '') {
+  const T = tables(prefix);
   const [sets, items, machines, boards, backdrops, misc] = (
     await db.batch([
-      db.prepare('SELECT * FROM prize_sets ORDER BY created_at'),
-      db.prepare('SELECT * FROM prize_items ORDER BY created_at'),
-      db.prepare('SELECT * FROM machines'),
-      db.prepare('SELECT * FROM boards ORDER BY created_at'),
-      db.prepare('SELECT * FROM backdrops ORDER BY created_at'),
-      db.prepare('SELECT body, version FROM content WHERE id = ?').bind(ID),
+      db.prepare(`SELECT * FROM ${T.prize_sets} ORDER BY created_at`),
+      db.prepare(`SELECT * FROM ${T.prize_items} ORDER BY created_at`),
+      db.prepare(`SELECT * FROM ${T.machines}`),
+      db.prepare(`SELECT * FROM ${T.boards} ORDER BY created_at`),
+      db.prepare(`SELECT * FROM ${T.backdrops} ORDER BY created_at`),
+      db.prepare(`SELECT body, version FROM ${T.content} WHERE id = ?`).bind(ID),
     ])
   ).map((r) => r.results);
   let body = {};
@@ -76,47 +98,84 @@ export async function liveContent(env, url) {
 }
 
 export async function getContent(url, env, user) {
-  const live = await liveContent(env, url);
-  const admin = Boolean(user && isAdmin(env, user) && env.MEDIA);
-  return json({ ...live, edit: admin, publish: admin && Boolean(env.PROD_DB) });
+  const role = await roleOf(env, user);
+  const edit = can(role, 'content') && Boolean(env.MEDIA);
+  const drafts = Boolean(env.DRAFTS);
+  // (staff previewing the draft: the store built from it, in their browser only)
+  const draft = edit && drafts && url.searchParams.has('draft') && (await draftRow(env.DB));
+  const list = draft ? { ...(await assemble(env.DB, 'draft_')), draft: true } : await liveContent(env, url);
+  const staging = Boolean(env.PROD_DB);
+  return json({ ...list, role, edit, drafts, approve: edit && drafts && can(role, 'approve'), publish: edit && staging && can(role, 'approve') });
 }
 
 /**
- * Staging's content to brutalbuster.com: every table replaced, and the version bumped (its
- * Worker reads the list again). A prize staging has deleted outright is taken out of
- * brutalbuster.com's players' collections too (`purge`: catalog.js).
+ * Copy one database's rows to another's (or the same one's), table for table: `from` and
+ * `to` are { db, prefix }. Returns the statements (to run as one batch) and the rows read.
  */
-export async function publish(env, user, purge) {
-  if (!user || !isAdmin(env, user)) return json({ error: 'Admins only' }, 403);
-  if (!env.PROD_DB) return json({ error: 'Publishing is from staging' }, 400);
-  // (brutalbuster.com gets these tables with the release that brings this code)
-  const ready = await env.PROD_DB.prepare(`SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'prize_items'`).first();
-  if (!ready) return json({ error: 'brutalbuster.com can take this once it’s had the release with it in' }, 409);
+export async function copyContent(from, to) {
+  const A = tables(from.prefix);
+  const B = tables(to.prefix);
+  // (emptied children first, filled parents first: an item points at its set)
+  const writes = [...TABLES].reverse().map((t) => to.db.prepare(`DELETE FROM ${B[t]}`));
   const rows = {};
-  for (const t of [...TABLES, 'content']) rows[t] = (await env.DB.prepare(`SELECT * FROM ${t}`).all()).results;
-  if (!rows.content.length) return json({ error: 'Nothing saved here yet' }, 400);
-  const kept = new Set(rows.prize_items.map((i) => i.id));
-  const gone = (await env.PROD_DB.prepare('SELECT id FROM prize_items').all()).results.map((r) => r.id).filter((id) => !kept.has(id));
-  const before = (await env.PROD_DB.prepare('SELECT version FROM content WHERE id = ?').bind(ID).first())?.version || 0;
-  const writes = [];
-  for (const t of [...TABLES, 'content']) {
-    writes.push(env.PROD_DB.prepare(`DELETE FROM ${t}`));
-    for (const row of rows[t]) {
-      const cols = Object.keys(row);
-      writes.push(env.PROD_DB.prepare(`INSERT INTO ${t} (${cols.join(', ')}) VALUES (${cols.map(() => '?').join(', ')})`).bind(...cols.map((c) => row[c])));
+  for (const t of TABLES) {
+    const cols = COLUMNS[t].join(', ');
+    if (from.db === to.db) {
+      writes.push(to.db.prepare(`INSERT INTO ${B[t]} (${cols}) SELECT ${cols} FROM ${A[t]}`));
+      continue;
     }
+    rows[t] = (await from.db.prepare(`SELECT ${cols} FROM ${A[t]}`).all()).results;
+    for (const row of rows[t]) writes.push(to.db.prepare(`INSERT INTO ${B[t]} (${cols}) VALUES (${COLUMNS[t].map(() => '?').join(', ')})`).bind(...COLUMNS[t].map((c) => row[c] ?? null)));
   }
-  // (its version past whatever it had, so its Worker and players see the new list)
-  writes.push(env.PROD_DB.prepare('UPDATE content SET version = ? WHERE id = ?').bind(Math.max(before, rows.content[0].version) + 1, ID));
+  return { writes, rows };
+}
+
+const ready = async (db) => Boolean(await db.prepare(`SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'draft_content'`).first());
+
+/**
+ * Staging's content into brutalbuster.com's draft (over whatever draft it had), for an
+ * owner or admin there to approve. Players see nothing till then.
+ */
+export async function publish(env, user) {
+  if (!can(await roleOf(env, user), 'approve')) return json({ error: 'Owners and admins only' }, 403);
+  if (!env.PROD_DB) return json({ error: 'Publishing is from staging' }, 400);
+  // (brutalbuster.com gets the draft tables with the release that brings this code)
+  if (!(await ready(env.PROD_DB))) return json({ error: 'brutalbuster.com can take this once it’s had the release with it in' }, 409);
+  const misc = await env.DB.prepare('SELECT body FROM content WHERE id = ?').bind(ID).first();
+  if (!misc) return json({ error: 'Nothing saved here yet' }, 400);
+  const { writes } = await copyContent({ db: env.DB, prefix: '' }, { db: env.PROD_DB, prefix: 'draft_' });
+  const live = (await env.PROD_DB.prepare('SELECT version FROM content WHERE id = ?').bind(ID).first())?.version || 0;
+  const now = Date.now();
+  const by = String(user.id);
+  writes.push(
+    env.PROD_DB.prepare('DELETE FROM draft_content'),
+    env.PROD_DB.prepare('INSERT INTO draft_content (id, body, version, updated_at, updated_by, started_by, started_at, based_on) VALUES (?, ?, ?, ?, ?, ?, ?, ?)').bind(ID, misc.body, live + 1, now, by, by, now, live),
+    env.PROD_DB.prepare(`INSERT INTO draft_log (at, by, action, started_by, changes) VALUES (?, ?, 'published', ?, 1)`).bind(now, by, by),
+  );
   await env.PROD_DB.batch(writes);
-  for (const id of gone) await purge(env.PROD_DB, id);
-  return json({ ok: true, removed: gone.length });
+  return json({ ok: true });
+}
+
+/** brutalbuster.com's live content to staging (over staging's), to work from what players have. */
+export async function pull(env, user) {
+  if (!can(await roleOf(env, user), 'approve')) return json({ error: 'Owners and admins only' }, 403);
+  if (!env.PROD_DB) return json({ error: 'Copying is to staging' }, 400);
+  const misc = await env.PROD_DB.prepare('SELECT body FROM content WHERE id = ?').bind(ID).first();
+  if (!misc) return json({ error: 'brutalbuster.com has nothing saved yet' }, 400);
+  const { writes } = await copyContent({ db: env.PROD_DB, prefix: '' }, { db: env.DB, prefix: '' });
+  const now = Date.now();
+  writes.push(
+    env.DB.prepare(`INSERT INTO content (id, body, version, updated_at, updated_by) VALUES (?, ?, 1, ?, ?)
+                    ON CONFLICT (id) DO UPDATE SET body = excluded.body, version = content.version + 1, updated_at = excluded.updated_at, updated_by = excluded.updated_by`).bind(ID, misc.body, now, String(user.id)),
+  );
+  await env.DB.batch(writes);
+  return json({ ok: true });
 }
 
 // ------------------------------------------------------------------ files
 
 export async function upload(request, env, user) {
-  if (!user || !isAdmin(env, user)) return json({ error: 'Admins only' }, 403);
+  if (!can(await roleOf(env, user), 'content')) return json({ error: 'Staff only' }, 403);
   if (!env.MEDIA) return json({ error: 'No file storage here' }, 503);
   const name = decodeURIComponent(request.headers.get('X-File-Name') || '').slice(0, 120);
   const ext = mediaExt(name);
@@ -132,7 +191,7 @@ export async function upload(request, env, user) {
 }
 
 export async function listMedia(env, user) {
-  if (!user || !isAdmin(env, user)) return json({ error: 'Admins only' }, 403);
+  if (!can(await roleOf(env, user), 'content')) return json({ error: 'Staff only' }, 403);
   if (!env.MEDIA) return json({ files: [] });
   const files = [];
   let cursor;

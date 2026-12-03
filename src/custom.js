@@ -9,17 +9,22 @@ import { fetchEarly } from './util.js';
 // out relative paths)
 const BASE = new URL(`${import.meta.env.BASE_URL}custom/`, location.href);
 
-/** What loadCustom() found: the live list's version and what this visitor may do with it (admin mode). */
-export const live = { version: 0, edit: false, publish: false };
+/**
+ * What loadCustom() found: the list's version, and what this visitor may do with it in
+ * admin mode (src/roles.js): their role, edit (the content), drafts (this store's changes
+ * are a draft first), approve (the draft), publish (staging's content to brutalbuster.com's
+ * draft); draft: true if this is the draft (staff, with ?draft in the address).
+ */
+export const live = { version: 0, role: null, edit: false, drafts: false, approve: false, publish: false, draft: false };
 
 /** The list, or {} if there isn't one (or it doesn't parse). */
 export async function loadCustom() {
   try {
-    const r = await fetchEarly(new URL(`${import.meta.env.BASE_URL}api/custom`, location.href), { cache: 'no-store', credentials: 'same-origin' });
+    const r = await fetchEarly(new URL(`${import.meta.env.BASE_URL}api/custom${new URLSearchParams(location.search).has('draft') ? '?draft' : ''}`, location.href), { cache: 'no-store', credentials: 'same-origin' });
     // (a static host answers with a 404, or with the store's own page)
     if (r.ok && (r.headers.get('Content-Type') || '').includes('application/json')) {
       const j = await r.json();
-      Object.assign(live, { version: j.version, edit: j.edit, publish: j.publish });
+      Object.assign(live, { version: j.version, role: j.role || null, edit: Boolean(j.edit), drafts: Boolean(j.drafts), approve: Boolean(j.approve), publish: Boolean(j.publish), draft: Boolean(j.draft) });
       return j.custom || {};
     }
   } catch {

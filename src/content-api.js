@@ -18,8 +18,20 @@ const asJson = (method, body) => ({ method, headers: { 'Content-Type': 'applicat
 /** The live list: { custom, version, edit, publish }. */
 export const loadLive = () => call('custom', { cache: 'no-store' });
 
-/** Copy staging's list to brutalbuster.com. */
+/** Copy staging's list into brutalbuster.com's draft. */
 export const publishLive = () => call('publish', asJson('POST', {}));
+
+/** Copy brutalbuster.com's live list over staging's. */
+export const pullLive = () => call('pull', asJson('POST', {}));
+
+/** The draft (a store with drafts): 'approve' (it goes live) or 'discard'. */
+export const settleDraft = (how) => call(`admin/draft/${how}`, asJson('POST', {}));
+
+/** The staff: { me, everyone, owners: [{ id, name }], staff: [{ id, login, name, role, addedBy, at }] }. */
+export const loadStaff = () => call('admin/staff', { cache: 'no-store' });
+
+/** Make a Twitch name an admin or mod (`role`), or (null) take their role away (by `id`). */
+export const setStaff = (login, role, id) => (role ? call('admin/staff', asJson('POST', { login, role })) : call(`admin/staff/${encodeURIComponent(id)}`, { method: 'DELETE' }));
 
 /** Upload a File: { url ('/media/…'), name, size }. */
 export const uploadFile = (file) =>

@@ -8,12 +8,18 @@
 //     rotation in order, or one set for some dates), and what it gives this month.
 //   - Moose Droppings: your boards (saved from the editor, admin.js) and the backdrops that
 //     take turns behind the nails, each More often … Rare.
-//   - Store: uploaded files, the car radio, and Publish (staging to brutalbuster.com).
+//   - Store: uploaded files, the car radio, and on staging, Publish (into brutalbuster.com's
+//     draft) and Copy from brutalbuster.com.
+//   - Staff (owners and admins): who's an admin or mod (src/roles.js).
+//   - The draft bar, over every tab, on a store with drafts (brutalbuster.com): every change
+//     is a draft until an owner or admin approves it; preview it in the store, approve, discard.
 // Pictures are made into what they'll be used as before uploading, and models weighed
 // (upload-prep.js).
 import { MACHINES, TYPES, machineSet, prizeContent } from './rewards.js';
 import { PICTURES, FREQUENCIES, FREQUENCY_NAMES, MODEL_LIMITS } from './custom-check.js';
-import { change, listFiles, loadCatalog, publishLive, uploadFile } from './content-api.js';
+import { change, listFiles, loadCatalog, loadStaff, publishLive, pullLive, setStaff, settleDraft, uploadFile } from './content-api.js';
+import { live } from './custom.js';
+import { ROLE_NAMES, canManage } from './roles.js';
 import { checkModel, preparePicture } from './upload-prep.js';
 import { prizePicture } from './prize-models.js';
 import { customUrl } from './custom.js';
@@ -59,6 +65,7 @@ export class ContentEditor {
     this.dirty = true;
     then?.(r);
     this.redraw();
+    this.draftBar();
     return r;
   }
 
@@ -73,7 +80,9 @@ export class ContentEditor {
   /** A line at the top of the open tab: what just happened. */
   toast(text, bad = false) {
     const bar = this.panel.el.querySelector('.ce-toast');
-    bar.innerHTML = `<span class="${bad ? 'bad' : 'ok'}">${esc(text)}</span>${this.dirty && !bad ? ' <button class="btn ghost" type="button" data-ce="reload">Reload to see it in the store</button>' : ''}`;
+    // (with drafts, the draft bar has the way to see it)
+    const see = !live.drafts && this.dirty && !bad ? ' <button class="btn ghost" type="button" data-ce="reload">Reload to see it in the store</button>' : '';
+    bar.innerHTML = `<span class="${bad ? 'bad' : 'ok'}">${esc(text)}</span>${see}`;
     bar.hidden = false;
   }
 
@@ -526,6 +535,97 @@ export class ContentEditor {
     return id ? this._do('PUT', `boards/${id}`, body, () => this.toast(`${name} saved.`)) : this._do('POST', 'boards', body, () => this.toast(`${name} saved to your boards.`));
   }
 
+  // ------------------------------------------------------------ the draft (a store with drafts)
+
+  /** The bar over the tabs: what's in the draft, and (owners, admins) approve or discard it. */
+  async draftBar() {
+    const bar = this.panel.el.querySelector('.ce-draft');
+    if (!live.drafts) return;
+    const cat = await this._load();
+    const d = cat?.draft;
+    const back = live.draft ? '<button class="btn ghost" type="button" data-ce="live-view">Back to the live store</button>' : '';
+    if (!d) {
+      bar.innerHTML = `<p class="ce-hint">Changes here are a draft: players see them once ${live.approve ? 'you, or another owner or admin, approve' : 'an owner or admin approves'} it.</p>${back}`;
+    } else {
+      const n = `${d.changes} change${d.changes === 1 ? '' : 's'}`;
+      bar.innerHTML = `<p><b>Draft</b>: ${n}, started by ${who(d.started)}${d.edited && d.changes > 1 ? `; last by ${who(d.edited)}` : ''}. Players don’t see it yet.</p>
+        <div class="ab-row">${live.draft ? back : '<button class="btn ghost" type="button" data-ce="preview">Preview it in the store</button>'}
+        ${live.approve ? '<button class="btn primary" type="button" data-dr="approve">Approve: put it live</button><button class="btn ghost" type="button" data-dr="discard">Discard it</button>' : '<span class="ce-hint">Waiting for an owner or admin to approve it.</span>'}</div>
+        <p class="ce-notes dr-notes"></p>`;
+    }
+    bar.hidden = false;
+    bar.onclick = async (e) => {
+      const btn = e.target.closest('[data-dr]');
+      if (!btn) return;
+      const how = btn.dataset.dr;
+      if (!btn.classList.contains('armed')) {
+        btn.classList.add('armed');
+        btn.textContent = how === 'approve' ? 'Sure? Players will see it' : 'Sure? It’s gone for good';
+        return;
+      }
+      btn.disabled = true;
+      const r = await settleDraft(how);
+      if (!r.ok) {
+        btn.disabled = false;
+        return (bar.querySelector('.dr-notes').innerHTML = `<span class="bad">${esc(r.error)}</span>`);
+      }
+      await this._load(true);
+      this.redraw();
+      await this.draftBar();
+      this.dirty = true;
+      this.toast(how === 'approve' ? `Approved: it’s live.${r.removed ? ` (${r.removed} deleted prize${r.removed > 1 ? 's' : ''} taken from players too.)` : ''}` : 'Draft discarded.');
+    };
+  }
+
+  // ------------------------------------------------------------ staff (owners, admins)
+
+  async staff() {
+    const el = this.panel.el.querySelector('.ce-staff');
+    const r = await loadStaff();
+    if (!r.ok) return (el.innerHTML = `<p class="bad">${esc(r.error)}</p>`);
+    const me = r.me;
+    const roles = ['admin', 'mod'].filter((role) => canManage(me, role));
+    const row = (s) => `<li><b>${esc(s.name)}</b> <span class="pz-type">${ROLE_NAMES[s.role]}</span> <span class="ce-hint">added by ${esc(s.addedBy)}, ${when(s.at)}</span>
+      ${canManage(me, s.role) ? `<button class="btn ghost" type="button" data-sf="remove" data-id="${esc(s.id)}">Remove</button>` : ''}</li>`;
+    el.innerHTML = `<div class="tt-grid">
+      <section><h3>Staff</h3>
+        <p class="ce-hint"><b>Owners</b> do everything. <b>Admins</b> do everything but add or remove admins: content, approving drafts, mods, the Testing tab. <b>Mods</b> make prize sets, games, boards and the radio${live.drafts ? ' as a draft, for an owner or admin to approve' : ''}; nothing that touches players, roles or tokens.</p>
+        <ul class="st-files">
+          ${r.everyone ? '<li>Everyone who gets in here is an owner.</li>' : r.owners.map((o) => `<li><b>${esc(o.name)}</b> <span class="pz-type">Owner</span></li>`).join('')}
+          ${r.staff.map(row).join('')}
+        </ul>
+      </section>
+      <section><h3>Add someone</h3>
+        <p class="ce-hint">Their Twitch name. They get it the next time the store loads for them.</p>
+        <div class="ab-row"><input class="sf-login" maxlength="26" placeholder="Twitch name"><select class="sf-role">${roles.map((role) => `<option value="${role}">${ROLE_NAMES[role]}</option>`).join('')}</select><button class="btn primary" type="button" data-sf="add">Add</button></div>
+        <p class="ce-notes sf-notes"></p>
+      </section></div>`;
+    el.onclick = async (e) => {
+      const act = e.target.closest('[data-sf]')?.dataset.sf;
+      const notes = el.querySelector('.sf-notes');
+      if (act === 'add') {
+        const login = el.querySelector('.sf-login').value.trim();
+        if (!login) return;
+        const res = await setStaff(login, el.querySelector('.sf-role').value);
+        if (!res.ok) return (notes.innerHTML = `<span class="bad">${esc(res.error)}</span>`);
+        await this.staff();
+        el.querySelector('.sf-notes').textContent = `${res.name} is a${res.role === 'admin' ? 'n' : ''} ${ROLE_NAMES[res.role].toLowerCase()} now.`;
+      }
+      if (act === 'remove') {
+        const btn = e.target.closest('[data-sf]');
+        if (!btn.classList.contains('armed')) {
+          btn.classList.add('armed');
+          btn.textContent = 'Sure?';
+          return;
+        }
+        const res = await setStaff(null, null, btn.dataset.id);
+        if (!res.ok) return (notes.innerHTML = `<span class="bad">${esc(res.error)}</span>`);
+        await this.staff();
+        el.querySelector('.sf-notes').textContent = `${res.name} isn’t staff any more.`;
+      }
+    };
+  }
+
   // ------------------------------------------------------------ store: files, radio, publish
 
   async store() {
@@ -537,8 +637,10 @@ export class ContentEditor {
     el.innerHTML = `<div class="tt-grid">
       ${
         this.panel.canPublish
-          ? `<section><h3>Publish</h3><p class="ce-hint">Copies everything here (prizes, sets, games, boards, backdrops, radio) to brutalbuster.com. Players see it on their next visit.</p>
-        <div class="ab-row"><button class="btn primary" type="button" data-st="publish">Publish to brutalbuster.com</button></div><p class="ce-notes st-pub"></p></section>`
+          ? `<section><h3>Publish</h3><p class="ce-hint">Copies everything here (prizes, sets, games, boards, backdrops, radio) into brutalbuster.com’s draft, over any draft it has. Players see it once an owner or admin approves it there.</p>
+        <div class="ab-row"><button class="btn primary" type="button" data-st="publish">Publish to brutalbuster.com’s draft</button></div><p class="ce-notes st-pub"></p>
+        <p class="ce-hint">Or start from what players have now: copies brutalbuster.com’s live content over everything here.</p>
+        <div class="ab-row"><button class="btn" type="button" data-st="pull">Copy from brutalbuster.com</button></div><p class="ce-notes st-pull"></p></section>`
           : ''
       }
       <section><h3>Car radio</h3>
@@ -570,19 +672,26 @@ export class ContentEditor {
         radio.splice(Number(e.target.closest('[data-i]').dataset.i), 1);
         await this._do('PUT', 'radio', { radio }, () => this.toast('Song removed.'));
       }
-      if (act === 'publish') {
+      if (act === 'publish' || act === 'pull') {
         const btn = e.target.closest('[data-st]');
+        const label = btn.textContent;
         if (!btn.classList.contains('armed')) {
           btn.classList.add('armed');
-          btn.textContent = 'Sure? Players will see it';
+          btn.dataset.label = label;
+          btn.textContent = act === 'publish' ? 'Sure? It replaces the draft there' : 'Sure? It replaces everything here';
           return;
         }
         btn.disabled = true;
-        const r = await publishLive();
+        const r = await (act === 'publish' ? publishLive() : pullLive());
         btn.disabled = false;
         btn.classList.remove('armed');
-        btn.textContent = 'Publish to brutalbuster.com';
-        el.querySelector('.st-pub').innerHTML = r.ok ? `Published: brutalbuster.com has it now.${r.removed ? ` (${r.removed} deleted prize${r.removed > 1 ? 's' : ''} taken from its players too.)` : ''}` : `<span class="bad">${esc(r.error)}</span>`;
+        btn.textContent = btn.dataset.label;
+        const done = act === 'publish' ? 'In brutalbuster.com’s draft: approve it there to put it live.' : 'Copied: this is what brutalbuster.com’s players have.';
+        el.querySelector(act === 'publish' ? '.st-pub' : '.st-pull').innerHTML = r.ok ? done : `<span class="bad">${esc(r.error)}</span>`;
+        if (r.ok && act === 'pull') {
+          await this._load(true);
+          this.dirty = true;
+        }
       }
     };
   }

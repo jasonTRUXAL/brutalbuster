@@ -174,6 +174,10 @@ async function main() {
   // counter's security monitor, customers' cars). Without one (GitHub Pages, npm run dev),
   // only with ?people, as a made-up crowd; ?people=0 turns them off anywhere.
   const account = await accountFile;
+  // admin mode is for staff where there's a server (src/roles.js: from /api/me), and for
+  // anyone without one (npm run dev, GitHub Pages: its tools only change this browser)
+  const staffRole = account.available ? account.user?.role || null : 'owner';
+  if (!staffRole) admin = false;
   const peopleParam = params.get('people');
   const showPeople = peopleParam === null ? account.available : peopleParam !== '0';
   const store = buildStore(scene, plan, catalog, { cctv: showPeople, season, phase: timeParam || phaseFor(new Date()), boards, tryBoard: admin ? tryBoard() : null, droppingsPool: pools.droppings, feature });
@@ -793,6 +797,7 @@ async function main() {
 
   // ------------------------------------------------------------ admin mode
   ui.setAdmin(admin);
+  if (live.draft) ui.notice('The draft, as it would be: only staff see it', 'PREVIEW ');
   let adminPanel = null;
   let skyFixed = timeParam; // (?time, or the admin panel's Sky: the sky stops following the clock)
 
@@ -890,7 +895,7 @@ async function main() {
   function openAdmin() {
     if (!admin) return;
     if (mode === 'inspect') putBack(false);
-    adminPanel ??= new AdminPanel({ onClose: () => closeAdmin(true), onOff: adminOff, renderer, testing, live });
+    adminPanel ??= new AdminPanel({ onClose: () => closeAdmin(true), onOff: adminOff, renderer, testing, live, role: staffRole });
     setMode('admin');
     controls.unlock();
     adminPanel.open();
@@ -903,6 +908,7 @@ async function main() {
   /** Ctrl+Shift+A: open the admin panel, turning admin mode on first if it's off. */
   function adminKeys() {
     if (mode === 'admin') return closeAdmin(true);
+    if (!staffRole) return;
     if (!admin) {
       admin = true;
       setAdminEnabled(true);

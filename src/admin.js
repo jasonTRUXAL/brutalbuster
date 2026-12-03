@@ -1,4 +1,5 @@
-// Admin mode: tools for making the store's own content (docs/custom.md). On with ?admin
+// Admin mode: tools for making the store's own content (docs/custom.md), for staff where
+// the store has a server (src/roles.js: owners, admins, mods), anyone without one. On with ?admin
 // in the address, or Ctrl+Shift+A, which opens this panel (remembered in this browser;
 // ?admin=0 or the panel's "Turn admin mode off" turn it off). Nothing here changes the live store: it makes files and settings to
 // upload (public/custom/), and "Try it" previews only in this browser.
@@ -7,7 +8,8 @@
 //   - Prizes, Games, Store, and the Moose Droppings tab's boards and backdrops (an admin,
 //     signed in where the store's server runs: staging): admin-content.js.
 //   - Templates: the filler art at the right sizes, to paint over.
-//   - Testing: set this browser's own state for trying things by hand (the front door,
+//   - Staff (owners and admins): who's an admin or mod (admin-content.js).
+//   - Testing (owners and admins): set this browser's own state for trying things by hand (the front door,
 //     tokens, prizes, the rental's due time, the visit streak, the sky). It changes only
 //     what's kept in this browser, through the `testing` hooks main.js hands the panel.
 import { BOARD, MIN_GAP, cleanPins, createWorld, dateOf, dayNumber, drop, generateBoard, makeCustomBoard, step, PATTERNS } from './droppings-physics.js';
@@ -17,6 +19,7 @@ import { preparePicture } from './upload-prep.js';
 import { PICTURES } from './custom-check.js';
 import { customUrl } from './custom.js';
 import { escapeHtml } from './util.js';
+import { can } from './roles.js';
 
 
 const KEY = 'bb.admin';
@@ -64,8 +67,10 @@ export class AdminPanel {
    * `renderer`: for prize previews; `pools`: what each machine gives now (rewards.js
    * prizePools); `content`: every prize and set (rewards.js prizeContent).
    * `testing`: { status(), run(action, arg) } from main.js, for the Testing tab.
+   * `role`: this visitor's (src/roles.js): which tabs they get.
    */
-  constructor({ onClose, onOff, renderer, testing, live = {} }) {
+  constructor({ onClose, onOff, renderer, testing, live = {}, role = 'owner' }) {
+    this.role = role;
     this.onClose = onClose;
     this.onOff = onOff;
     this.renderer = renderer;
@@ -88,11 +93,13 @@ export class AdminPanel {
             <button type="button" data-tab="games" aria-pressed="false"${live.edit ? '' : ' hidden'}>Games</button>
             <button type="button" data-tab="store" aria-pressed="false"${live.edit ? '' : ' hidden'}>Store</button>
             <button type="button" data-tab="templates" aria-pressed="false">Art templates</button>
-            <button type="button" data-tab="testing" aria-pressed="false">Testing</button>
+            <button type="button" data-tab="staff" aria-pressed="false"${live.edit && can(role, 'staff') ? '' : ' hidden'}>Staff</button>
+            <button type="button" data-tab="testing" aria-pressed="false"${can(role, 'testing') ? '' : ' hidden'}>Testing</button>
           </nav>
           <button class="btn ghost" data-act="off" type="button">Turn admin mode off</button>
           <button class="btn ghost" data-act="close" type="button">Close <kbd>Q</kbd></button>
         </header>
+        <div class="ce-draft" hidden></div>
         <p class="ce-toast" hidden></p>
         <div class="admin-body" data-page="board">
           <canvas class="ab-canvas"></canvas>
@@ -130,6 +137,7 @@ export class AdminPanel {
         <div class="admin-body" data-page="prizes" hidden><div class="ce-prizes"></div></div>
         <div class="admin-body" data-page="games" hidden><div class="ce-games"></div></div>
         <div class="admin-body" data-page="store" hidden><div class="ce-store"></div></div>
+        <div class="admin-body" data-page="staff" hidden><div class="ce-staff"></div></div>
         <div class="admin-body" data-page="templates" hidden>
           <p>The store's filler art at the sizes custom.json expects (docs/custom.md). Paint over one, upload it to <b>public/custom/</b>, and name it in <b>custom.json</b>.</p>
           <div class="at-list"></div>
@@ -257,6 +265,14 @@ export class AdminPanel {
       else if (act === 'board-new') this.openBoard(null);
       else if (act === 'image-none') this._boardImage(null);
       if (e.target.closest('[data-ce="reload"]')) location.reload();
+      const view = e.target.closest('[data-ce="preview"], [data-ce="live-view"]')?.dataset.ce;
+      if (view) {
+        // (the store built from the draft, or back to the live one: ?draft in the address)
+        const url = new URL(location.href);
+        if (view === 'preview') url.searchParams.set('draft', '');
+        else url.searchParams.delete('draft');
+        location.assign(url);
+      }
     });
     $('.ab-image-file')?.addEventListener('change', async (e) => {
       const f = e.target.files[0];
@@ -276,7 +292,8 @@ export class AdminPanel {
 
   _tab(name) {
     // (the content tabs only where there's content to edit: an admin, on staging)
-    if (!this.editable && ['prizes', 'games', 'store'].includes(name)) name = 'board';
+    if (!this.editable && ['prizes', 'games', 'store', 'staff'].includes(name)) name = 'board';
+    if ((name === 'staff' && !can(this.role, 'staff')) || (name === 'testing' && !can(this.role, 'testing'))) name = 'board';
     this.el.querySelectorAll('[data-tab]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.tab === name)));
     this.el.querySelectorAll('.admin-body').forEach((p) => (p.hidden = p.dataset.page !== name));
     this.el.querySelector('.ce-toast').hidden = true;
@@ -287,6 +304,8 @@ export class AdminPanel {
       if (name === 'prizes') this.content.prizes();
       if (name === 'games') this.content.games();
       if (name === 'store') this.content.store();
+      if (name === 'staff') this.content.staff();
+      this.content.draftBar();
       if (name === 'board') this.content.library();
     }
     store(TAB, name);
