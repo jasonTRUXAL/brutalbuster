@@ -571,11 +571,20 @@ body.drag-look #crosshair { display: none; }
 .price .token-coin { margin-right: 0.25em; animation: coinGlint 2.4s ease-in-out infinite; }
 @keyframes coinGlint { 0%, 70%, 100% { filter: none; } 80% { filter: brightness(1.6) drop-shadow(0 0 4px rgba(255, 220, 90, 0.9)); } }
 .pp-body .btn.big.pp-main { white-space: nowrap; padding-inline: 0.8em; }
-.pp-count { color: var(--muted); }
 .pp-sub:empty { display: none; }
 .pp-result { margin: 12px 0 0; font-size: 1.05rem; }
-.pp-dot { display: inline-block; width: 14px; height: 14px; margin-right: 8px; border-radius: 50%; vertical-align: -2px; box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.7); }
-.pp-meta { margin: 10px 0 0; font: 1.05rem/1 var(--mono); color: var(--muted); }
+.pp-result:empty { display: none; }
+/* the counts under the button: a small label over each number */
+.pp-stats { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin: 12px 0 0; }
+.pp-stats .pp-today { grid-column: 1 / -1; }
+.pp-stats > div { padding: 6px 8px 7px; border-radius: 8px; background: rgba(255, 255, 255, 0.06); }
+.pp-stats > div[hidden] { display: none; }
+.pp-stats dt { font-size: 0.68rem; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); white-space: nowrap; }
+.pp-stats dd { margin: 4px 0 0; font: 400 1.35rem/1 var(--display); letter-spacing: 0.04em; color: var(--text); white-space: nowrap; }
+.pp-stats dd small { font-size: 0.75em; color: var(--muted); }
+.pp-tokens { color: var(--yellow) !important; }
+.pp-tokens .token-coin { margin-right: 0.3em; vertical-align: -0.1em; }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 .pp-aim { display: block; margin-bottom: 12px; }
 /* the drop spot: a plain rail and the ball on it (no filled part: it's a place, not an amount) */
 .pp-aim input { -webkit-appearance: none; appearance: none; width: 100%; height: 28px; margin: 4px 0 0; background: transparent; cursor: pointer; }

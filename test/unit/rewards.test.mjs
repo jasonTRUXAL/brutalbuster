@@ -1,9 +1,9 @@
 // The prize corner (src/rewards.js): sets of stickers, pins or figurines, each machine
 // holding one a month (at random, a rotation, or fixed for some dates), what it gives,
-// premiums only by turning a set in (or the Moose Droppings jackpot), and the collection.
+// premiums (1 in 200 capsules, a set turned in, the Moose Droppings jackpot), and the collection.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { PRICES, MACHINES, prizeContent, prizePools, machineSet, backdropFor, isPremium, pickPrize, slotPrizes, setProgress, Collection } from '../../src/rewards.js';
+import { PRICES, MACHINES, prizeContent, prizePools, machineSet, backdropFor, isPremium, pickPrize, PREMIUM_CHANCE, slotPrizes, setProgress, Collection } from '../../src/rewards.js';
 
 const item = (id, extra = {}) => ({ id, name: id, file: `/media/${id}.png`, ...extra });
 const set = (id, type, n, extra = {}) => ({ id, name: id, type, items: [...Array.from({ length: n }, (_, i) => item(`${id}-${i}`)), item(`${id}-gold`, { premium: true })], ...extra });
@@ -72,8 +72,17 @@ test('a capsule machine gives its set\u2019s regular items; the Moose Droppings 
   let seed = 1;
   const rand = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
   const got = new Set();
-  for (let i = 0; i < 500; i++) got.add(pickPrize(pools['gacha-3'], rand).id);
+  let premiums = 0;
+  for (let i = 0; i < 20000; i++) {
+    const p = pickPrize(pools['gacha-3'], rand);
+    if (p.premium) premiums++;
+    else got.add(p.id);
+  }
   assert.deepEqual([...got].sort(), pools['gacha-3'].regular.map((p) => p.id).sort());
+  // (a premium about 1 in 200: 100 expected)
+  assert.ok(premiums > 60 && premiums < 140, `${premiums} premiums in 20,000`);
+  assert.equal(pickPrize(pools['gacha-3'], () => PREMIUM_CHANCE - 1e-9).premium, true);
+  assert.ok(!pickPrize(pools['gacha-3'], () => PREMIUM_CHANCE).premium);
   const slots = [0, 1, 2, 3, 4, 5, 6, 7].map((index) => ({ index, jackpot: index === 3 }));
   const paid = slotPrizes(pools.droppings, slots, 100);
   assert.ok(paid[3].premium);

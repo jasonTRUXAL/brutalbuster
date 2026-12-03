@@ -55,7 +55,7 @@ players' collections only when the draft is approved. Every approval and discard
 
 Premium stickers are foil (a rainbow sheen as they turn); pins are silver, premium ones gold.
 One of each regular item turns in for one of the set's premiums; the Moose Droppings jackpot
-pays a premium outright. Those are the only ways to get one.
+pays a premium outright, and one capsule in 200 holds one (`PREMIUM_CHANCE` in rewards.js).
 
 ## Games
 

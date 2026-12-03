@@ -224,9 +224,14 @@ async function main() {
   // ones), kept in your collection: decided by economy.js (the server, for a member). Each
   // win is announced as a `bb:prize` event too.
   const arcade = new Arcade(store.prizes, {
-    onPrize: (prize) => window.dispatchEvent(new CustomEvent('bb:prize', { detail: prize })),
+    onPrize: (prize) => {
+      if (prize.prize) countPlay();
+      window.dispatchEvent(new CustomEvent('bb:prize', { detail: prize }));
+    },
     onChange: () => ui.refreshPlay(),
     price: (game) => PRICES[game.kind] ?? 0,
+    // (a board being tried out in admin mode wins nothing anyway, so it can always be played)
+    empty: (game) => !game.board?.trial && !pools[game.id]?.regular.length,
     play: (game, info = {}) => {
       // (a board being tried out in admin mode: free, and wins nothing)
       if (game.board?.trial) return Promise.resolve({ seed: (Math.random() * 2 ** 32) >>> 0, slot: -1 });
@@ -378,7 +383,10 @@ async function main() {
     ui.toast(event);
     if (event.amount > 0) setTimeout(() => sound('token'), 350);
   };
-  member.onChange = (s) => ui.setTokens(s.tokens);
+  member.onChange = (s) => {
+    ui.setTokens(s.tokens);
+    ui.refreshPlay();
+  };
   ui.setTokens(member.state.tokens);
 
   // ------------------------------------------------------------ state machine
@@ -454,18 +462,43 @@ async function main() {
     if (!same) ui.hover(t ? describe(t) : null);
   }
 
+  // What the play panel shows besides the button: your tokens, how much of the machine's set
+  // you've collected, and everyone's plays at it today (members' plays, counted by the
+  // server: read afresh each time you walk up, then only your own added, so it never ticks
+  // along on its own while you play).
+  let visit = null; // { game, today: number | null }
+  const countPlay = () => {
+    if (visit && visit.today !== null) visit.today++;
+  };
+  function playStatus(game) {
+    const set = prizeStock.sets.find((s) => s.id === pools[game.id]?.set);
+    return { tokens: member.state.tokens, set: set ? setProgress(set, collection) : null, today: visit?.today ?? null };
+  }
+
   /** Crouch / sit down at a prize-corner machine. */
   function enterPlay(game) {
     if (!game || arcade.busy) return;
     setMode('play');
     controls.unlock();
     arcade.enter(game, camera);
-    ui.showPlay(game, { isTouch });
+    const v = (visit = { game, today: null });
+    if (account.available) {
+      fetch(new URL('api/plays', location.href), { credentials: 'same-origin' })
+        .then((res) => (res.ok ? res.json() : null))
+        .then((r) => {
+          if (visit !== v || !r?.plays) return;
+          v.today = r.plays[game.id] || 0; // (your own plays so far are in it already)
+          ui.refreshPlay();
+        })
+        .catch(() => {});
+    }
+    ui.showPlay(game, { isTouch, status: () => playStatus(game) });
   }
 
   /** Stand back up. A click (a user gesture) lets us recapture the mouse straight away. */
   function exitPlay(viaGesture) {
     if (mode !== 'play' || !arcade.seated) return;
+    visit = null;
     ui.leavePlay();
     const regrab = viaGesture && !isTouch && !controls.dragLook;
     if (regrab) controls.lock();
@@ -985,7 +1018,7 @@ async function main() {
     economy.turnIn(id).then((r) => {
       if (r.error) ui.notice(r.error);
       else {
-        ui.notice(`${r.prize.name}${r.count > 1 ? ` (×${r.count})` : ''}`, 'SET TURNED IN');
+        ui.notice(r.prize.name, 'SET TURNED IN');
         window.dispatchEvent(new CustomEvent('bb:prize', { detail: { kind: 'turn-in', set: r.set, prize: r.prize, count: r.count } }));
       }
       if (mode === 'card') showCollection();

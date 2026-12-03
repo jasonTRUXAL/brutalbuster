@@ -16,9 +16,10 @@ export class Arcade {
    * `play(game, info)`: a play, paid for: null if you haven't the tokens, or a promise of
    * what it wins, `{ prize, count }` (Moose Droppings: and the drop's `seed` and `slot`;
    * `info` is its `{ aim, day }`), or `{ error }` if it can't be played after all.
+   * `empty(game)`: true if it has nothing in it to win (no set of yours): it can't be played.
    */
-  constructor(prizes, { onPrize, onChange, play, price } = {}) {
-    const hooks = { onPrize: (p) => onPrize?.(p), onChange: (g) => onChange?.(g), play: (g, info) => play?.(g, info) ?? null, price: (g) => price?.(g) ?? 0 };
+  constructor(prizes, { onPrize, onChange, play, price, empty } = {}) {
+    const hooks = { onPrize: (p) => onPrize?.(p), onChange: (g) => onChange?.(g), play: (g, info) => play?.(g, info) ?? null, price: (g) => price?.(g) ?? 0, empty: (g) => Boolean(empty?.(g)) };
     this.games = [...prizes.gachas.map((g, i) => new GachaGame({ ...g, id: `gacha-${i + 1}` }, hooks))];
     if (prizes.droppings) this.games.push(new DroppingsGame(prizes.droppings, hooks));
     this.boxes = this.games.map((g) => g.hitBox());

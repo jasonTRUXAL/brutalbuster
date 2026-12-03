@@ -6,9 +6,10 @@
 // some of them premium; it may have its own capsule-machine label and Moose Droppings
 // backdrop. Each month (Pacific time) every machine holds one set of its type, chosen the
 // way admin mode's Games tab says: at random, in a rotation, or a set fixed for some dates
-// (machineSet()). A machine gives its set's regular items; one of each can be turned in for
-// one of its premium items, and the Moose Droppings jackpot pays a premium outright: the
-// only ways to a premium. A machine with no set of yours is empty (nothing to play for).
+// (machineSet()). A machine gives its set's regular items, and very rarely (PREMIUM_CHANCE)
+// one of its premium ones; one of each regular item can be turned in for a premium, and the
+// Moose Droppings jackpot pays one outright. A machine with no set of yours is empty
+// (nothing to play for).
 // Every play costs tokens (PRICES), and every play wins.
 //
 // What the store holds comes from the live list (worker/content.js assembles it from its
@@ -202,8 +203,12 @@ export function prizePools(content, date) {
 
 const pickFrom = (list, rand) => list[Math.floor(rand() * list.length) % list.length];
 
-/** A capsule machine's prize: one of its set's regular items (premiums only come from turning a set in). */
+/** The chance a capsule holds one of its set's premium items (1 in 200). */
+export const PREMIUM_CHANCE = 0.005;
+
+/** A capsule machine's prize: one of its set's regular items, or once in a long while a premium. */
 export function pickPrize(pool, rand = Math.random) {
+  if (pool.premium.length && rand() < PREMIUM_CHANCE) return pickFrom(pool.premium, rand);
   return pickFrom(pool.regular, rand);
 }
 

@@ -11,7 +11,7 @@
 import { Membership, validZone } from '../src/membership.js';
 import { Collection, prizeContent, prizePools } from '../src/rewards.js';
 import { act, ACTIONS, MAX_WATCH } from '../src/economy.js';
-import { boardOn, createWorld, dateOf } from '../src/droppings-physics.js';
+import { boardOn, createWorld, dateOf, dayNumber } from '../src/droppings-physics.js';
 import { json } from './http.js';
 import { can } from '../src/roles.js';
 import { roleOf } from './staff.js';
@@ -114,6 +114,7 @@ export async function actions(request, url, env, user) {
     let watchAt = row.watch_at;
     const results = [];
     const ledger = [];
+    const played = []; // [machine, day] for each play that won (the day's count)
     for (const raw of list) {
       const a = raw && typeof raw === 'object' ? { ...raw } : {};
       if (!ACTIONS.includes(a.type) && a.type !== 'admin') {
@@ -129,6 +130,7 @@ export async function actions(request, url, env, user) {
       for (const e of r.events) if (e.amount) ledger.push([e.kind, e.amount, e.note || null]);
       if (r.set) ledger.push(['turnin', 0, r.set]);
       if (r.prize) ledger.push(['prize', 0, r.prize.id]);
+      if (r.prize && a.type === 'play') played.push([String(a.machine), dayNumber(new Date(now))]);
       results.push(r);
     }
 
@@ -140,9 +142,21 @@ export async function actions(request, url, env, user) {
       .run();
     if (!saved.meta.changes) continue;
     if (ledger.length) {
-      await env.DB.batch(ledger.map(([kind, amount, note]) => env.DB.prepare('INSERT INTO ledger (user_id, at, kind, amount, note) VALUES (?, ?, ?, ?, ?)').bind(user.id, now, kind, amount, note)));
+      await env.DB.batch([
+        ...ledger.map(([kind, amount, note]) => env.DB.prepare('INSERT INTO ledger (user_id, at, kind, amount, note) VALUES (?, ?, ?, ?, ?)').bind(user.id, now, kind, amount, note)),
+        ...played.map(([machine, day]) => env.DB.prepare('INSERT INTO machine_plays (machine, day, plays) VALUES (?, ?, 1) ON CONFLICT (machine, day) DO UPDATE SET plays = plays + 1').bind(machine, day)),
+      ]);
     }
     return json({ results, save: { 'bb.member': storage.get('bb.member'), 'bb.prizes': storage.get('bb.prizes') } });
   }
   return json({ error: 'Busy: try again' }, 409);
+}
+
+// ------------------------------------------------------------------ GET /api/plays
+
+/** Today's plays at each machine (the store's day, Pacific): { day, plays: { [machine]: n } }. */
+export async function playsToday(env) {
+  const day = dayNumber(new Date());
+  const { results } = await env.DB.prepare('SELECT machine, plays FROM machine_plays WHERE day = ?').bind(day).all();
+  return json({ day, plays: Object.fromEntries(results.map((r) => [r.machine, r.plays])) });
 }
