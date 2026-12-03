@@ -75,11 +75,13 @@ export function buildPrizeCorner({ root, B, mat, plan, colliders, boards = [], t
   const startX = door.x + door.width / 2 + 0.62;
   const room = counterFront - 0.12 - (startX - 0.23);
   const n = Math.max(0, Math.min(GACHA_THEMES.length, Math.floor(room / GACHA.SPACING)));
+  // (spread as far apart as the row allows, up to 56 cm, for elbow room)
+  const spacing = n > 1 ? Math.min(0.56, (counterFront - 0.12 - GACHA.W / 2 - startX) / (n - 1)) : GACHA.SPACING;
   const zRow = D / 2 - 0.36;
   const capsules = [];
   const gachas = [];
   for (let i = 0; i < n; i++) {
-    const x = startX + i * GACHA.SPACING;
+    const x = startX + i * spacing;
     gachas.push(buildGacha(B, mat, mats, group, GACHA_THEMES[i], x, zRow, Math.PI, 101 + i * 17, capsules));
   }
   if (n) {
@@ -90,12 +92,12 @@ export function buildPrizeCorner({ root, B, mat, plan, colliders, boards = [], t
       g.pile = capsules.map((c, index) => ({ ...c, index })).filter((c) => c.owner === g.seed);
       g.pile.sort((a, b) => b.y - a.y);
     }
-    colliders.push({ minX: startX - 0.25, maxX: startX + (n - 1) * GACHA.SPACING + 0.25, minZ: zRow - 0.24, maxZ: D / 2 });
+    colliders.push({ minX: startX - 0.25, maxX: startX + (n - 1) * spacing + 0.25, minZ: zRow - 0.24, maxZ: D / 2 });
     // neon over the row, on the header above the front windows
     const sign = neonTexture('PRIZES!', BRAND.magenta, { font: FONT.bungee, size: 120, subtitle: '★ ALWAYS A WINNER ★', subColor: BRAND.yellow });
     const h = 0.55;
     const neon = plane(sign, h * sign.userData.aspect, h, { basic: true, additive: true });
-    neon.position.set(startX + ((n - 1) * GACHA.SPACING) / 2, 2.98, D / 2 - 0.015);
+    neon.position.set(startX + ((n - 1) * spacing) / 2, 2.98, D / 2 - 0.015);
     neon.rotation.y = Math.PI;
     group.add(neon);
   }

@@ -328,7 +328,7 @@ function buildCounter(root, B, mat, plan, catalog, animated) {
   root.add(signPlane(panel, panelW, panelW / 4, front - 0.006, 0.58, panelZ, -Math.PI / 2));
 
   // register
-  const rz = counter.zMin + 0.9;
+  const rz = (counter.zMin + counter.zMax) / 2 - 0.2; // (towards the counter's middle, not jammed at its end)
   B.box(mat.dark, counter.x, 1.12, rz, 0.4, 0.16, 0.44);
   B.box(mat.dark, counter.x + 0.08, 1.33, rz, 0.06, 0.26, 0.36);
   const scr = makeCanvas(256, 192);
