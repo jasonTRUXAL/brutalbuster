@@ -1112,6 +1112,86 @@ test("the VCR's remote: on the couch or at the VCR, R / Space / T", async ({ sto
   await page.evaluate(() => delete window.__bb.theater._post); // (the real one back)
 });
 
+test('eject part way through: the tape picks up there next time, and ⏮ starts it over', async ({ store: page }, testInfo) => {
+  test.skip(isPhone(testInfo), 'same on phone');
+  await page.waitForTimeout(800); // (the blocked player page settles after the last test's reset)
+  // a rented tape in the VCR; YouTube's blocked here, so the test answers for the player
+  // (the same messages its embed sends) and records what the store tells it
+  const id = await page.evaluate(() => {
+    const bb = window.__bb;
+    const frame = document.querySelector('#theater iframe').contentWindow;
+    window.__say = (data) => window.dispatchEvent(new MessageEvent('message', { data: JSON.stringify(data), source: frame }));
+    bb.theater.sent = [];
+    bb.theater._post = (m) => m.func !== 'setVolume' && m.event !== 'listening' && bb.theater.sent.push([m.func, ...(m.args || [])]);
+    const slot = bb.plan.slots.findIndex((s) => s.section.kind === 'genre' && s.video.youtubeId);
+    bb.pickUp(slot);
+    bb.advance(0.8);
+    bb.grab();
+    bb.setMode('walk');
+    bb.member.checkout(bb.carried.video, bb.carried.slot);
+    const L = bb.plan.lounge;
+    bb.controls.teleport(L.cabinet.x + L.cabinet.d / 2 + 0.55, L.vcr.z, Math.PI / 2, -0.3);
+    bb.advance(0.1);
+    bb.insertTape();
+    return bb.inVcr.video.youtubeId;
+  });
+  /** Through the VCR's intro until the player says it's playing. */
+  const play = () =>
+    page.evaluate(() => {
+      const bb = window.__bb;
+      window.__say({ event: 'initialDelivery', info: {} }); // (hello: it's listening)
+      bb.advance(7.2);
+      window.__say({ event: 'onStateChange', info: 1 });
+      bb.advance(0.1);
+      return bb.theater.stage;
+    });
+  expect(await play()).toBe('playing');
+  // twelve and a half minutes in, take it out: remembered (for a guest, until the browser closes)
+  const ejected = await page.evaluate(() => {
+    const bb = window.__bb;
+    window.__say({ event: 'infoDelivery', info: { currentTime: 754.6, duration: 3600 } });
+    bb.advance(0.1);
+    bb.ejectTape();
+    return { carried: Boolean(bb.carried), screen: bb.store.annex.lounge.projection.mode, kept: JSON.parse(sessionStorage.getItem('bb.tapes')) };
+  });
+  expect(ejected).toEqual({ carried: true, screen: 'logo', kept: { [id]: 754 } });
+
+  // back in: the intro says where it picks up, the player's told to start there, and the
+  // VCR's counter carries on from it
+  const resumed = await page.evaluate(() => {
+    const bb = window.__bb;
+    bb.theater.sent = [];
+    bb.insertTape();
+    return { lines: bb.store.annex.lounge.projection.intro.info.lines, sent: bb.theater.sent };
+  });
+  expect(resumed.lines).toContain('RESUMING AT 0:12:34');
+  expect(resumed.sent).toEqual([['cueVideoById', { videoId: id, startSeconds: 754 }]]);
+  expect(await play()).toBe('playing');
+  expect(await page.evaluate(() => window.__bb.store.annex.lounge.vcr.text)).toBe('0:12:34');
+
+  // the remote's ⏮ (or 0): back to the start
+  await expect(page.locator('[data-remote="start"]')).toBeVisible();
+  await page.locator('[data-remote="start"]').click();
+  await page.keyboard.press('Digit0');
+  expect(await page.evaluate(() => window.__bb.theater.sent.filter((s) => s[0] === 'seekTo'))).toEqual([
+    ['seekTo', 0, true],
+    ['seekTo', 0, true],
+  ]);
+
+  // played to the end: it stays in the VCR, and next time it starts from the beginning
+  const ended = await page.evaluate(() => {
+    const bb = window.__bb;
+    window.__say({ event: 'infoDelivery', info: { currentTime: 3599, duration: 3600 } });
+    window.__say({ event: 'onStateChange', info: 0 });
+    bb.advance(0.1);
+    const out = { inVcr: Boolean(bb.inVcr), kept: sessionStorage.getItem('bb.tapes'), from: bb.theater.bookmarks.resumeAt(bb.inVcr.video.youtubeId) };
+    delete bb.theater._post; // (the real one back)
+    delete window.__say;
+    return out;
+  });
+  expect(ended).toEqual({ inVcr: true, kept: null, from: 0 });
+});
+
 test('the mouse is captured with plain pointer lock, not raw input', async ({ store: page }, testInfo) => {
   test.skip(isPhone(testInfo), 'no pointer lock on a touchscreen');
   // (raw input lets the hidden cursor drift to the screen edge on Windows, where the

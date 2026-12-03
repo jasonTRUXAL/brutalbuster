@@ -8,6 +8,7 @@ import { TapeShelves, BoxSetShelves } from './tapes.js';
 import { buildStore } from './store.js';
 import { RoomCulling } from './rooms.js';
 import { Theater } from './theater.js';
+import { Bookmarks } from './bookmarks.js';
 import { PlayerControls } from './controls.js';
 import { Inspector } from './inspect.js';
 import { Arcade } from './arcade.js';
@@ -338,6 +339,7 @@ async function main() {
   // your car, and what you've put on show in it (car.js)
   const carSeat = new CarSeat();
   const decor = new CarDecor(storage);
+  theater.bookmarks = new Bookmarks(storage); // where you stopped each tape (kept like the car)
   dressCar(store.car, decor, known);
   dressCar(store.driveIn.car, decor, known); // (the one at the drive-in: the same things on show)
   // the store's sound, made in code (audio.js): it starts with the click on Enter
@@ -1242,11 +1244,21 @@ async function main() {
 
   /**
    * The VCR's remote, while it's on screen (on the couch, or standing at the VCR with a
-   * tape playing): R (or ← on the couch) back 5 seconds, Space play / pause, T subtitles.
+   * tape playing): 0 (or Home, like YouTube) back to the start, R (or ← on the couch) back
+   * 5 seconds, Space play / pause, T subtitles.
    */
   function remoteKey(e) {
     if (!remoteShown || e.repeat) return false;
-    const act = e.code === 'KeyR' || ((mode === 'sit' || mode === 'car') && e.code === 'ArrowLeft') ? 'rewind' : e.code === 'Space' ? 'pause' : e.code === 'KeyT' ? 'subtitles' : null;
+    const act =
+      e.code === 'Digit0' || e.code === 'Numpad0' || e.code === 'Home'
+        ? 'start'
+        : e.code === 'KeyR' || ((mode === 'sit' || mode === 'car') && e.code === 'ArrowLeft')
+          ? 'rewind'
+          : e.code === 'Space'
+            ? 'pause'
+            : e.code === 'KeyT'
+              ? 'subtitles'
+              : null;
     if (!act) return false;
     e.preventDefault();
     remote(act);
@@ -1254,7 +1266,8 @@ async function main() {
   }
 
   function remote(act) {
-    if (act === 'rewind') theater.rewind();
+    if (act === 'start') theater.startOver();
+    else if (act === 'rewind') theater.rewind();
     else if (act === 'pause') theater.togglePause();
     else if (act === 'subtitles') theater.toggleCaptions();
   }

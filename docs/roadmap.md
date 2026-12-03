@@ -125,7 +125,7 @@ Box covers, posters, the standee, the counter TV and the held tape are redrawn s
 ### 2. Theater room (the lounge)
 - **Working** (pass 4 above). The screen is at `plan.lounge.screen`, the VCR and its cabinet at `plan.lounge.vcr` / `cabinet`, and the seats at `plan.lounge.seats`.
 - **Technical note:** a YouTube player can't be drawn inside the 3D scene as a texture (browser security rules). The real player sits behind the canvas, lined up by three.js `CSS3DRenderer`, and the screen leaves the canvas see-through over it (see CLAUDE.md). It works the same on phones.
-- **Ideas not built:** ejecting without inserting another tape, a "rewinding…" pause, remembering where you stopped.
+- **Built 2026-12-02:** eject (empty-handed at the VCR), and remembering where you stopped each tape (`src/bookmarks.js`, `bb.tapes`, saved with a member's account like the car): it resumes there, and the remote's ⏮ (`0` / `Home`) starts it over. Not built, by choice: a "rewinding…" pause.
 
 ### 3. Streaming archive (Streams)
 - Built as the back two-thirds of the wing off the sales floor (see "New rooms"), with its own purple look. Stocked year by year (pass 3).

@@ -5,9 +5,9 @@
 
 /**
  * Progress the game saves as it likes: kept with your Twitch account (or, as a guest,
- * only until the browser closes).
+ * only until the browser closes). `bb.tapes` is where you stopped each tape (bookmarks.js).
  */
-export const SAVE_KEYS = ['bb.car', 'bb.frontDoor'];
+export const SAVE_KEYS = ['bb.car', 'bb.frontDoor', 'bb.tapes'];
 
 /**
  * The membership card and prize collection: for a member, only the server changes these
