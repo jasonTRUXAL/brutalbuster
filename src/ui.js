@@ -286,7 +286,7 @@ export class UI {
     this.playRefresh = null;
   }
 
-  /** Your car's panel: the view tabs (the tray of prizes under them is car-dress.js's). */
+  /** Your car's panel: the view tabs and Free look (the tray of prizes under them is car-dress.js's). */
   showCar({ views, view }) {
     this.car.classList.remove('drivein');
     $('.pp-title', this.car).textContent = 'Your car';
@@ -294,6 +294,9 @@ export class UI {
     $('.car-views', this.car).innerHTML = views
       .map((v) => `<button class="btn ${v.id === view ? '' : 'ghost'}" type="button" role="tab" aria-selected="${v.id === view}" data-view="${v.id}">${escapeHtml(v.label)}</button>`)
       .join('');
+    const free = $('.car-free', this.car); // (lit while you're looking round)
+    free.classList.toggle('ghost', view !== 'free');
+    free.setAttribute('aria-pressed', String(view === 'free'));
   }
 
   /** The car radio's row in the panel: what's on ({ title, on, tracks }); none without tracks. */

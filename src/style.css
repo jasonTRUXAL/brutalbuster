@@ -531,6 +531,18 @@ body.drag-look #crosshair { display: none; }
 /* (lifted above the pointer, so the ring you're aiming at stays in sight, even under a finger) */
 .car-ghost { position: fixed; left: 0; top: 0; z-index: 18; width: 96px; height: 96px; margin: -116px 0 0 -48px; opacity: 0.9; background: center / contain no-repeat; pointer-events: none; filter: drop-shadow(0 6px 10px rgba(0, 0, 0, 0.6)); }
 .car-ghost[hidden] { display: none; }
+/* Free look and Get out, side by side (no Free look at the drive-in: you always can there) */
+.car-foot { display: flex; gap: 8px; justify-content: center; }
+.car-foot .btn { white-space: nowrap; }
+#car.drivein .car-free { display: none; }
+/* arriving at a view: its rings light up for a moment, then fade (CarDresser.flash()) */
+.car-marks.flash .car-mark { animation: markFlash 1.6s ease-out both; }
+@keyframes markFlash {
+  0% { opacity: 0; scale: 0.6; }
+  15% { opacity: 1; scale: 1.25; border: 3px solid var(--yellow); background: rgba(255, 198, 26, 0.3); box-shadow: 0 0 18px rgba(255, 198, 26, 0.7); }
+  55% { opacity: 1; scale: 1; }
+  100% { opacity: 0; scale: 1; }
+}
 .car-radio { display: flex; align-items: center; gap: 8px; margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--line); text-align: left; }
 .car-radio[hidden] { display: none; }
 .car-radio .cr-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 0.92rem; color: var(--text); }

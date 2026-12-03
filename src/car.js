@@ -2,12 +2,12 @@
 // a display case for your prizes: figurines on the dash and the back shelf, pins on the
 // seats, stickers in the windows and on the bumper (the spots are SPOTS; what's where is
 // kept in this browser, CarDecor). The same car can be built more than once (the drive-in
-// has one too); they share the decor. Once you're in, you can drag to look around (CarSeat).
+// has one too); they share the decor. Once you're in: its views, or a free look round (CarSeat).
 // Car space: nose toward +x, up +y, the driver's side toward -z, wheels on y = 0.
 import * as THREE from 'three';
 import { prizeModel } from './prize-models.js';
 import { Batcher } from './fixtures.js';
-import { clamp } from './util.js';
+import { HeadLook, HEAD } from './head-look.js';
 
 const L = 4.6;
 const W = 1.8;
@@ -94,7 +94,10 @@ export const VIEWS = {
   shelf: { eye: [-3.3, 1.5, -0.2], look: [-1.6, 1.02, 0.25] },
   windows: { eye: [-3.3, 1.65, -2.1], look: [-0.9, 1.0, 0.3] },
   drive: { eye: [-0.25, 0.96, -0.3], look: [6, 3, -0.3] },
+  free: { eye: [-0.3, 1.2, -0.3], look: [6, 1.0, -0.3] }, // the driver's seat, looking down the road: look round from there
 };
+/** The views you can look round from (HeadLook); the rest are held still, framed on their spots. */
+export const LOOK_VIEWS = new Set(['free', 'drive']);
 
 /**
  * The radio's buttons, under its display on the middle of the dash (car space: x0, x1,
@@ -393,26 +396,25 @@ export function dressCar(car, decor, known) {
 // ------------------------------------------------------------------ getting in
 
 const MOVE_TIME = 1.1; // seconds, getting in or out, or between views
-const LOOK = { yaw: 2.4, pitch: 1.2, speed: 0.0035 }; // how far round you can turn your head (radians), and per pixel dragged
 const easeInOut = (k) => k * k * (3 - 2 * k);
 const _m = new THREE.Matrix4();
 const _box = new THREE.Box3();
 const _hit = new THREE.Vector3();
-const _e = new THREE.Euler(0, 0, 0, 'YXZ');
 const UP = new THREE.Vector3(0, 1, 0);
 
 /**
  * You, in a car: the camera eases from where you were standing to one of the car's VIEWS
- * (the driver's seat first), between them, and back out again. Once you're there you can
- * look around (`turn()`, from dragging), within a head's turn of the view.
+ * (the driver's seat first), between them, and back out again. The decorating views hold
+ * still, framed on their spots; from the free look and the drive-in's seat you can look
+ * around (`turn()`, from dragging), within a head's turn of the view (HeadLook).
  */
 export class CarSeat {
   constructor() {
     this.car = null;
     this.tween = null;
     this.view = null;
-    this.base = null; // the view's own direction ({ yaw, pitch })
-    this.look = { yaw: 0, pitch: 0 }; // and how far you've turned from it
+    this.head = new HeadLook();
+    this.onArrive = null; // (view) => …, once the camera's there
   }
 
   /** Is the ray on `car` (within `far` metres)? Its distance, or null. */
@@ -430,7 +432,7 @@ export class CarSeat {
     const pos = new THREE.Vector3(...v.eye).applyMatrix4(this.car.matrixWorld);
     const look = lookAt || new THREE.Vector3(...v.look).applyMatrix4(this.car.matrixWorld);
     // on a tall screen the panel covers the bottom half: look lower, so it's all above it
-    if (this.tall && !lookAt) look.y -= 0.5 * pos.distanceTo(look);
+    if (this.tall && !lookAt && name !== 'free') look.y -= 0.5 * pos.distanceTo(look);
     return { pos, quat: new THREE.Quaternion().setFromRotationMatrix(_m.lookAt(pos, look, UP)) };
   }
 
@@ -450,22 +452,19 @@ export class CarSeat {
   }
 
   _goTo(camera, to) {
-    this.base = null;
+    this.head.clear();
     this.tween = { from: { pos: camera.position.clone(), quat: camera.quaternion.clone() }, to, t: 0 };
   }
 
   exit(camera, onDone) {
     if (!this.car) return;
-    this.base = null;
+    this.head.clear();
     this.tween = { from: { pos: camera.position.clone(), quat: camera.quaternion.clone() }, to: this.standing, t: 0, onDone, leaving: true };
   }
 
   /** Turn your head by a drag of dx, dy pixels. */
   turn(dx, dy) {
-    if (!this.base) return;
-    const l = this.look;
-    l.yaw = clamp(l.yaw - dx * LOOK.speed, -LOOK.yaw, LOOK.yaw);
-    l.pitch = clamp(this.base.pitch + l.pitch - dy * LOOK.speed, -LOOK.pitch, LOOK.pitch) - this.base.pitch;
+    this.head.turn(dx, dy); // (held still unless it's a view you can look round from)
   }
 
   /** True while the car has the camera (in it, or getting in or out). */
@@ -480,7 +479,7 @@ export class CarSeat {
   update(dt, camera) {
     const tw = this.tween;
     if (!tw) {
-      if (this.base) camera.quaternion.setFromEuler(_e.set(this.base.pitch + this.look.pitch, this.base.yaw + this.look.yaw, 0, 'YXZ'));
+      this.head.apply(camera);
       return;
     }
     tw.t += dt;
@@ -494,9 +493,8 @@ export class CarSeat {
       this.view = null;
       tw.onDone?.();
     } else {
-      _e.setFromQuaternion(tw.to.quat, 'YXZ');
-      this.base = { yaw: _e.y, pitch: _e.x };
-      this.look = { yaw: 0, pitch: 0 };
+      if (LOOK_VIEWS.has(this.view)) this.head.centre(tw.to.quat, this.view === 'free' ? HEAD.car : HEAD.seat);
+      this.onArrive?.(this.view);
     }
   }
 }

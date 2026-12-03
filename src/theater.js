@@ -26,6 +26,7 @@ import { CSS3DRenderer, CSS3DObject } from 'three/examples/jsm/renderers/CSS3DRe
 import { DIM } from './config.js';
 import { roomAt } from './layout.js';
 import { easeInOut } from './util.js';
+import { HeadLook } from './head-look.js';
 
 const YT = 'https://www.youtube-nocookie.com';
 const PX = 1280; // the player's width in CSS pixels (720p), scaled down to the screen
@@ -73,6 +74,7 @@ export class Theater {
 
     this.couches = this.L.sofas.map((so) => new THREE.Box3(new THREE.Vector3(so.x - so.depth / 2, 0, so.z - so.len / 2), new THREE.Vector3(so.x + so.depth / 2, 0.95, so.z + so.len / 2)));
     this.seat = null;
+    this.head = new HeadLook(); // looking round from the couch
     this.tween = null; // { from, to, t, onDone, leaving }
     this.standing = null;
 
@@ -341,7 +343,7 @@ export class Theater {
     return best;
   }
 
-  /** Sit down: the camera eases onto the seat, facing the screen. */
+  /** Sit down: the camera eases onto the seat, facing the screen (then you can look round: `turn()`). */
   sit(seat, camera) {
     if (this.busy) return;
     this.seat = seat;
@@ -355,7 +357,13 @@ export class Theater {
   /** Stand back up; `onDone` runs once the camera is back where it was. */
   stand(camera, onDone) {
     if (!this.seat) return;
+    this.head.clear();
     this.tween = { from: { pos: camera.position.clone(), quat: camera.quaternion.clone() }, to: this.standing, t: 0, onDone, leaving: true };
+  }
+
+  /** Turn your head by a drag of dx, dy pixels (once you're sat down). */
+  turn(dx, dy) {
+    this.head.turn(dx, dy);
   }
 
   /** True while the couch owns the camera (sitting, or getting up / down). */
@@ -381,9 +389,9 @@ export class Theater {
         if (tw.leaving) {
           this.seat = null;
           tw.onDone?.();
-        }
+        } else this.head.centre(tw.to.quat); // (centred on the screen)
       }
-    }
+    } else if (this.seat) this.head.apply(camera);
     // until the player answers, keep asking it to (it ignores us until it's ready); give
     // up after ten seconds (it didn't load: blocked, say), and it just plays at full volume
     if (this.iframe && !this.heard && (this.listenIn -= dt) <= 0) {

@@ -29,7 +29,7 @@ import { boardFor, dateOf, dayNumber } from './droppings-physics.js';
 import { Economy } from './economy-client.js';
 import { prizePicture } from './prize-models.js';
 import { applyCustomArt } from './prizes.js';
-import { CarSeat, CarDecor, SPOTS, dressCar, showPrizes, radioButtonAt } from './car.js';
+import { CarSeat, CarDecor, SPOTS, dressCar, showPrizes, radioButtonAt, LOOK_VIEWS } from './car.js';
 import { CarDresser } from './car-dress.js';
 import { CarRadio, RadioDisplay, radioTracks } from './radio.js';
 import { loadAccount, signIn, signOut } from './account.js';
@@ -498,8 +498,13 @@ async function main() {
       return ui.showDriveIn({ feature, live: showtime(store.phase) });
     }
     ui.showCar({ views: CAR_VIEWS, view: carSeat.view });
-    dresser.show({ car: carSeat.car, view: carSeat.view, owned: collection.list(), decor: decor.spots });
+    if (carSeat.view === 'free') dresser.hide(); // (looking round: no spots to dress)
+    else dresser.show({ car: carSeat.car, view: carSeat.view, owned: collection.list(), decor: decor.spots });
   }
+  // arriving at a decorating view, its rings light up for a moment: that's what it's for
+  carSeat.onArrive = (view) => {
+    if (mode === 'car' && !atDriveIn() && !LOOK_VIEWS.has(view)) dresser.flash();
+  };
   /** Get in your car: the one out front (to decorate it), or the drive-in's (to watch). */
   function enterCar(car = store.car) {
     if (carSeat.busy || arcade.busy || theater.busy) return;
@@ -1142,11 +1147,13 @@ async function main() {
     pressingVcr = false;
   });
   window.addEventListener('blur', () => arcade.active?.primary(false));
-  // in your car the mouse is free (for the panel): drag (or a finger) to look around
+  // in your car and on a couch the mouse is free (for the panel and the remote): drag (or a
+  // finger) to look around (a decorating view in your car holds still: CarSeat)
   let carDrag = null;
   canvas.addEventListener('pointerdown', (e) => {
-    if (mode !== 'car' || !carSeat.seated || (e.pointerType === 'mouse' && e.button !== 0)) return;
-    if (dresser.pressScene(e)) return; // (on a prize that's on show: it's picked up, not a look round)
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
+    if (!(mode === 'car' && carSeat.seated) && !(mode === 'sit' && theater.seated)) return;
+    if (mode === 'car' && dresser.pressScene(e)) return; // (on a prize that's on show: it's picked up, not a look round)
     carDrag = { id: e.pointerId, x: e.clientX, y: e.clientY, moved: 0 };
     canvas.setPointerCapture?.(e.pointerId);
   });
@@ -1162,6 +1169,7 @@ async function main() {
     if (!carDrag || e.pointerId !== carDrag.id) return;
     carDrag.moved += Math.abs(e.clientX - carDrag.x) + Math.abs(e.clientY - carDrag.y);
     if (mode === 'car') carSeat.turn(e.clientX - carDrag.x, e.clientY - carDrag.y);
+    else if (mode === 'sit') theater.turn(e.clientX - carDrag.x, e.clientY - carDrag.y);
     carDrag.x = e.clientX;
     carDrag.y = e.clientY;
   });
