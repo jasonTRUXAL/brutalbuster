@@ -1488,11 +1488,11 @@ test('winter: the door wreaths hang on the door leaves and swing open with them'
     const { door, D } = bb.plan;
     bb.setDoor('');
     bb.controls.teleport(door.x, D / 2 - 5, Math.PI);
-    for (let i = 0; i < 60; i++) bb.advance(1 / 30); // (shut, from however the last test left it)
+    bb.advance(2, 1 / 30); // (shut, from however the last test left it: 2 s of steps, one frame drawn, as CI renders in software)
     const shut = added.map((a) => centre(a[0]));
     bb.setDoor('open');
     bb.controls.teleport(door.x, D / 2 - 0.6, Math.PI);
-    for (let i = 0; i < 40; i++) bb.advance(1 / 30);
+    bb.advance(40 / 30, 1 / 30);
     const open = added.map((a) => centre(a[0]));
     // tidy up: the wreaths came on top of any the page already has
     added.flat().forEach((m) => {
