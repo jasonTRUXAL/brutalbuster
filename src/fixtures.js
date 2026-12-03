@@ -258,7 +258,7 @@ export function addPoster(root, video, catalog, trackArt, x, y, z, rotY, w, h) {
   const tex = toTexture(coverCanvas(d, 256));
   const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshStandardMaterial({ map: tex, roughness: 0.6 }));
   trackArt(video.id, m.material, 256);
-  m.material.userData.thumbnail = true; // sharp in PS1 Mode
+  m.material.userData.thumbnail = 'masked'; // its video picture sharp in PS1 Mode
   m.position.set(x, y, z);
   m.rotation.y = rotY;
   m.userData.videoId = video.id;

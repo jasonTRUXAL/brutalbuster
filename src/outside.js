@@ -813,7 +813,7 @@ function buildFacade(B, paint, plan, root, { store = {}, catalog = null, trackAr
     const video = posters[i % Math.max(1, posters.length)];
     if (!video) continue;
     const art = new THREE.MeshBasicMaterial({ map: toTexture(coverCanvas(coverData(video, catalog.aisleById.get(video.aisle), catalog.store), 256)) });
-    art.userData.thumbnail = true; // (sharp in PS1 Mode)
+    art.userData.thumbnail = 'masked'; // (its video picture sharp in PS1 Mode)
     art.userData.decal = 2; // (on the lit panel, itself a decal: see ps1.js)
     trackArt?.(video.id, art, 256);
     const m = new THREE.Mesh(tiledPlane(pw, ph, 0.5), art);

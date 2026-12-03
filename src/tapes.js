@@ -6,9 +6,10 @@ import { DIM } from './config.js';
 import { slotMatrix, BOX_SPAN } from './layout.js';
 import { hash, makeCanvas } from './util.js';
 import { CanvasTarget } from './textures.js';
-import { boxSetData, drawBoxSet } from './covers.js';
+import { boxSetData, drawBoxSet, maskedSleeve } from './covers.js';
 
 const HIDDEN = new THREE.Matrix4().makeScale(0, 0, 0);
+const drawBoxSetMasked = maskedSleeve(drawBoxSet); // (its film frames sharp in PS1 Mode)
 const CASE = new THREE.Box3(new THREE.Vector3(-DIM.CASE_W / 2, -DIM.CASE_H / 2, -DIM.CASE_D / 2), new THREE.Vector3(DIM.CASE_W / 2, DIM.CASE_H / 2, DIM.CASE_D / 2));
 const _m = new THREE.Matrix4();
 const _v = new THREE.Vector3();
@@ -24,7 +25,7 @@ const HOVER_UP = 0.045;
 /** A cover material drawing each instance's cell of an atlas page (`aUvRect`). */
 export function atlasMaterial(map) {
   const mat = new THREE.MeshStandardMaterial({ map, roughness: 0.36, metalness: 0.0 });
-  mat.userData.thumbnail = true; // box art: stays sharp in PS1 Mode
+  mat.userData.thumbnail = 'masked'; // box art: its video pictures stay sharp in PS1 Mode
   mat.onBeforeCompile = (shader) => {
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', '#include <common>\nattribute vec4 aUvRect;')
@@ -284,7 +285,7 @@ export class BoxSetShelves {
     pg.ctx.beginPath();
     pg.ctx.rect(0, 0, ART_W, ART_H);
     pg.ctx.clip();
-    drawBoxSet(pg.ctx, ART_W, ART_H, boxSetData(c.set, c.color, this.catalog.store));
+    drawBoxSetMasked(pg.ctx, ART_W, ART_H, boxSetData(c.set, c.color, this.catalog.store));
     pg.ctx.restore();
     pg.dirty = true;
   }

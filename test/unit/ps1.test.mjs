@@ -38,6 +38,16 @@ test('thumbnail and tone-mapping variants are switched by defines', () => {
   assert.ok(thumb.vertexShader.startsWith('#define PS1_THUMB'));
   assert.ok(thumb.fragmentShader.startsWith('#define PS1_THUMB'));
   assert.doesNotMatch(thumb.fragmentShader, /#define PS1_TONE/);
+  assert.doesNotMatch(thumb.fragmentShader, /#define PS1_MASK/);
+
+  // a sleeve: only its picture (alpha 1) is redrawn sharp
+  const sleeve = shaderOf('standard');
+  injectPS1(sleeve, { thumb: true, mask: true });
+  assert.match(sleeve.fragmentShader, /#define PS1_MASK/);
+  assert.match(sleeve.fragmentShader, /sampledDiffuseColor\.a < 0\.998 \) discard/);
+  const plain = shaderOf('standard');
+  injectPS1(plain, { mask: true }); // (the mask means nothing without the sharp pass)
+  assert.doesNotMatch(plain.fragmentShader, /#define PS1_MASK/);
 });
 
 test('every patched material shares the same uniform objects', () => {

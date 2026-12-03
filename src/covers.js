@@ -121,9 +121,54 @@ function detectCrop(img, naturalW, naturalH) {
   };
 }
 
+// ---------------------------------------------------------------- PS1 Mode's mask
+
+// In PS1 Mode a sleeve's design is drawn at the low resolution like the rest of the store,
+// and only the video's picture on it is drawn again sharp (materials flagged
+// `userData.thumbnail = 'masked'`, see ps1.js). Where the picture is goes in the canvas's
+// alpha: 255 over a thumbnail, 254 or less over the design. Nothing else can see the
+// difference (the sleeves are opaque materials). The thumbnail drawers mark where they
+// drew; a sticker or a title laid over the picture marks itself as design again.
+const DESIGN = 'rgba(0,0,0,0.004)'; // (one step of alpha, taken off)
+let marks = null; // while a sleeve is painted: [{ m: its transform, keep, path(ctx) }]
+
+const mark = (ctx, keep, path) => marks?.push({ m: ctx.getTransform(), keep, path });
+
+/**
+ * `draw(ctx, w, h, d)`, with the mask applied afterwards: every pixel is design except
+ * where a thumbnail was drawn (and not covered again by a sticker that marks itself).
+ */
+export function maskedSleeve(draw) {
+  return (ctx, w, h, d) => {
+    const outer = marks;
+    const list = (marks = []);
+    try {
+      draw(ctx, w, h, d);
+    } finally {
+      marks = outer;
+    }
+    ctx.save();
+    ctx.globalCompositeOperation = 'destination-out';
+    ctx.fillStyle = DESIGN;
+    ctx.fillRect(0, 0, w, h); // (all of it: 254)
+    for (const { m, keep, path } of list) {
+      ctx.setTransform(m);
+      // a picture goes back to 255 (drawn behind with black: the colour's unchanged); a
+      // sticker loses another step
+      ctx.globalCompositeOperation = keep ? 'destination-over' : 'destination-out';
+      ctx.fillStyle = keep ? '#000' : DESIGN;
+      ctx.beginPath();
+      path(ctx);
+      ctx.fill();
+    }
+    ctx.restore();
+  };
+}
+
 // ---------------------------------------------------------------- helpers
 
 function drawThumbCover(ctx, thumb, x, y, w, h, focusY = 0.45) {
+  mark(ctx, true, (c) => c.rect(x, y, w, h));
   const { img, crop } = thumb;
   const srcAspect = crop.sw / crop.sh;
   const dstAspect = w / h;
@@ -146,6 +191,7 @@ function drawThumbContain(ctx, thumb, x, y, w, h) {
   const k = Math.min(w / crop.sw, h / crop.sh);
   const dw = crop.sw * k;
   const dh = crop.sh * k;
+  mark(ctx, true, (c) => c.rect(x + (w - dw) / 2, y + (h - dh) / 2, dw, dh));
   ctx.drawImage(img, crop.sx, crop.sy, crop.sw, crop.sh, x + (w - dw) / 2, y + (h - dh) / 2, dw, dh);
 }
 
@@ -292,6 +338,7 @@ function roundSticker(ctx, x, y, s, text, color) {
   ctx.save();
   ctx.translate(x, y);
   ctx.rotate(-0.25);
+  mark(ctx, false, (c) => c.arc(0, 0, 13 * s, 0, Math.PI * 2)); // (design, over the picture)
   ctx.fillStyle = color;
   ctx.beginPath();
   ctx.arc(0, 0, 13 * s, 0, Math.PI * 2);
@@ -494,7 +541,10 @@ export function coverData(video, aisle, store, { sharp = false } = {}) {
   };
 }
 
-export function drawCover(ctx, w, h, d) {
+/** A front cover, its picture marked for PS1 Mode (maskedSleeve). */
+export const drawCover = maskedSleeve(paintCover);
+
+function paintCover(ctx, w, h, d) {
   const s = w / 160;
   ctx.save();
   ctx.clearRect(0, 0, w, h);
@@ -663,6 +713,12 @@ function coverClassic(ctx, w, h, s, d) {
 
 function coverBleed(ctx, w, h, s, d) {
   drawPicture(ctx, d, 0, 0, w, h, 0.35);
+  // (the picture runs under all of it, but it's darkened to a backdrop for the title from
+  // about here down: that, and the stripe, are design)
+  mark(ctx, false, (c) => {
+    c.rect(0, 150 * s, w, h - 150 * s);
+    c.rect(0, 0, 5 * s, 150 * s);
+  });
   const g = ctx.createLinearGradient(0, h * 0.42, 0, h);
   g.addColorStop(0, 'rgba(0,0,0,0)');
   g.addColorStop(0.45, 'rgba(0,0,0,.75)');
@@ -796,7 +852,10 @@ function coverChrome(ctx, w, h, s, d) {
 
 // ---------------------------------------------------------------- back cover + spine
 
-export function drawBack(ctx, w, h, d) {
+/** A back cover, its screenshot marked for PS1 Mode (maskedSleeve). */
+export const drawBack = maskedSleeve(paintBack);
+
+function paintBack(ctx, w, h, d) {
   const s = w / 160;
   ctx.save();
   const g = ctx.createLinearGradient(0, 0, w, h);
