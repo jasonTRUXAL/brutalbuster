@@ -80,8 +80,9 @@ export class ContentEditor {
   /** A line at the top of the open tab: what just happened. */
   toast(text, bad = false) {
     const bar = this.panel.el.querySelector('.ce-toast');
-    const see = live.drafts ? '<button class="btn ghost" type="button" data-ce="preview">Preview the draft in the store</button>' : '<button class="btn ghost" type="button" data-ce="reload">Reload to see it in the store</button>';
-    bar.innerHTML = `<span class="${bad ? 'bad' : 'ok'}">${esc(text)}</span>${this.dirty && !bad ? ` ${see}` : ''}`;
+    // (with drafts, the draft bar has the way to see it)
+    const see = !live.drafts && this.dirty && !bad ? ' <button class="btn ghost" type="button" data-ce="reload">Reload to see it in the store</button>' : '';
+    bar.innerHTML = `<span class="${bad ? 'bad' : 'ok'}">${esc(text)}</span>${see}`;
     bar.hidden = false;
   }
 
