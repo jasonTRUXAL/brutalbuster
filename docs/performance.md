@@ -118,6 +118,71 @@ then on the branch:
 - HD and PS1 render as before: frames compared at six spots differ from main's by no more
   than run-to-run noise (a few hundred pixels at most, by 1 or 2 levels out of 255).
 
+## HD vs SD (2026-12-02)
+Phones now start in SD, until a setting's picked with the button (which is remembered, as
+before). A phone, for this, is a touchscreen whose main pointer is a finger and whose
+screen's short side is under 600 CSS px, where Android draws the line between phones and
+tablets. Phones are ~360–440 (a Pixel 7 is 412, an iPhone Pro Max 430) and the smallest
+iPad is 744, so every tablet and every touchscreen laptop keeps HD. Checked on emulated
+devices: a Pixel 7 (either way up), an iPhone 15 Pro Max and a Galaxy S9+ start in SD; an
+iPad Mini (either way up), a Galaxy Tab S4, a touchscreen laptop and a desktop start in HD.
+
+**What SD cuts: pixels, and only pixels.** The setting is the canvas's pixel ratio: how
+many pixels the store draws for each point of the page. A phone's screen has ~3 pixels per
+point (2.6–3.5). HD draws 1.5 of them, SD 1, and the phone stretches the picture to fill
+its screen. On a phone held sideways (915 × 412 points):
+
+| | HD (1.5×) | SD (1×) |
+|---|---|---|
+| Picture drawn | 1372 × 618 = 848,000 px | 915 × 412 = 377,000 px (44% of HD) |
+| Screen pixels each drawn pixel fills (at 3×) | 2 × 2 | 3 × 3 |
+| Graphics memory for the picture (4× antialiasing, depth, the finished frame: ~40 bytes a pixel, estimated) | ~34 MB | ~15 MB |
+| Draw calls (door / aisle / lounge / Streams) | 113 / 91 / 63 / 77 | the same |
+| Triangles, textures (~392 MB), the CPU's work (~2 ms a frame) | | the same |
+
+Every pixel costs the graphics chip its shading (lighting, textures, fog) and its
+antialiasing, so that part of a frame shrinks with the pixel count, to 44%. What doesn't
+shrink is everything counted per object or per triangle: the draw calls, the geometry,
+the CPU's work (the store's code, culling, aiming), and the textures, which are the same
+in both and the biggest use of graphics memory. SD doesn't change the scene, the covers'
+resolution or what's in view, only how finely the picture is sampled.
+
+**Measured.** Each frame stepped with `__bb.advance()`, then a one-pixel read to wait for
+the graphics chip; the median of 60 frames (8 in software), over 2–3 fresh loads each; the
+live catalogs; Edge in Playwright, 915 × 412 points at 3×.
+
+| Whole frame | door | aisle | lounge | Streams |
+|---|---|---|---|---|
+| RTX 5070 Ti, HD | 2.3 ms | 1.9 ms | 2.0 ms | 1.8 ms |
+| RTX 5070 Ti, SD | 2.3 ms | 1.9 ms | 1.9 ms | 1.9 ms |
+| Software rendering (SwiftShader), HD | 280 ms | 362 ms | 287 ms | 383 ms |
+| Software rendering (SwiftShader), SD | 173 ms | 201 ms | 165 ms | 214 ms |
+
+- A desktop graphics card doesn't notice: at a phone's size it isn't limited by pixels,
+  so both take ~2 ms (the debug overlay's GPU timer agreed: 2.3–3.1 ms either way).
+- Software rendering, where every pixel costs, is the nearest this PC gets to a phone's
+  graphics chip, which is limited mostly by how many pixels it can fill. SD's frames are
+  38–45% shorter (HD takes 1.6–1.8× as long: not the full 2.25×, because the per-object
+  and per-triangle work is the same in both).
+- On a phone, that's headroom: a steadier 60 frames a second where HD would drop frames
+  in the busiest views (the sales floor from the door, Streams), and less heat and
+  battery for the same frame rate. How much a given phone gains depends on whether it's
+  limited by pixels: a recent flagship may hold 60 in both.
+
+**What SD gives up: sharpness.** Each drawn pixel covers 3 × 3 of the screen's instead of
+2 × 2, so edges are softer and small type on the covers is a little blurrier: the held
+tape's title and its fine print, the shelf signs from across the store. Colours, lighting
+and everything else look the same. The page's own text (the held tape's details, the
+buttons, the hint bar) is drawn by the browser at the screen's full sharpness in every
+setting.
+
+**Checking it on a real phone.** Open `brutalbuster.com/?debug&graphics=hd`, go in, stand
+somewhere busy (just inside the front door, looking down the store) and screenshot the
+overlay once its numbers settle (a few seconds). Then the same with `?debug&graphics=sd`
+from the same spot. Compare the FPS, frame and GPU lines (if the GPU line says "not
+measurable in this browser", the frame time, and whether it holds 60, tells the story).
+`?graphics=` sets it for that visit only; the remembered choice is left alone.
+
 ## Not done (ideas for later)
 - **Graphics memory is about 385 MB of textures**, most of it the 12 cover pages and 2
   box-art pages (21 MB each). Halving the cover resolution would halve it, but covers

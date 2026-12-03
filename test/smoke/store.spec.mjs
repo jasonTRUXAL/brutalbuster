@@ -84,6 +84,13 @@ const genreSlot = (page, videoIndex = 0) =>
 
 const isPhone = (testInfo) => testInfo.project.name === 'phone';
 
+// (the first test, while the page is as it loaded: each test's reset puts it back in HD)
+test('graphics start in SD on a phone, HD on a computer, until one is chosen', async ({ store: page }, testInfo) => {
+  const start = await page.evaluate(() => ({ level: window.__bb.graphics, saved: localStorage.getItem('bb.graphics'), ratio: window.__bb.renderer.getPixelRatio() }));
+  expect(start).toEqual(isPhone(testInfo) ? { level: 'sd', saved: null, ratio: 1 } : { level: 'hd', saved: null, ratio: expect.any(Number) });
+  await expect(page.locator('#btn-graphics')).toHaveAttribute('data-level', start.level);
+});
+
 test('splash names the store and counts the stock', async ({ store: page }) => {
   await expect(page.locator('#btn-enter')).toBeEnabled();
   const { name, count, withThumbs } = await page.evaluate(() => ({
@@ -272,7 +279,7 @@ test('graphics HD, SD, PS1: SD draws at the screen’s own pixels; PS1 is blocky
   });
   const normal = await blockiness();
 
-  // HD (the default) -> SD: the screen's own pixels, no more
+  // HD (each test starts there) -> SD: the screen's own pixels, no more
   const hd = await state();
   await toggle();
   await expect(page.locator('#btn-graphics')).toHaveAttribute('data-level', 'sd');

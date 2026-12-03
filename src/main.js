@@ -237,6 +237,15 @@ async function main() {
   // for one visit. (Set before the shaders are compiled, below, so PS1 Mode's versions of
   // them are compiled then, not in the first frame.)
   const GRAPHICS = ['hd', 'sd', 'ps1'];
+  // Until a setting's chosen, a phone starts in SD: its screen is already ~3 pixels per
+  // point, so HD's 1.5 draws 2.25x SD's pixels for a picture that's barely sharper at
+  // arm's length, on a small graphics chip that also has to stay cool and spare the
+  // battery (docs/performance.md). A phone is a screen whose main pointer is a finger (not
+  // a touchscreen laptop, whose main pointer is its trackpad) and whose short side is under
+  // 600 CSS px, where Android draws the line for tablets (phones are ~360-440, an iPad
+  // mini 744). Tablets and computers start in HD.
+  const isPhone = matchMedia('(pointer: coarse)').matches && Math.min(screen.width, screen.height) < 600;
+  const DEFAULT_GRAPHICS = isPhone ? 'sd' : 'hd';
   const ps1 = new PS1Mode(renderer, scene);
   let graphics = 'hd';
   function setGraphics(level, remember = true) {
@@ -256,13 +265,13 @@ async function main() {
   const graphicsAtStart = (() => {
     const asked = params.get('graphics');
     if (GRAPHICS.includes(asked)) return asked;
-    if (params.has('ps1')) return params.get('ps1') !== '0' ? 'ps1' : 'hd';
+    if (params.has('ps1')) return params.get('ps1') !== '0' ? 'ps1' : DEFAULT_GRAPHICS;
     try {
       const saved = localStorage.getItem('bb.graphics');
       if (GRAPHICS.includes(saved)) return saved;
-      return localStorage.getItem('bb.ps1') === '1' ? 'ps1' : 'hd'; // (from before the HD and SD settings)
+      return localStorage.getItem('bb.ps1') === '1' ? 'ps1' : DEFAULT_GRAPHICS; // (from before the HD and SD settings)
     } catch {
-      return 'hd';
+      return DEFAULT_GRAPHICS;
     }
   })();
   setGraphics(graphicsAtStart, false);

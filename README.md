@@ -117,11 +117,11 @@ The card is kept in that browser (`localStorage`), so clearing browsing data res
 
 The graphics button in the bar at the bottom (or `P`) steps through three settings, and the choice is remembered on that browser:
 
-- **HD** (the default): the sharpest, drawn at up to 1.75× the screen's pixels (1.5× on a phone or tablet).
-- **SD**: drawn at the screen's own pixels, lighter work for slower laptops and phones.
+- **HD** (the default on computers and tablets): the sharpest, drawn at up to 1.75× the screen's pixels (1.5× on a phone or tablet).
+- **SD** (the default on phones): drawn at the screen's own pixels, less than half HD's work for the graphics chip, a little softer. What it saves and what it gives up is in [`docs/performance.md`](docs/performance.md#hd-vs-sd-2026-12-02).
 - **PS1**: PS1 Mode, below.
 
-`?graphics=hd`, `?graphics=sd` or `?graphics=ps1` in the address sets it for one visit (`?ps1` and `?ps1=0` still work too).
+`?graphics=hd`, `?graphics=sd` or `?graphics=ps1` in the address sets it for one visit (`?ps1` and `?ps1=0` still work too). A phone, for this, is a touchscreen whose short side is under 600 points (every phone; no tablet); it starts in SD until a setting's picked with the button.
 
 **PS1 Mode** draws the store like a 1995 PlayStation game: a 240-line picture with chunky pixels, wobbly polygons, warping and point-sampled textures, the console's 15-bit dithered colour, and distance fog. The video thumbnails are left alone: box covers, posters, the standee, the counter TV and the tape in your hands are drawn again at full resolution on top, so you can still tell every tape apart.
 
