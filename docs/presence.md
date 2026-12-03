@@ -410,9 +410,10 @@ draws the made-up crowd as before.
 
 **Not done yet:**
 - Moving between rooms of 200: past one room, see "Scaling past one room".
-- The slot numbers assume everyone has the same catalogue. During a restock, someone on
-  the old one could show the wrong tape for a few minutes; sending the tape's id instead
-  would fix that.
+- The slot numbers assume everyone has the same catalogue. After a restock, someone who
+  loaded the store before it keeps the old layout until they reload, so their tapes (and
+  gaps) could show the wrong cover on other screens. Sending the tape's id instead would
+  fix that.
 - The lot cars' colliders.
 
 ## Performance (measured, 2026-12-02)
