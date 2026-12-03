@@ -346,7 +346,12 @@ hat with two big moose ears and stubby felt antlers.
 **The prize corner** (`src/machines.js`, unit-tested). There are 4 capsule machines and 1
 Moose Droppings. Every player shown is someone really playing: there's no filler. Each
 player has their own copy of the game, so which machine we show them at is our choice.
-- **One is always free for you:** at most 3 of the 4 capsule machines are shown busy.
+- **One is always free for you,** and there's elbow room: nobody is shown at the machine
+  next to someone else's. So at most 2 of the 4 capsule machines show a player, with a free
+  machine between them.
+- **The row and the shoppers are both a little less tight:** the machines are spread as far
+  as the row allows (56 cm apart, was 50). The shoppers are slimmer at the shoulders (57 cm
+  across, was 66; wider than the machines are apart before).
 - **Gaps between turns:** when a turn ends, nobody new is shown for 15 to 45 s. If that
   leaves fewer than 2 shown, the next comes within 3 to 8 s instead, so the corner never
   looks deserted while people are playing.
@@ -354,16 +359,17 @@ player has their own copy of the game, so which machine we show them at is our c
   crouch down really has just walked up. They go to the machine they chose if it's free, or
   else to one from their own seeded shuffle.
 - **Heading for a busy machine** (within 2.5 m, facing it): its player stands up, steps over
-  to the nearest free one and crouches down again, still playing.
+  to the nearest free one with nobody beside it, and crouches down again, still playing.
 - **Moose Droppings** is the only one of its kind, so there's nowhere to shuffle to: its player
   dissolves while you play and comes back after a pause.
 - **When a turn ends,** the player stands up, steps back and dissolves.
 - **The simulation:** `?people&corner=300` puts 300 players on the capsule machines. Turns
   last 1, 3, 5 or 10 minutes, with breaks of 10–90 s, and everyone is mid-turn when you
   arrive. Over 10 minutes:
-  - 3 machines are busy most of the time, dropping to 2 for half a minute after a turn ends.
-  - The corner was never empty.
-  - Walking up to a busy machine moved its player over to the machine beside it.
+  - With elbow room, 2 machines are busy most of the time, with a free one between them.
+  - After a turn ends there's 1 for a while.
+  - The corner was empty once, for 7 s, when both happened to finish together.
+  - Walking up to a busy machine moved its player over to a free one.
   - The counter read 334.
 
 **The till.** The register and cashier have moved towards the middle of the counter. The

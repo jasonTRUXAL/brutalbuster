@@ -14,6 +14,30 @@ test('300 playing four machines: three shown, one free for you', () => {
   assert.equal(busy(room), 3);
 });
 
+const sideBySide = (room) => room.shown.some((id, m) => id !== null && m > 0 && room.shown[m - 1] !== null);
+
+test('with elbow room: two shown at most, never side by side', () => {
+  const room = new MachineRoom(4, { apart: true });
+  room.update(crowd(300), 0);
+  assert.equal(busy(room), 2);
+  assert.ok(!sideBySide(room));
+});
+
+test('with elbow room, heading for a busy machine: they shuffle to one with nobody beside it', () => {
+  const room = new MachineRoom(4, { apart: true });
+  const players = crowd(300);
+  room.update(players, 0);
+  const mine = room.shown.findIndex((id) => id !== null);
+  const id = room.shown[mine];
+  const [e] = room.update(players, 1, mine);
+  if (e.type === 'move') {
+    assert.notEqual(e.machine, mine);
+    assert.ok(!sideBySide(room));
+  } else assert.equal(e.type, 'hide');
+  assert.equal(room.shown[mine], null);
+  assert.ok(e.id === id);
+});
+
 test('a turn ends: nobody new for a while, then the newest player', () => {
   const room = new MachineRoom(4);
   let players = crowd(300);
@@ -72,9 +96,9 @@ test('the only machine (Moose Droppings): its player waits unseen while you play
   assert.equal(busy(room), 1);
 });
 
-test('ten minutes of comings and goings: never more than three shown, nobody twice, the one you want always free', () => {
+for (const apart of [false, true]) test(`ten minutes of comings and goings${apart ? ', with elbow room' : ''}: never too many shown, nobody twice, the one you want always free`, () => {
   const r = rng(7);
-  const room = new MachineRoom(4);
+  const room = new MachineRoom(4, { apart });
   let players = crowd(300);
   let next = 301;
   for (let T = 0; T < 600; T += 0.5) {
@@ -84,7 +108,8 @@ test('ten minutes of comings and goings: never more than three shown, nobody twi
     const mine = T > 200 && T < 260 ? 2 : -1;
     room.update(players, T, mine);
     const ids = room.shown.filter((id) => id !== null);
-    assert.ok(ids.length <= 3);
+    assert.ok(ids.length <= (apart ? 2 : 3));
+    if (apart) assert.ok(!sideBySide(room));
     assert.equal(new Set(ids).size, ids.length);
     if (mine >= 0) assert.equal(room.shown[mine], null);
   }

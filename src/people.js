@@ -60,18 +60,18 @@ const merge = (...parts) => mergeGeometries(parts);
 // (white is tinted per person: shirt, trousers, skin or hair; anything else keeps its colour).
 const HIP = 0.92;
 const THIGH = 0.44; // metres, hip to knee
-const SHOULDER = { x: 0.27, y: 1.42 };
+const SHOULDER = { x: 0.235, y: 1.42 }; // (57 cm across: was 66, wider than the capsule machines are apart)
 const ELBOW = 0.26; // metres below the shoulder
 const NECK = 1.49;
 const PARTS = {
   // the torso (shirt): a belt, a band across the chest, a collar
-  torso: () => merge(box(0.42, 0.5, 0.24, 0, 1.21, 0), box(0.44, 0.06, 0.26, 0, 0.97, 0, 0x2a2a2a), box(0.425, 0.05, 0.245, 0, 1.31, 0, 0xc8c8c8), box(0.2, 0.04, 0.2, 0, 1.47, 0, 0xe0e0e0)),
+  torso: () => merge(box(0.38, 0.5, 0.24, 0, 1.21, 0), box(0.4, 0.06, 0.26, 0, 0.97, 0, 0x2a2a2a), box(0.385, 0.05, 0.245, 0, 1.31, 0, 0xc8c8c8), box(0.2, 0.04, 0.2, 0, 1.47, 0, 0xe0e0e0)),
   // a thigh from the hip (trousers), with half the seat
-  thigh: () => merge(box(0.21, 0.14, 0.23, 0, -0.02, 0), box(0.155, 0.44, 0.165, 0, -0.22, 0)),
+  thigh: () => merge(box(0.19, 0.14, 0.23, 0, -0.02, 0), box(0.15, 0.44, 0.165, 0, -0.22, 0)),
   // a shin from the knee, with a turn-up and a shoe
   shin: () => merge(box(0.15, 0.42, 0.16, 0, -0.2, 0), box(0.16, 0.04, 0.17, 0, -0.41, 0, 0xb0b0b0), box(0.14, 0.08, 0.28, 0, -0.44, 0.05, 0x1e1e22)),
   // the upper arm from the shoulder (a short sleeve)
-  sleeve: () => merge(box(0.12, 0.28, 0.14, 0, -0.12, 0)),
+  sleeve: () => merge(box(0.11, 0.28, 0.14, 0, -0.12, 0)),
   // the forearm and hand, from the elbow (skin)
   forearm: () => merge(box(0.09, 0.27, 0.1, 0, -0.13, 0), box(0.1, 0.1, 0.07, 0, -0.31, 0.01, 0xf0f0f0)),
   // the head from the neck (skin): a face with eyes, brows, a nose, a mouth and ears
@@ -211,13 +211,13 @@ export class People {
     this.people = people;
     this.staff = staff;
     this.byId = new Map(people.map((p) => [p.id, p]));
-    // the prize corner's rules (machines.js): the capsule machines (one always free for you),
-    // and Moose Droppings (on its own)
+    // the prize corner's rules (machines.js): the capsule machines (one always free for you,
+    // and never two side by side), and Moose Droppings (on its own)
     this.machines = machines;
     const gachas = machines.map((g, i) => i).filter((i) => machines[i].crouch);
     const boards = machines.map((g, i) => i).filter((i) => !machines[i].crouch);
     this.rooms = [
-      { idx: gachas, room: new MachineRoom(gachas.length) },
+      { idx: gachas, room: new MachineRoom(gachas.length, { apart: true }) },
       { idx: boards, room: new MachineRoom(boards.length, { cap: boards.length }) },
     ].filter((r) => r.idx.length);
     this.atMachine = new Map();

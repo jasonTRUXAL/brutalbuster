@@ -6,6 +6,8 @@
 //
 // - One's always free for you: at most `cap` are shown busy (for the capsule machines, all but
 //   one).
+// - Elbow room (`apart`): nobody's shown at the machine next to someone else's (people are
+//   wider than the capsule machines are apart), so four machines show two players at most.
 // - A turn ends and the corner thins: nobody new is shown anywhere for a while (15 to 45 s,
 //   seeded; only a few seconds if that left fewer than `floor` shown, so it never looks deserted
 //   while plenty are playing), then the next player appears, the one who started playing most recently (so the
@@ -20,8 +22,10 @@ import { hash, rng } from './util.js';
 
 export class MachineRoom {
   /** `count` machines, at most `cap` shown busy at once. */
-  constructor(count, { cap = count - 1, floor = Math.max(1, cap - 1), gap = [15, 45] } = {}) {
-    Object.assign(this, { count, cap, floor, gap });
+  constructor(count, { cap = count - 1, apart = false, gap = [15, 45] } = {}) {
+    if (apart) cap = Math.min(cap, Math.ceil(count / 2));
+    const floor = Math.max(1, cap - 1);
+    Object.assign(this, { count, cap, apart, floor, gap });
     this.shown = new Array(count).fill(null); // machine → id
     this.next = 0; // when the next player can be shown, anywhere
     this.mine = -1;
@@ -61,7 +65,7 @@ export class MachineRoom {
       this.shown[mine] = null;
       let to = -1;
       for (let m = 0; m < this.count; m++) {
-        if (m !== mine && this.shown[m] === null && (to < 0 || Math.abs(m - mine) < Math.abs(to - mine))) to = m;
+        if (m !== mine && this.open(m) && (to < 0 || Math.abs(m - mine) < Math.abs(to - mine))) to = m;
       }
       if (to >= 0) {
         this.shown[to] = id;
@@ -77,7 +81,7 @@ export class MachineRoom {
     if (busy < this.cap && (first || T >= this.next)) {
       const shown = new Set(this.shown);
       const waiting = players.filter((p) => !shown.has(p.id)).sort((a, b) => b.since - a.since || String(a.id).localeCompare(String(b.id)));
-      const free = (m) => m >= 0 && m < this.count && m !== mine && this.shown[m] === null;
+      const free = (m) => m >= 0 && m < this.count && m !== mine && this.open(m);
       for (const p of waiting) {
         if (busy >= this.cap) break;
         const m = free(p.at) ? p.at : shuffle(this.count, p.id).find(free);
@@ -93,6 +97,12 @@ export class MachineRoom {
       }
     }
     return events;
+  }
+
+  /** Whether machine `m` is free for someone to be shown at (and, with `apart`, its neighbours too). */
+  open(m) {
+    if (this.shown[m] !== null) return false;
+    return !this.apart || ((m === 0 || this.shown[m - 1] === null) && (m === this.count - 1 || this.shown[m + 1] === null));
   }
 
   /** The machine `id` is shown at, or -1. */
