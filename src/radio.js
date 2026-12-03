@@ -11,7 +11,7 @@ import * as THREE from 'three';
 import { clamp } from './util.js';
 
 const HEARD = 9; // metres from the car it's audible (outside), and beyond which it stops
-const MUFFLED = 0.32; // how loud it is just outside the car, through the glass
+const MUFFLED = 0.2; // how loud it is just outside the car, through the glass (any louder and it filled the lot)
 
 /** The manifest's `radio` list ("file.mp3" or { file, artist, title }) as [{ url, artist, title }]. */
 export function radioTracks(list, resolve) {
@@ -110,11 +110,15 @@ export class CarRadio {
     this.el.play().catch(() => {}); // (refused without a click first: it'll try again)
   }
 
-  /** Each frame: how loud it is where you are (`inside`: you're in the car it's in). */
-  update(pos, inside) {
+  /**
+   * Each frame: how loud it is where you are (`inside`: you're in the car it's in;
+   * `indoors`: you're in the store, where it isn't heard through the walls).
+   */
+  update(pos, inside, indoors = false) {
     if (!this.el || !this.car) return;
     let level = 1;
-    if (!inside) {
+    if (indoors && !inside) level = 0;
+    else if (!inside) {
       const d = Math.hypot(pos.x - this.car.position.x, pos.z - this.car.position.z) - 1.2; // (from its side, roughly)
       level = MUFFLED * clamp(1 - d / HEARD, 0, 1) ** 1.5;
     }

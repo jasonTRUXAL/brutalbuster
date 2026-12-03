@@ -103,9 +103,11 @@ const PARTS = {
     box(0.03, 0.06, 0.05, -0.115, 0.165, 0),
     box(0.03, 0.06, 0.05, 0.115, 0.165, 0),
   ),
-  // three haircuts, from the neck too (tinted per person)
-  short: () => merge(box(0.24, 0.07, 0.25, 0, 0.31, -0.005), box(0.24, 0.16, 0.05, 0, 0.23, -0.115), box(0.02, 0.07, 0.18, -0.118, 0.255, -0.02), box(0.02, 0.07, 0.18, 0.118, 0.255, -0.02), box(0.22, 0.04, 0.03, 0, 0.29, 0.115)),
-  long: () => merge(box(0.245, 0.08, 0.255, 0, 0.31, -0.005), box(0.25, 0.36, 0.06, 0, 0.15, -0.12), box(0.025, 0.27, 0.19, -0.122, 0.18, -0.02), box(0.025, 0.27, 0.19, 0.122, 0.18, -0.02), box(0.22, 0.05, 0.03, 0, 0.285, 0.115)),
+  // three haircuts, from the neck too (tinted per person). The fringe is wider than the head
+  // (0.22), so its ends stand clear of the temples: flush with the head's sides, the hair and
+  // skin fought there (worse in PS1 Mode, its vertices snapping)
+  short: () => merge(box(0.24, 0.07, 0.25, 0, 0.31, -0.005), box(0.24, 0.16, 0.05, 0, 0.23, -0.115), box(0.02, 0.07, 0.18, -0.118, 0.255, -0.02), box(0.02, 0.07, 0.18, 0.118, 0.255, -0.02), box(0.25, 0.04, 0.03, 0, 0.29, 0.115)),
+  long: () => merge(box(0.245, 0.08, 0.255, 0, 0.31, -0.005), box(0.25, 0.36, 0.06, 0, 0.15, -0.12), box(0.025, 0.27, 0.19, -0.122, 0.18, -0.02), box(0.025, 0.27, 0.19, 0.122, 0.18, -0.02), box(0.25, 0.05, 0.03, 0, 0.285, 0.115)),
   cap: () => merge(box(0.25, 0.1, 0.255, 0, 0.32, -0.005), box(0.21, 0.025, 0.13, 0, 0.285, 0.17), box(0.06, 0.02, 0.06, 0, 0.375, 0), box(0.24, 0.08, 0.05, 0, 0.22, -0.115, 0x2a1c14)),
   // the cashier's moose hat: a brown knit hat, two big moose ears sticking out sideways (pale
   // inside), and a pair of big felt antlers, the broad flat paddles of a moose's, with tines

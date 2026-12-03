@@ -32,6 +32,7 @@ const YT = 'https://www.youtube-nocookie.com';
 const PX = 1280; // the player's width in CSS pixels (720p), scaled down to the screen
 const SIT_TIME = 0.75;
 const START_WAIT = 3; // after the intro, how long to wait for the picture before showing the player anyway
+const THROUGH = { lounge: 1, outside: 0.1 }; // the lounge's tape, heard from each room (others: 0.5)
 const MARK_EVERY = 60; // s: while a tape plays, where it's got to is saved this often (in case the page dies)
 const MONTHS = ['JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OCT', 'NOV', 'DEC'];
 const _look = new THREE.Matrix4();
@@ -67,8 +68,10 @@ export class Theater {
       display: parts.vcr,
       room: 'lounge',
       idle: 'logo',
-      // full volume in the lounge, fading with distance, and fainter through the walls
-      level: (p) => THREE.MathUtils.clamp(1 - (Math.hypot(p.x - s.x, p.z - s.z) - 3.5) / 12, 0, 1) * (roomAt(this.plan, p) === 'lounge' ? 1 : 0.5),
+      // full volume in the lounge, fading with distance, fainter through the doorway, and
+      // only just heard outside, through the outside wall (half, there, was the film
+      // filling the lot round the store's corner)
+      level: (p) => THREE.MathUtils.clamp(1 - (Math.hypot(p.x - s.x, p.z - s.z) - 3.5) / 12, 0, 1) * (THROUGH[roomAt(this.plan, p)] ?? 0.5),
     });
     this._useVenue('lounge');
 

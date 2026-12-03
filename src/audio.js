@@ -26,6 +26,10 @@ const save = (v) => {
 // how loud each layer is, by room (the music is on the sales floor's speakers)
 const ROOM_MUSIC = { main: 1, hall: 0.55, lounge: 0.3, streams: 0.4, extras: 0.45, outside: 0.12 };
 const ROOM_HUM = { main: 1, hall: 0.7, lounge: 0.45, streams: 0.8, extras: 0.9, outside: 0.05 };
+// the air conditioning's low rumble: the loudest layer where the music's quiet, so it's
+// turned down in the lounge (it sounded like the street through the wall) and, outdoors,
+// it's only a far-off traffic rumble under the street's hiss, the same all over the lot
+const ROOM_HVAC = { main: 1, hall: 0.6, lounge: 0.3, streams: 0.8, extras: 0.8, outside: 0.35 };
 
 const midi = (n) => 440 * 2 ** ((n - 69) / 12);
 
@@ -124,7 +128,7 @@ export class StoreAudio {
     const music = (ROOM_MUSIC[room] ?? 1) * (1 - Math.min(0.85, tape * 1.1)) * (mode === 'splash' ? 0 : 1);
     this.musicGain.gain.setTargetAtTime(0.3 * music, t, 0.6);
     this.humGain.gain.setTargetAtTime(ROOM_HUM[room] ?? 1, t, 0.6);
-    this.hvacGain.gain.setTargetAtTime(0.06, t, 1);
+    this.hvacGain.gain.setTargetAtTime(0.06 * (ROOM_HVAC[room] ?? 1), t, 0.6);
     this.streetGain.gain.setTargetAtTime(0.025 * front, t, 0.5);
     // now and then a car goes by outside (heard near the windows)
     if (front > 0.2 && this.rand() < dt / 9) this._car(front);
