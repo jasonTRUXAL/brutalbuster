@@ -15,8 +15,11 @@
 // WALK: a JSON file of the sales floor's walkable points ({ pts: [[x, z, slot]], nb }: the
 // tape by each point, and each point's neighbours), so they keep to the aisles and take a
 // tape from the shelf they're standing at.
+// On staging (wss://staging.brutalbuster.com/api/presence), its sign-in is passed with the
+// service token in .env.staging (scripts/staging-access.mjs).
 import fs from 'node:fs';
 import { TICK, STATE, decode, encodePos } from '../src/presence-wire.js';
+import { accessFor } from './staging-access.mjs';
 
 const [url = 'ws://localhost:8788/api/presence', bots = '20', seconds = '60', movingArg = '0.4'] = process.argv.slice(2);
 const N = Number(bots);
@@ -47,7 +50,8 @@ let seed = 7;
 const rand = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
 
 for (let i = 0; i < N; i++) {
-  const ws = new WebSocket(url);
+  // (Node's WebSocket takes headers: the token, for staging only)
+  const ws = new WebSocket(url, { headers: accessFor(url.replace(/^ws/, 'http')) });
   ws.binaryType = 'arraybuffer';
   const bot = { ws, x: (rand() * 2 - 1) * R * 0.8, z: (rand() * 2 - 1) * R * 0.8, yaw: rand() * 6.28, walking: false, until: 0, clock: 0, sent: false, look: 1 + Math.floor(rand() * 65534), job: MIX ? JOBS[i] : null, state: STATE.BROWSE, arg: 0 };
   if (bot.job) Object.assign(bot, bot.job);
