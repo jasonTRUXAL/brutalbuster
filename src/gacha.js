@@ -82,7 +82,7 @@ export class GachaGame {
     return true;
   }
 
-  /** Space / click while playing. */
+  /** Space / Enter while playing (or the panel's button). */
   primary(down) {
     if (down) this.turn();
   }

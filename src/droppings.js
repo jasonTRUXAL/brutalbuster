@@ -14,21 +14,28 @@ import { toTexture } from './textures.js';
 import { prizeModel } from './prize-models.js';
 
 const AIM_SPEED = 0.28; // m/s when steering with the arrow keys
-const SHOW_RESULT = 2.6; // seconds the landed ball stays before a fresh one appears
+const SHOW_RESULT = 3.4; // seconds the landed ball (and the prize it won) stay before a fresh one appears
 const PACE = 0.7; // the fall runs at this share of real time...
 const SLOW_MO = 0.45; // ...and this, over the last stretch into the slots (settling in one is real time)
 const SLOW_FROM = BOARD.field.y0 + 0.03;
 const SIM_STEP = DROP_STEP; // the physics always runs in steps this long (as the server plays it)
 const TRAIL = 14; // ghost balls behind it
-const FOLLOW = 0.42; // how far the camera moves in toward the ball (share of the way)
+const CLOSE = 0.42; // metres off the board's face the camera comes in to, following the ball
+const LEAN = 0.35; // how far it turns toward the ball (0: square to the board), for a little life
+const TRACK = 3.2; // how quickly it catches up with the ball (1/s): a cinematic lag, not a jitter
+const REVEAL_Y = BOARD.slots.y1 + 0.1; // where the prize stands once it's risen
 const THEME_NAMES = { tape: 'Tape Pals', snack: 'Snack Pals', game: 'Game Pals', tv: 'TV Pals', rare: 'Jackpot' };
 
 const _ray = new THREE.Raycaster();
 const _plane = new THREE.Plane();
 const _hit = new THREE.Vector3();
 const _n = new THREE.Vector3();
-const _ballAt = new THREE.Vector3();
+const _to = new THREE.Vector2();
 const _look = new THREE.Vector3();
+const _pos = new THREE.Vector3();
+const _q = new THREE.Quaternion();
+const _home = new THREE.Quaternion();
+const _m4 = new THREE.Matrix4();
 const UP = new THREE.Vector3(0, 1, 0);
 
 /** A soft round glow (for the ball's halo and its trail). */
@@ -69,6 +76,7 @@ export class DroppingsGame {
     this.stats = { drops: 0, jackpots: 0 };
     this.message = 'Pick your spot, then drop.';
     this.zoom = 0; // 0: standing at the table; 1: the camera's moved in after the ball
+    this.track = new THREE.Vector2(); // where on the board the camera's following (lags the ball)
     this.clock = 0; // game time, for spacing out the tinks
     this.lastTink = -1;
     this.simLeft = 0; // physics time owed (the fall runs slower than real time)
@@ -152,7 +160,7 @@ export class DroppingsGame {
     this.setAim(g.worldToLocal(_hit).x);
   }
 
-  /** Space / click / the Drop button. */
+  /** Space / Enter, or the Drop button. */
   primary(down) {
     if (down) this.letGo();
   }
@@ -272,8 +280,8 @@ export class DroppingsGame {
     if (!m) return;
     const t = (this.shown.t = (this.shown.t || 0) + dt);
     const k = Math.min(1, t / 0.7);
-    m.scale.setScalar(0.09 * (1 - (1 - k) ** 3));
-    m.position.y = BOARD.slots.y1 + 0.03 + k * 0.1;
+    m.scale.setScalar(0.12 * (1 - (1 - k) ** 3));
+    m.position.y = BOARD.slots.y1 + 0.03 + k * (REVEAL_Y - BOARD.slots.y1 - 0.03);
     m.rotation.y += dt * 1.8;
     if (this.state !== 'landed') {
       m.removeFromParent();
@@ -311,26 +319,40 @@ export class DroppingsGame {
   }
 
   /**
-   * The camera eases in after the ball as it falls and looks where it goes, then eases
-   * back once it's landed. (On a tall screen it keeps the ball in the top half, above the
-   * panel.)
+   * The camera eases in after the ball as it falls, then onto the prize it won, and back
+   * once that's shown. It slides along the board, square to it (turning only a little
+   * toward the ball, LEAN), so the board stays upright on screen and the room behind it
+   * doesn't swing about. The ball's kept clear of the panel: left of centre on a wide
+   * screen, in the top half on a tall one.
    */
   _follow(dt, camera) {
     const wanted = this.state === 'falling' || (this.state === 'landed' && this.t < SHOW_RESULT - 0.6) ? 1 : 0;
     this.zoom += (wanted - this.zoom) * (1 - Math.exp(-dt * 2.2));
     const home = this.pose(camera.aspect);
+    const g = this.refs.boardGroup;
+    g.updateMatrixWorld();
+    // what to follow, on the board: the ball, or once it's landed, the prize rising over its slot
     const ball = this.refs.ball.position;
-    this.refs.ball.getWorldPosition(_ballAt);
-    const z = this.zoom;
-    camera.position.copy(home.position).lerp(_ballAt, FOLLOW * z);
-    // look a little to the ball's right on a wide screen (it sits left of the panel), a
-    // little below it on a tall one (it sits above the panel)
+    const slot = this.state === 'landed' && this.result ? this.board.slots[this.result.slot] : null;
+    const tx = slot ? (slot.x0 + slot.x1) / 2 : ball.x;
+    const ty = slot ? REVEAL_Y : ball.y;
+    if (this.zoom < 0.01) this.track.set(tx, ty);
+    else this.track.lerp(_to.set(tx, ty), 1 - Math.exp(-dt * TRACK));
+    // (as far off centre as the panel needs, at CLOSE)
+    const tanV = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2));
     const wide = camera.aspect > 1.1;
-    _look.set(ball.x + (wide ? 0.08 : 0), ball.y - (wide ? 0 : 0.1), ball.z);
-    this.refs.boardGroup.localToWorld(_look);
-    _look.lerpVectors(home.target, _look, z);
+    const ox = wide ? 0.3 * CLOSE * tanV * camera.aspect : 0;
+    const oy = wide ? 0 : -0.35 * CLOSE * tanV;
+    _pos.set(this.track.x + ox, this.track.y + oy, CLOSE);
+    _look.set(this.track.x + ox * (1 - LEAN), this.track.y + oy * (1 - LEAN), 0);
+    g.localToWorld(_pos);
+    g.localToWorld(_look);
+    _q.setFromRotationMatrix(_m4.lookAt(_pos, _look, UP));
+    _home.setFromRotationMatrix(_m4.lookAt(home.position, home.target, UP));
+    const z = this.zoom * this.zoom * (3 - 2 * this.zoom); // (eased at both ends)
+    camera.position.lerpVectors(home.position, _pos, z);
+    camera.quaternion.slerpQuaternions(_home, _q, z);
     camera.up.copy(UP);
-    camera.lookAt(_look);
   }
 
   land(slot, ball) {

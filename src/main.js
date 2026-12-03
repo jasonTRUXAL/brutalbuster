@@ -1130,8 +1130,9 @@ async function main() {
   let pressingVcr = false;
   canvas.addEventListener('mousedown', (e) => {
     if (e.button !== 0) return;
-    if (mode === 'play' && arcade.seated) arcade.active.primary(true);
-    else if (mode === 'walk' && controls.locked) {
+    // (at a machine, a click on the store does nothing: only its own button, Space or
+    // Enter plays it, so a stray click doesn't spend tokens on another go)
+    if (mode === 'walk' && controls.locked) {
       if (target?.kind === 'vcr') pressingVcr = true;
       else activateHovered();
     }

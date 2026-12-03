@@ -1426,8 +1426,13 @@ test('Moose Droppings: step up, aim, drop, the ball drifts down and wins a prize
   expect(await page.evaluate(() => window.__tinks), 'a tink for the nails it hit on the way').toBeGreaterThan(0);
   await expect(page.locator('#play .pp-msg')).toContainText('!');
 
-  // a fresh ball is back in the cup a moment later (the landing's shown for 2.6 s)
-  await advance(page, 3);
+  // a click on the store doesn't play again (only the button, Space or Enter does)
+  const drops = await page.evaluate(() => window.__bb.arcade.active.stats.drops);
+  await page.mouse.click(200, 300);
+  expect(await page.evaluate(() => window.__bb.arcade.active.stats.drops)).toBe(drops);
+
+  // a fresh ball is back in the cup a moment later (the landing's shown for 3.4 s)
+  await advance(page, 3.8);
   expect(await page.evaluate(() => window.__bb.arcade.active.state)).toBe('aim');
 
   await page.locator('#play [data-act="stand"]').click();
