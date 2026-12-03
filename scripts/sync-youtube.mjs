@@ -10,8 +10,9 @@
 //   npm run sync -- --rss                # force the no-key RSS path
 //
 // With a YouTube Data API key it fetches the whole channel (titles, descriptions,
-// durations, playlists). Without one it falls back to the channel's public RSS feed,
-// which only lists the 15 most recent uploads.
+// durations, playlists), and an area's Full Playthroughs playlist (`youtube.fullPlaythroughs`,
+// Streams' box sets) in its order. Without one it falls back to the public RSS feeds,
+// which only list the 15 most recent uploads (and a playlist's first 15).
 //
 // This file only does I/O. Parsing lives in lib/youtube-parse.mjs, shelving rules in
 // lib/build-catalog.mjs, and the output is checked against src/catalog-schema.js
@@ -21,7 +22,7 @@ import { resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { validateCatalog } from '../src/catalog-schema.js';
 import { isoDuration, parseChannel } from './lib/youtube-parse.mjs';
-import { scrapeChannelId, channelFeed } from './lib/youtube-feed.mjs';
+import { scrapeChannelId, channelFeed, playlistFeedIds } from './lib/youtube-feed.mjs';
 import { buildCatalog, catalogTargets } from './lib/build-catalog.mjs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
@@ -64,7 +65,7 @@ async function getJson(url) {
 
 // ------------------------------------------------------------------ API path
 
-async function fromApi(key, channel, { playlists: readPlaylists = true } = {}) {
+async function fromApi(key, channel, { playlists: readPlaylists = true, playthroughs: playthroughList = '' } = {}) {
   const q = (path, params) => `${API}/${path}?${new URLSearchParams({ ...params, key })}`;
   const channelBy = async (params) => (await getJson(q('channels', { part: 'snippet,contentDetails', ...params }))).items?.[0];
   let ch;
@@ -128,15 +129,20 @@ async function fromApi(key, channel, { playlists: readPlaylists = true } = {}) {
   }
   console.log(`   ${playlists.length} playlists`);
 
+  // the Full Playthroughs playlist, in its order (playlistItems come in playlist order)
+  const playthroughs = playthroughList ? await playlistVideoIds(playthroughList) : [];
+  if (playthroughList) console.log(`   ${playthroughs.length} full playthroughs`);
+
   const url = ch.snippet.customUrl ? `https://www.youtube.com/${ch.snippet.customUrl}` : `https://www.youtube.com/channel/${ch.id}`;
-  return { channel: { title: ch.snippet.title, url }, videos, memberships };
+  return { channel: { title: ch.snippet.title, url }, videos, memberships, playthroughs };
 }
 
 // ------------------------------------------------------------------ RSS path
 
-async function fromRss(channel) {
+async function fromRss(channel, playthroughList) {
   const { id, title, videos } = await channelFeed(channel);
-  return { channel: { title, url: `https://www.youtube.com/channel/${id}` }, videos, memberships: new Map() };
+  const playthroughs = playthroughList ? await playlistFeedIds(playthroughList).catch(() => []) : [];
+  return { channel: { title, url: `https://www.youtube.com/channel/${id}` }, videos, memberships: new Map(), playthroughs };
 }
 
 // ------------------------------------------------------------------ main
@@ -157,11 +163,12 @@ async function syncArea(area, opts, overrides) {
 
   const key = process.env.YOUTUBE_API_KEY;
   let data;
-  if (key && !opts.rss) data = await fromApi(key, channel, { playlists: config.youtube?.aislesBy !== 'year' });
+  const playthroughs = config.youtube?.fullPlaythroughs || '';
+  if (key && !opts.rss) data = await fromApi(key, channel, { playlists: config.youtube?.aislesBy !== 'year', playthroughs });
   else {
     console.warn('⚠ No YOUTUBE_API_KEY found — using the public RSS feed, which only lists the 15 newest uploads.');
     console.warn('  Add a key to .env to shelve the whole channel (see README).');
-    data = await fromRss(channel);
+    data = await fromRss(channel, playthroughs);
   }
 
   const { catalog, skipped } = buildCatalog({ config, overrides, ...data });
@@ -176,6 +183,7 @@ async function syncArea(area, opts, overrides) {
   const { videos, aisles } = catalog;
   console.log(`✔ Shelved ${videos.length} tapes across ${aisles.length} aisles → ${outPath}`);
   if (skipped) console.log(`  (skipped ${skipped}: hidden, Shorts or live streams)`);
+  if (catalog.playthroughs) console.log(`   • Full Playthroughs: ${catalog.playthroughs.length} box sets`);
   for (const a of aisles) console.log(`   • ${a.name}: ${videos.filter((v) => v.aisle === a.id).length}`);
 }
 

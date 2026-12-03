@@ -149,7 +149,7 @@ async function main() {
 
   const tapes = new TapeShelves(plan.slots, atlas);
   scene.add(tapes.group);
-  // Streams' box sets (a game's run of streams in one box); their tapes are slots too
+  // Streams' box sets (the Full Playthroughs, playthroughs.js); their tapes are slots too
   const boxSets = new BoxSetShelves(plan.boxes, catalog);
   scene.add(boxSets.group);
   const slotIndex = new Map(plan.slots.map((s, i) => [s, i]));
@@ -406,7 +406,7 @@ async function main() {
     if (t.kind === 'counter') return { aisle: 'Checkout', title: member.overdue() ? '“That tape’s overdue, you know.”' : '“Got your membership card?”', hint: 'Show card' };
     if (t.kind === 'boxset') {
       const b = plan.boxes[t.box];
-      return { aisle: `${b.boxSet.videos.length}-tape box set`, title: b.boxSet.title, hint: 'Open' };
+      return { aisle: b.section.label, title: b.boxSet.title, hint: 'Open' };
     }
     return { aisle: 'VCR', title: carried.video.title, hint: 'Play' };
   }
@@ -547,12 +547,13 @@ async function main() {
     const s = plan.slots[slot];
     const video = s.video;
     syncAddress();
-    const aisle = catalog.aisleById.get(video.aisle);
+    // (a tape out of a box: the box's shelf, "Streams · Full Playthroughs")
+    const aisle = s.box ? { name: s.section.label, color: s.section.color, areaName: catalog.areas[s.face.room]?.name } : catalog.aisleById.get(video.aisle);
     const handsFull = isRented(carried); // (your rental stays in your hands until it's returned)
     ui.showInspect(video, aisle, {
       canGrab: Boolean(video.youtubeId) && !handsFull,
       note: !video.youtubeId ? 'Display copy — this sample tape isn’t linked to a video yet.' : handsFull ? 'Your hands are full: return your rental first.' : '',
-      set: s.box ? { title: s.box.boxSet.title, part: s.part, count: s.box.parts.length } : null,
+      set: s.box?.parts.length > 1 ? { title: s.box.boxSet.title, part: s.part, count: s.box.parts.length } : null,
       swapped,
     });
   }

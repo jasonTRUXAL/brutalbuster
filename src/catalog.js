@@ -77,13 +77,16 @@ export function normalizeCatalog(raw) {
   const used = new Set(videos.map((v) => v.aisle));
   const stocked = aisles.filter((a) => used.has(a.id));
 
+  const videoById = new Map(videos.map((v) => [v.id, v]));
   return {
     store,
     source: raw.source || 'unknown',
     aisles: stocked,
     aisleById: new Map(stocked.map((a) => [a.id, a])),
     videos,
-    videoById: new Map(videos.map((v) => [v.id, v])),
+    videoById,
+    // the Full Playthroughs playlist (Streams' box sets), in its order: ids of tapes stocked here
+    playthroughs: [...new Set((Array.isArray(raw.playthroughs) ? raw.playthroughs : []).map(String))].filter((id) => videoById.has(id)),
     areas: {},
   };
 }
@@ -109,7 +112,9 @@ export function addArea(catalog, { id, name, color }, raw) {
     .map((v) => ({ ...v, aisle: aisleId(v.aisle), area: id }));
   for (const a of aisles) catalog.aisleById.set(a.id, a);
   for (const v of videos) catalog.videoById.set(v.id, v);
-  catalog.areas[id] = { id, name, color, aisles, videos };
+  const own = new Map(videos.map((v) => [v.id, v]));
+  const playthroughs = area.playthroughs.map((pid) => own.get(pid)).filter(Boolean); // (its box sets: playthroughs.js)
+  catalog.areas[id] = { id, name, color, aisles, videos, playthroughs };
   return catalog.areas[id];
 }
 

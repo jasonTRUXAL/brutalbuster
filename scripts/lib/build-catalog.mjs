@@ -15,10 +15,12 @@ const CATCH_ALL_PLAYLISTS = [/^(the )?latest\b/i, /^new(est)? (uploads|videos)$/
  * @param {{title: string, url: string}} p.channel
  * @param {Array<object>} p.videos  raw videos: { youtubeId, title, description, tags, publishedAt, duration, seconds, live, shortsLink }
  * @param {Map<string, Array<{title: string, size: number}>>} p.memberships  video id -> playlists it's in
+ * @param {string[]} [p.playthroughs]  the Full Playthroughs playlist's video ids, in its order
+ *                                     (`youtube.fullPlaythroughs`; Streams' box sets)
  * @param {string} [p.now]       ISO timestamp (injectable for tests)
  * @returns {{ catalog: object, skipped: number }}
  */
-export function buildCatalog({ config = {}, overrides = {}, channel, videos: raw, memberships = new Map(), now = new Date().toISOString() }) {
+export function buildCatalog({ config = {}, overrides = {}, channel, videos: raw, memberships = new Map(), playthroughs = [], now = new Date().toISOString() }) {
   const yt = config.youtube || {};
   const aisleRules = (config.aisles || []).map((a) => ({
     id: slug(a.name),
@@ -110,6 +112,10 @@ export function buildCatalog({ config = {}, overrides = {}, channel, videos: raw
     aisles: shelved,
     videos,
   };
+  // the playlist's videos that made it onto the shelves (not hidden, Shorts or another channel's)
+  const stocked = new Set(videos.map((v) => v.id));
+  const boxed = [...new Set(playthroughs)].filter((id) => stocked.has(id));
+  if (boxed.length) catalog.playthroughs = boxed;
   return { catalog, skipped };
 }
 

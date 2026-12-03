@@ -1,5 +1,5 @@
 // A YouTube channel's public feed (youtube.com/feeds/videos.xml: its 15 newest uploads,
-// no API key, no quota), and finding a channel's UC… id from its page. Used by the sync
+// no API key, no quota), a playlist's (its first 15), and finding a channel's UC… id from its page. Used by the sync
 // (its no-key fallback) and by the hourly check for new uploads (check-new.mjs).
 import { extractChannelId, parseRssFeed } from './youtube-parse.mjs';
 
@@ -19,4 +19,11 @@ export async function channelFeed(channel) {
   const res = await fetch(`https://www.youtube.com/feeds/videos.xml?channel_id=${id}`);
   if (!res.ok) throw new Error(`RSS feed request failed (${res.status})`);
   return { id, ...parseRssFeed(await res.text()) };
+}
+
+/** A playlist's feed: its first 15 videos' ids, in its order (the no-key fallback). */
+export async function playlistFeedIds(playlistId) {
+  const res = await fetch(`https://www.youtube.com/feeds/videos.xml?playlist_id=${encodeURIComponent(playlistId)}`);
+  if (!res.ok) throw new Error(`Playlist feed request failed (${res.status})`);
+  return parseRssFeed(await res.text()).videos.map((v) => v.youtubeId);
 }
