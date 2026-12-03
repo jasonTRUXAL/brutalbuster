@@ -19,6 +19,8 @@ export const REWARDS = {
   MILESTONES: { 7: 50, 30: 200, 100: 500, 365: 1500 },
   WATCH_MINUTES: 5, // a token for every 5 minutes a tape plays in the lounge…
   WATCH_DAILY_CAP: 12, // …up to an hour's worth a day
+  DRIVEIN: 10, // a night at the drive-in: once a day, after this many minutes of its feature
+  DRIVEIN_MINUTES: 5,
   FINISH: 5, // watching a tape to the end
   FINISH_DAILY_CAP: 3,
   RETURN: 1, // returning a rented tape through the drop box, on time (one you didn't rent pays nothing)
@@ -265,20 +267,30 @@ export class Membership {
   }
 
   /**
-   * `seconds` of the tape in the VCR played (not paused). Every REWARDS.WATCH_MINUTES of
-   * it, up to the day's cap, is a token. Saved now and then, not every frame.
+   * `seconds` of a film played (not paused): the tape in the lounge's VCR, or (`where`
+   * 'drivein') the drive-in's feature. In the lounge, every REWARDS.WATCH_MINUTES of it, up
+   * to the day's cap, is a token; the drive-in pays its own bonus instead, once a day, after
+   * REWARDS.DRIVEIN_MINUTES. Saved now and then, not every frame.
    */
-  watch(seconds, now = Date.now()) {
+  watch(seconds, now = Date.now(), where = 'lounge') {
     const s = this.state;
     const t = this._today(now);
-    t.watchSec += seconds;
-    s.watchSec += seconds;
-    if (s.history[0]) s.history[0].watchSec += seconds;
-    const due = Math.min(REWARDS.WATCH_DAILY_CAP, Math.floor(t.watchSec / (REWARDS.WATCH_MINUTES * 60)));
     let event = null;
-    if (due > t.watchTokens) {
-      event = this.earn(due - t.watchTokens, 'watch', `${REWARDS.WATCH_MINUTES} minutes in the lounge`, now);
-      t.watchTokens = due;
+    if (where === 'drivein') {
+      t.driveSec = (t.driveSec || 0) + seconds;
+      if (!t.driveIn && t.driveSec >= REWARDS.DRIVEIN_MINUTES * 60) {
+        t.driveIn = true;
+        event = this.earn(REWARDS.DRIVEIN, 'drivein', 'A night at the drive-in', now);
+      }
+    } else {
+      t.watchSec += seconds;
+      s.watchSec += seconds; // (the card's "in the lounge")
+      if (s.history[0]) s.history[0].watchSec += seconds;
+      const due = Math.min(REWARDS.WATCH_DAILY_CAP, Math.floor(t.watchSec / (REWARDS.WATCH_MINUTES * 60)));
+      if (due > t.watchTokens) {
+        event = this.earn(due - t.watchTokens, 'watch', `${REWARDS.WATCH_MINUTES} minutes in the lounge`, now);
+        t.watchTokens = due;
+      }
     }
     if (event || (this._unsaved = (this._unsaved || 0) + seconds) >= 15) {
       this._unsaved = 0;

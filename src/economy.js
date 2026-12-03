@@ -15,7 +15,7 @@ import { dayNumber, simulateDrop } from './droppings-physics.js';
 export const ACTIONS = ['visit', 'watch', 'rent', 'finish', 'checkout', 'returned', 'forgetRental', 'play', 'turnIn'];
 /** What admin mode's Testing tab may (admins only, on the server). */
 export const ADMIN_OPS = ['tokens', 'zero', 'prizes', 'allPrizes', 'clearPrizes', 'due', 'nextDay', 'missDay', 'streakDay', 'resetToday', 'resetCard'];
-export const MAX_WATCH = 120; // seconds of lounge watching one action may claim (the game sends every 20 s or so)
+export const MAX_WATCH = 120; // seconds of watching (the lounge or the drive-in) one action may claim (the game sends every 20 s or so)
 
 const DAY = 86400000;
 const text = (v, max) => String(v ?? '').slice(0, max);
@@ -57,7 +57,7 @@ function run(member, collection, a, ctx) {
     case 'watch': {
       const sec = Number(a.seconds);
       if (!(sec > 0)) return {};
-      member.watch(Math.min(sec, MAX_WATCH), now);
+      member.watch(Math.min(sec, MAX_WATCH), now, a.where === 'drivein' ? 'drivein' : 'lounge');
       member.save(); // (watch() saves only now and then)
       return {};
     }

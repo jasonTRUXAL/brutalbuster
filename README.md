@@ -106,7 +106,8 @@ If the browser won't allow pointer lock (some embedded frames block it), the sto
 
 - coming in each day: 10, plus 5 more for each day in a row, up to +25 (so 35 a day from day 6). Miss a day and the streak starts again. One-off bonuses at 7, 30, 100 and 365 days in a row;
 - watching in the lounge: 1 every 5 minutes a tape plays, up to 12 a day;
-- watching a tape to the end: 5, three times a day;
+- a night at the drive-in: 10, once a day, after 5 minutes of the feature (its own bonus: the lounge's watching tokens are for the lounge);
+- watching a tape to the end in the lounge: 5, three times a day;
 - returning your rental through the drop box on time: 1, five times a day (late, or a tape you didn't rent: nothing).
 
 The card is kept in that browser (`localStorage`), so clearing browsing data resets it. The rules are in `src/membership.js` (`REWARDS`).
@@ -122,6 +123,8 @@ The graphics button in the bar at the bottom (or `P`) steps through three settin
 - **PS1**: PS1 Mode, below.
 
 `?graphics=hd`, `?graphics=sd` or `?graphics=ps1` in the address sets it for one visit (`?ps1` and `?ps1=0` still work too). A phone, for this, is a touchscreen whose short side is under 600 points (every phone; no tablet); it starts in SD until a setting's picked with the button.
+
+If the browser isn't using a graphics card (its hardware acceleration is off, or the graphics driver has crashed and Windows' Basic Render Driver has taken over), every setting is drawn at half resolution, and a notice says why. That's noticed only when the first few seconds in the store run under 30 frames a second.
 
 **PS1 Mode** draws the store like a 1995 PlayStation game: a 240-line picture with chunky pixels, wobbly polygons, warping and point-sampled textures, the console's 15-bit dithered colour, and distance fog. The video thumbnails are left alone: box covers, posters, the standee, the counter TV and the tape in your hands are drawn again at full resolution on top, so you can still tell every tape apart.
 

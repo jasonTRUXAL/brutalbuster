@@ -183,6 +183,32 @@ from the same spot. Compare the FPS, frame and GPU lines (if the GPU line says "
 measurable in this browser", the frame time, and whether it holds 60, tells the story).
 `?graphics=` sets it for that visit only; the remembered choice is left alone.
 
+## Software rendering (2026-12-03)
+A tester with the same graphics card as the dev PC ran at 18 FPS: the debug overlay's
+**Graphics** line said `Microsoft Basic Render Driver`, so the browser wasn't using the
+card at all (hardware acceleration was off; a driver crash under another GPU-heavy program
+does the same until the browser's restarted). The processor did the graphics card's job.
+Measured on the dev PC with Edge forced onto that driver (`--use-angle=d3d11-warp`),
+1704×1270, the live catalogs:
+
+| | frame |
+|---|---|
+| The door, full resolution | 111 ms |
+| The door, half resolution | 36 ms |
+| The door, a third | 25 ms |
+| Moose Droppings from 1.6 m | 158 ms |
+| …with the whole prize corner hidden | 147 ms |
+
+Nearly all of it is pixels, so the figurines aren't the problem (the live ones are 300 to
+1,400 triangles each). `checkSoftware()` in `main.js` watches the first 3 s in the store; if
+they run under 30 frames a second, it asks for the renderer's name (only then: asking waits
+for the graphics driver), and if it's a software one, every setting is drawn at 0.5 and a
+notice says hardware acceleration is off. With it, the dev PC went from 11.5 to 39.5 FPS on
+that driver; the tester's PC is about 3x faster at it. CI's smoke tests run on `?manual`,
+so they never trip it. Lounge and drive-in watching are counted by the clock now, not the
+simulation's step (held to 1/20 s), which on a machine drawing 15 frames a second paid for
+3/4 of the time watched.
+
 ## Not done (ideas for later)
 - **Graphics memory is about 385 MB of textures**, most of it the 12 cover pages and 2
   box-art pages (21 MB each). Halving the cover resolution would halve it, but covers

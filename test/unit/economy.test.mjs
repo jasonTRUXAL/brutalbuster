@@ -68,6 +68,16 @@ test('lounge watching: one action can only claim so much', () => {
   assert.equal(member.state.watchSec, MAX_WATCH);
 });
 
+test("watching says where: the drive-in's time pays its own bonus, not the lounge's", () => {
+  const { run, member } = setup();
+  const events = [];
+  for (let i = 0; i < 10; i++) events.push(...run({ type: 'watch', seconds: 60, where: 'drivein' }).events);
+  assert.deepEqual(events.map((e) => e.kind), ['drivein']);
+  assert.equal(member.state.today.watchTokens, 0);
+  assert.deepEqual(run({ type: 'watch', seconds: 120, where: 'anywhere' }).events, [], '(anything else is the lounge)');
+  assert.equal(member.state.today.watchSec, 120);
+});
+
 test('a capsule machine: pay, and win one of its prizes', () => {
   const { run, member, collection } = setup({ tokens: 25 });
   const a = run({ type: 'play', machine: 'gacha-2' });
