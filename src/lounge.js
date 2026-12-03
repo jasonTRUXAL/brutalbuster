@@ -106,12 +106,12 @@ function sofa(B, m, mm, len, depth) {
   const arm = 0.18;
   const backD = 0.22;
   const feetH = 0.07;
-  const baseH = 0.3;
+  const baseH = 0.22; // (low enough to sit on; your seated eye height is DIM.SEATED_EYE, not the cushion's)
   const seatY = feetH + baseH;
   for (const sx of [-1, 1]) for (const sz of [-1, 1]) B.boxAt(m.woodDark, mm, sx * (len / 2 - 0.08), feetH / 2, sz * (depth / 2 - 0.08), 0.06, feetH, 0.06);
   B.boxAt(m.fabric, mm, 0, feetH + baseH / 2, 0, len, baseH, depth);
   B.boxAt(m.fabric, mm, 0, seatY + 0.28, -depth / 2 + backD / 2, len, 0.56, backD);
-  for (const sx of [-1, 1]) B.boxAt(m.fabric, mm, sx * (len / 2 - arm / 2), feetH + 0.29, 0.01, arm, 0.58, depth + 0.02);
+  for (const sx of [-1, 1]) B.boxAt(m.fabric, mm, sx * (len / 2 - arm / 2), feetH + 0.25, 0.01, arm, 0.5, depth + 0.02);
   const inner = len - 2 * arm;
   const cw = inner / 3;
   for (let i = 0; i < 3; i++) {
