@@ -10,7 +10,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { can, canManage, roleFrom } from '../../src/roles.js';
 import { roleOf, staff } from '../../worker/staff.js';
 import { catalog } from '../../worker/catalog.js';
-import { getContent, publish, pull } from '../../worker/content.js';
+import { deleteMedia, getContent, listMedia, publish, pull, upload } from '../../worker/content.js';
 import { actions, playsToday } from '../../worker/economy.js';
 
 /** A D1-shaped database (prepare/bind/first/all/run, batch as one transaction) over node:sqlite, migrations applied. */
@@ -74,9 +74,9 @@ test('roles: owners do everything, admins all but admins, mods only the content'
   assert.equal(roleFrom('25121723', '42', 'mod'), 'mod');
   assert.equal(roleFrom('25121723', '42', 'owner'), null, 'owner only comes from the var');
   assert.equal(roleFrom('', '42', null), null);
-  for (const what of ['content', 'approve', 'testing', 'staff']) assert.ok(can('owner', what) && can('admin', what), what);
+  for (const what of ['content', 'approve', 'files', 'testing', 'staff']) assert.ok(can('owner', what) && can('admin', what), what);
   assert.ok(can('mod', 'content'));
-  for (const what of ['approve', 'testing', 'staff']) assert.equal(can('mod', what), false, what);
+  for (const what of ['approve', 'files', 'testing', 'staff']) assert.equal(can('mod', what), false, what);
   for (const what of ['content', 'testing']) assert.equal(can(null, what), false, what);
   assert.ok(canManage('owner', 'admin') && canManage('owner', 'mod') && canManage('admin', 'mod'));
   assert.equal(canManage('admin', 'admin'), false);
@@ -230,4 +230,82 @@ test('a member’s plays are counted for the day, machine by machine', async () 
   await call(actions, env, OWNER, 'POST', '/api/act', { actions: [play] });
   await call(actions, env, PLAYER, 'POST', '/api/act', { actions: [play] }); // (no tokens: not played, not counted)
   assert.deepEqual(await today(), { 'gacha-1': 6 });
+});
+
+/** An R2-shaped bucket in memory (put, head, delete, list with customMetadata). */
+function bucket() {
+  const objs = new Map();
+  return {
+    objs,
+    put: async (key, bytes, o = {}) => void objs.set(key, { key, size: bytes.length, uploaded: new Date(objs.size * 1000), customMetadata: o.customMetadata || {} }),
+    head: async (key) => objs.get(key) || null,
+    delete: async (key) => void objs.delete(key),
+    list: async () => ({ objects: [...objs.values()], truncated: false }),
+  };
+}
+const ASSETS = { fetch: async () => new Response('{}') };
+const media = async (env, user, method, file) => {
+  const url = new URL(`https://x/api/media${file ? `/${file.split('/').pop()}` : ''}`);
+  const res = await (method === 'GET' ? listMedia(env, user, url) : deleteMedia(url, env, user));
+  return { status: res.status, ...(await res.json()) };
+};
+const PNG = Uint8Array.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3]);
+const put = async (env, user, name, folder, bytes = PNG) =>
+  (await upload(new Request('https://x/api/media', { method: 'POST', headers: { 'X-File-Name': name, ...(folder ? { 'X-File-Folder': folder } : {}) }, body: bytes }), env, user)).json();
+
+test('files: kept in the folder they were uploaded to, or sorted by what uses them', async () => {
+  const env = store({ MEDIA: bucket(), ASSETS });
+  const pin = await put(env, MOD, 'pin.png', 'prizes/png');
+  assert.equal(pin.folder, 'prizes/png');
+  assert.equal(env.MEDIA.objs.get(pin.url.slice(7)).customMetadata.folder, 'prizes/png', 'a label kept with it; its address is still its hash');
+  assert.match(pin.url, /^\/media\/[0-9a-f]{32}\.png$/);
+  const old = await put(env, MOD, 'old.png', 'not/a/folder', Uint8Array.from([...PNG, 9]));
+  assert.equal(old.folder, 'other');
+  const set = await admin(env, OWNER, 'POST', 'sets', { name: 'Winter', type: 'sticker', label: old.url });
+  assert.equal(set.ok, true);
+  const list = await media(env, MOD, 'GET');
+  const byName = Object.fromEntries(list.files.map((f) => [f.name, f]));
+  assert.equal(byName['old.png'].folder, 'artwork/capsule', 'one from before folders goes where what uses it says');
+  assert.deepEqual(byName['old.png'].usedBy, ['Winter’s capsule machine label']);
+  assert.deepEqual([list.canDelete, (await media(env, OWNER, 'GET')).canDelete], [false, true], 'mods don’t delete');
+  assert.equal((await media(env, PLAYER, 'GET')).status, 403);
+});
+
+test('files: owners and admins delete one nothing uses, and it’s logged; not one still in use, live or in a draft', async () => {
+  const env = store({ MEDIA: bucket(), ASSETS, DRAFTS: '1' });
+  const a = await put(env, OWNER, 'a.png', 'prizes/png');
+  const b = await put(env, OWNER, 'b.png', 'prizes/png', Uint8Array.from([...PNG, 7]));
+  const set = await admin(env, OWNER, 'POST', 'sets', { name: 'Pins', type: 'pin' });
+  await admin(env, OWNER, 'POST', 'items', { set: set.id, name: 'Moose pin', file: a.url });
+  await admin(env, OWNER, 'POST', 'draft/approve');
+  await admin(env, MOD, 'POST', 'backdrops', { file: b.url, frequency: 'normal' }); // (only in the draft)
+
+  assert.equal((await media(env, MOD, 'DELETE', a.url)).status, 403, 'not mods');
+  const live = await media(env, ADMIN, 'DELETE', a.url);
+  assert.equal(live.status, 409);
+  assert.match(live.error, /Moose pin, a pin in Pins/);
+  const draft = await media(env, OWNER, 'DELETE', b.url);
+  assert.equal(draft.status, 409);
+  assert.match(draft.error, /Moose Droppings backdrop \(in the draft\)/);
+  assert.equal(env.MEDIA.objs.size, 2, 'both still there');
+
+  await admin(env, ADMIN, 'POST', 'draft/discard');
+  const gone = await media(env, ADMIN, 'DELETE', b.url);
+  assert.deepEqual([gone.ok, gone.name], [true, 'b.png']);
+  assert.equal(env.MEDIA.objs.size, 1);
+  assert.deepEqual({ ...env.DB.raw.prepare('SELECT by, action, file, name, folder FROM media_log').get() }, { by: '2', action: 'deleted', file: b.url, name: 'b.png', folder: 'prizes/png' });
+  assert.equal((await media(env, ADMIN, 'DELETE', b.url)).status, 404);
+  assert.equal((await media(env, ADMIN, 'DELETE', '/media/../../etc')).status, 404);
+});
+
+test('files: on staging, brutalbuster.com’s content counts too (both stores share the files)', async () => {
+  const prod = store({ DRAFTS: '1' });
+  const staging = store({ MEDIA: bucket(), ASSETS, PROD_DB: prod.DB });
+  const song = await put(staging, OWNER, 'song.mp3', 'audio/car', Uint8Array.from([0x49, 0x44, 0x33, 4, 0, 1]));
+  await admin(prod, OWNER, 'PUT', 'radio', { radio: [{ file: song.url, title: 'Theme' }] });
+  const r = await media(staging, OWNER, 'DELETE', song.url);
+  assert.equal(r.status, 409);
+  assert.match(r.error, /in brutalbuster\.com’s draft/);
+  await admin(prod, OWNER, 'POST', 'draft/approve');
+  assert.match((await media(staging, OWNER, 'DELETE', song.url)).error, /Theme \(on brutalbuster\.com\)/);
 });

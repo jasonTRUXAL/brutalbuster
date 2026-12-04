@@ -10,7 +10,9 @@
 //     take turns behind the nails, each More often … Rare.
 //   - Store: the store itself (store-settings.js: the Staff Pick, Must See and Clerk Pick
 //     endcaps' tapes, the counter's sign and the seasons' banners, what the standee by the
-//     door promotes, pictures for the carpet, floor tiles and welcome mat), uploaded files,
+//     door promotes, pictures for the carpet, floor tiles and welcome mat), uploaded files
+//     (in folders by where they were uploaded from, media-folders.js; owners and admins
+//     delete those nothing uses),
 //     the car radio, and on staging, Publish (into brutalbuster.com's draft) and Copy from
 //     brutalbuster.com.
 //   - Staff (owners and admins): who's an admin or mod (src/roles.js).
@@ -20,10 +22,11 @@
 // (upload-prep.js).
 import { MACHINES, TYPES, machineSet, prizeContent } from './rewards.js';
 import { PICTURES, FREQUENCIES, FREQUENCY_NAMES, MODEL_LIMITS, turnOf } from './custom-check.js';
-import { change, listFiles, loadCatalog, loadStaff, publishLive, pullLive, setStaff, settleDraft, uploadFile } from './content-api.js';
+import { change, deleteFile, listFiles, loadCatalog, loadStaff, publishLive, pullLive, setStaff, settleDraft, uploadFile } from './content-api.js';
 import { live } from './custom.js';
 import { ROLE_NAMES, canManage } from './roles.js';
 import { checkModel, preparePicture } from './upload-prep.js';
+import { UPLOAD_FOLDERS, browse } from './media-folders.js';
 import { prizePicture, prizeTurntable } from './prize-models.js';
 import { customUrl } from './custom.js';
 import { dateOf, dayNumber } from './droppings-physics.js';
@@ -250,7 +253,7 @@ export class ContentEditor {
       if (act === 'save') {
         let file = draft.file;
         if (draft.upload) {
-          const up = await uploadFile(draft.upload.file);
+          const up = await uploadFile(draft.upload.file, UPLOAD_FOLDERS[figurine ? 'figurine' : 'prize']);
           if (!up.ok) return ($('.ce-notes').innerHTML = `<span class="bad">${esc(up.error)}</span>`);
           file = up.url;
         }
@@ -340,7 +343,7 @@ export class ContentEditor {
       if (act === 'save') {
         const body = { name: $('.ce-name').value, label: draft.label, backsplash: draft.backsplash };
         for (const [kind, up] of Object.entries(draft.uploads)) {
-          const r = await uploadFile(up.file);
+          const r = await uploadFile(up.file, UPLOAD_FOLDERS[kind]);
           if (!r.ok) return this.toast(r.error, true);
           body[kind] = r.url;
         }
@@ -549,7 +552,7 @@ export class ContentEditor {
             notes.innerHTML = `<span class="bad">${esc(f.name)}: ${esc(r.error)}</span>`;
             continue;
           }
-          const up = await uploadFile(r.file);
+          const up = await uploadFile(r.file, UPLOAD_FOLDERS.backdrop);
           if (!up.ok) {
             notes.innerHTML = `<span class="bad">${esc(f.name)}: ${esc(up.error)}</span>`;
             continue;
@@ -583,7 +586,7 @@ export class ContentEditor {
   async saveBoard({ id, name, pins, date, rotation, image }) {
     const body = { name, pins, date, rotation, image: image?.existing || '' };
     if (image?.upload) {
-      const up = await uploadFile(image.upload.file);
+      const up = await uploadFile(image.upload.file, UPLOAD_FOLDERS.board);
       if (!up.ok) return this.toast(up.error, true);
       body.image = up.url;
     }
@@ -686,8 +689,9 @@ export class ContentEditor {
   async store() {
     const el = this.panel.el.querySelector('.ce-store');
     const cat = await this._load();
-    const files = (await listFiles()).files || [];
-    const size = (n) => (n > 1e6 ? `${(n / 1e6).toFixed(1)} MB` : `${Math.round(n / 1e3)} KB`);
+    const list = await listFiles();
+    const files = list.files || [];
+    this.fileList = { files, canDelete: Boolean(list.canDelete) };
     const songs = files.filter((f) => f.url.endsWith('.mp3'));
     el.innerHTML = `<div class="tt-grid">
       ${
@@ -705,14 +709,13 @@ export class ContentEditor {
         <div class="ab-row"><select class="st-song">${songs.map((f) => `<option value="${esc(f.url)}">${esc(f.name)}</option>`).join('') || '<option value="">Upload an MP3 first</option>'}</select><input class="st-artist" maxlength="60" placeholder="Artist"><input class="st-title" maxlength="80" placeholder="Title"><button class="btn" type="button" data-st="song-add">Add</button></div>
         <p class="ce-notes st-notes"></p>
       </section>
-      <section><h3>Files</h3><p class="ce-hint">Everything uploaded, newest first.</p>
-        <ul class="st-files">${files.map((f) => `<li><a href="${esc(f.url)}" target="_blank" rel="noopener">${esc(f.name)}</a> <span>${size(f.size)}</span></li>`).join('') || '<li class="ce-hint">None yet.</li>'}</ul>
-      </section></div>`;
+      <section class="st-filebox"></section></div>`;
     this._storeWire(el);
+    this._files(el);
     el.onchange = async (e) => {
       if (!e.target.classList.contains('st-mp3')) return;
       const f = e.target.files[0];
-      const up = f && (await uploadFile(f));
+      const up = f && (await uploadFile(f, UPLOAD_FOLDERS.song));
       el.querySelector('.st-notes').innerHTML = up?.ok ? `Uploaded ${esc(f.name)}: pick it below and add it.` : `<span class="bad">${esc(up?.error || '')}</span>`;
       if (up?.ok) this.store();
     };
@@ -750,6 +753,63 @@ export class ContentEditor {
           this.dirty = true;
         }
       }
+    };
+  }
+
+  // ------------------------------------------------------------ store: the files, in folders
+
+  /**
+   * Every uploaded file, in its folder (media-folders.js): the path as a breadcrumb, the
+   * folders in it, then its files, newest first. Owners and admins can delete a file that
+   * nothing uses (the Worker says what does, and won't).
+   */
+  _files(el) {
+    const box = el.querySelector('.st-filebox');
+    if (!box) return;
+    const { files, canDelete } = this.fileList;
+    const at = this.filesAt || '';
+    const here = browse(files, at);
+    if (at && !here.folders.length && !here.files.length) return ((this.filesAt = at.split('/').slice(0, -1).join('/')), this._files(el));
+    const size = (n) => (n > 1e6 ? `${(n / 1e6).toFixed(1)} MB` : `${Math.round(n / 1e3)} KB`);
+    const parts = at ? at.split('/') : [];
+    const crumbs = [['Files', ''], ...parts.map((p, i) => [p, parts.slice(0, i + 1).join('/')])]
+      .map(([name, path], i) => (i === parts.length ? `<b>${esc(name)}</b>` : `<button class="st-crumb" type="button" data-fp="${esc(path)}">${esc(name)}</button>`))
+      .join(' <span>/</span> ');
+    const pic = (f) => (/\.(png|jpg|webp)$/.test(f.url) ? `<img class="st-thumb" src="${esc(customUrl(f.url))}" alt="" loading="lazy">` : `<span class="st-thumb st-ext">${esc(f.url.split('.').pop())}</span>`);
+    const row = (f) => `<li class="st-file">${pic(f)}<span class="st-fname"><a href="${esc(customUrl(f.url))}" target="_blank" rel="noopener">${esc(f.name)}</a>
+        <span class="ce-hint" title="${esc(f.usedBy.join('\n'))}">${f.usedBy.length ? esc(f.usedBy[0]) + (f.usedBy.length > 1 ? ` +${f.usedBy.length - 1}` : '') : 'Not used'}</span></span>
+        <span>${size(f.size)}</span>${canDelete ? `<button class="btn ghost danger" type="button" data-fd="${esc(f.url)}">Delete</button>` : ''}</li>`;
+    box.innerHTML = `<h3 class="st-crumbs">${crumbs}</h3>
+      <ul class="st-files st-browse">
+        ${here.folders.map((d) => `<li class="st-folder"><button type="button" data-fp="${esc(d.path)}">${esc(d.name)}/</button> <span>${d.count}</span></li>`).join('')}
+        ${here.files.map(row).join('')}
+        ${files.length ? '' : '<li class="ce-hint">None yet.</li>'}
+      </ul>`;
+    box.onclick = async (e) => {
+      e.stopPropagation(); // (the tab's own clicks are the radio's and Publish's)
+      const go = e.target.closest('[data-fp]');
+      if (go) {
+        this.filesAt = go.dataset.fp;
+        return this._files(el);
+      }
+      const del = e.target.closest('[data-fd]');
+      if (!del) return;
+      const f = files.find((x) => x.url === del.dataset.fd);
+      if (f.usedBy.length) return this.toast(`${f.name} is still in use: ${f.usedBy.join('; ')}.`, true);
+      if (!del.classList.contains('armed')) {
+        del.classList.add('armed');
+        del.textContent = 'Sure? It can’t be undone';
+        return;
+      }
+      del.disabled = true;
+      const r = await deleteFile(f.url);
+      if (!r.ok) {
+        del.disabled = false;
+        return this.toast(r.error, true);
+      }
+      this.fileList.files = files.filter((x) => x !== f);
+      this.toast(`${f.name} deleted.`);
+      this._files(el);
     };
   }
 
@@ -859,7 +919,7 @@ export class ContentEditor {
         for (const k of Object.keys(SEASON_BANNERS)) st.seasons[k] = [...box.querySelectorAll(`.st-season[data-season="${k}"]`)].map((i) => i.value.trim());
         b.disabled = true;
         for (const [k, up] of Object.entries(uploads)) {
-          const r = await uploadFile(up.file);
+          const r = await uploadFile(up.file, UPLOAD_FOLDERS[k]);
           if (!r.ok) {
             b.disabled = false;
             return this.toast(r.error, true);

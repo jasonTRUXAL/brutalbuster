@@ -14,13 +14,15 @@ const RANK = { owner: 3, admin: 2, mod: 1 };
  * True if `role` may do `what`:
  *   content  edit the store's content (on brutalbuster.com, the draft), upload files
  *   approve  put the draft live, or throw it away; publish from staging
+ *   files    delete an uploaded file (none of the content may use it). Not mods: it
+ *            can't wait in a draft, and both stores share the files
  *   testing  the Testing tab's tokens, prizes and card (on their own account)
  *   staff    see and change the staff list (canManage() says whom)
  */
 export function can(role, what) {
   const r = RANK[role] || 0;
   if (what === 'content') return r >= 1;
-  if (what === 'approve' || what === 'testing' || what === 'staff') return r >= 2;
+  if (what === 'approve' || what === 'files' || what === 'testing' || what === 'staff') return r >= 2;
   return false;
 }
 
