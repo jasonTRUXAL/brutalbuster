@@ -331,11 +331,21 @@ function buildCounter(root, B, mat, plan, catalog, animated, settings) {
   const front = counter.x - counter.depth / 2;
 
   B.box(mat.counter, counter.x, 0.5, cz, counter.depth, 1.0, len);
-  B.box(mat.counterTop, counter.x - 0.03, 1.02, cz, counter.depth + 0.1, 0.04, len + 0.06);
   B.box(mat.lip, front - 0.001, 0.12, cz, 0.01, 0.06, len);
-  // return leg to the wall at the back end
-  B.box(mat.counter, (counter.x + W / 2) / 2, 0.5, counter.zMin + 0.3, W / 2 - counter.x, 1.0, 0.6);
-  B.box(mat.counterTop, (counter.x + W / 2) / 2, 1.02, counter.zMin + 0.3, W / 2 - counter.x, 0.04, 0.66);
+  // the top, and the return leg to the wall at the back end. Nothing overlaps (two faces in one
+  // plane fought in PS1 Mode, where vertices snap), and the top is cut where the return's meets
+  // it, so the pieces share their corners exactly and no crack opens along the seams.
+  const back = counter.x + counter.depth / 2;
+  const topX0 = front - 0.08;
+  const topX1 = back + 0.02;
+  const z0 = counter.zMin - 0.03;
+  const zCut = counter.zMin + 0.63;
+  const z1 = counter.zMax + 0.03;
+  const top = (x0, x1, za, zb) => B.box(mat.counterTop, (x0 + x1) / 2, 1.02, (za + zb) / 2, x1 - x0, 0.04, zb - za);
+  top(topX0, topX1, z0, zCut);
+  top(topX0, topX1, zCut, z1);
+  top(topX1, W / 2, z0, zCut);
+  B.box(mat.counter, (back + W / 2) / 2, 0.5, counter.zMin + 0.3, W / 2 - back, 1.0, 0.6);
 
   // front panel signage
   // (kept clear of the candy rack at the far end)
@@ -346,7 +356,7 @@ function buildCounter(root, B, mat, plan, catalog, animated, settings) {
 
   // register
   const rz = (counter.zMin + counter.zMax) / 2 - 0.2; // (towards the counter's middle, not jammed at its end)
-  B.box(mat.dark, counter.x, 1.12, rz, 0.4, 0.16, 0.44);
+  B.box(mat.dark, counter.x, 1.11, rz, 0.4, 0.16, 0.44); // (sunk a cm into the top, not resting on its plane)
   B.box(mat.dark, counter.x + 0.08, 1.33, rz, 0.06, 0.26, 0.36);
   // its screen: a point-of-sale readout (main.js says what's on it). A line is a string or
   // [left, right]; the first is the title bar (inverted), '-' a rule.
