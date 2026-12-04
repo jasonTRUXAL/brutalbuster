@@ -8,6 +8,7 @@
 import * as THREE from 'three';
 import { TICK, STATE, MOVE, decode, encodePos } from './presence-wire.js';
 import { roomAt } from './layout.js';
+import { joinedIn } from './arrivals.js';
 
 const SIZE = 0.09; // the light's radius, metres
 const HOVER = 1.25; // how high it floats (about chest height), metres above the floor
@@ -70,6 +71,7 @@ export class Presence {
     ws.binaryType = 'arraybuffer';
     ws.onopen = () => {
       this.retry = 1;
+      this.baseline = true; // (the first snapshot is who was here first: arrivals.js)
       this.sent = null; // (send where we are straight away)
     };
     ws.onmessage = (e) => {
@@ -100,6 +102,8 @@ export class Presence {
     this.total = total;
     const now = performance.now() / 1000;
     const seen = new Set();
+    const joined = new Set(joinedIn(people.map((p) => p.id), this.others, this.baseline));
+    this.baseline = false;
     for (const p of people) {
       if (p.id === this.you) continue;
       seen.add(p.id);
@@ -108,7 +112,7 @@ export class Presence {
         o.from = this.at(o, now);
         o.to = p;
         o.at = now;
-      } else this.others.set(p.id, { id: p.id, from: p, to: p, at: now, shown: 0 });
+      } else this.others.set(p.id, { id: p.id, from: p, to: p, at: now, shown: 0, joined: joined.has(p.id) });
     }
     for (const id of this.others.keys()) if (!seen.has(id)) this.others.delete(id);
   }

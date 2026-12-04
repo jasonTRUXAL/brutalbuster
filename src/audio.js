@@ -325,6 +325,19 @@ const SOUNDS = {
     bell(a, t, 659.25);
     bell(a, t + 0.42, 523.25);
   },
+  /**
+   * The same chime, far softer, for someone else coming in (arrivals.js): a gentler strike,
+   * duller, and fainter the further you are from the door (`level`, 0 to 1).
+   */
+  softChime(a, t, { level = 1 } = {}) {
+    const g = 0.035 * Math.min(1, level);
+    if (g < 0.002) return;
+    const cutoff = 1400 + 2200 * Math.min(1, level); // (duller from further off)
+    for (const [dt, f] of [[0, 659.25], [0.42, 523.25]]) {
+      a._tone(t + dt, 0.03, f, { type: 'sine', gain: g, attack: 0.025, release: 1.2, cutoff, out: a.sfx });
+      a._tone(t + dt, 0.03, f * 2.76, { type: 'sine', gain: g * 0.08, attack: 0.025, release: 0.4, cutoff, out: a.sfx });
+    }
+  },
   /** a plastic case off the shelf */
   pickup(a, t) {
     a._burst(t, 0.03, { freq: 2300, q: 2, gain: 0.22, out: a.sfx });
