@@ -69,7 +69,9 @@ export class AdminPanel {
    * `testing`: { status(), run(action, arg) } from main.js, for the Testing tab.
    * `role`: this visitor's (src/roles.js): which tabs they get.
    */
-  constructor({ onClose, onOff, renderer, testing, live = {}, role = 'owner' }) {
+  constructor({ onClose, onOff, renderer, testing, live = {}, role = 'owner', videos = [], endcaps = {} }) {
+    this.videos = videos; // (every tape, the Store tab's picks: { id, title, area })
+    this.endcaps = endcaps; // (how many endcaps of each label the store has: { 'Staff Pick': 2, … })
     this.role = role;
     this.onClose = onClose;
     this.onOff = onOff;

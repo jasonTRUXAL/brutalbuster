@@ -127,7 +127,8 @@ function glowTexture() {
 // ------------------------------------------------------------- cars
 
 const CAR = { L: 4.4, W: 1.8 };
-const CAR_COLORS = [0x7a1f2b, 0x1f6f78, 0xe8e4da, 0xa8acb4, 0x1d2a5c, 0x23523a, 0xc9b48a, 0x16161a, 0xb0262a, 0x5a3d7a];
+// (no black, nor anything near it: a dark car vanished into the asphalt, and at night it had nothing to catch the light)
+const CAR_COLORS = [0x7a1f2b, 0x1f6f78, 0xe8e4da, 0xa8acb4, 0x2b3f86, 0x2c6a48, 0xc9b48a, 0xd39a26, 0xb0262a, 0x6a4a8e];
 
 /** A boxy early-90s sedan, nose to +x, wheels on y = 0. White parts take the instance's colour. */
 function carGeometry() {

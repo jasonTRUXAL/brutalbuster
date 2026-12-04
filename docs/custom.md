@@ -118,9 +118,39 @@ display) pauses it, and **Next** skips to the next song. Get out and it keeps pl
 muffled, for a few metres. Keep songs to a few MB each (an MP3 at 128 kbps is about 1 MB a
 minute): they're only downloaded when the radio's first turned on. An empty list means no radio.
 
+## The store itself
+
+At the top of the **Store** tab, **The store** (`src/store-settings.js`), saved together with
+its **Save**:
+
+- **Endcaps**: the tapes for the **Staff Pick**, **Must See** and **Clerk Pick** endcaps (type a
+  title, pick it from the list, **Add**). Where the store has more than one endcap of a name,
+  each takes the next tape on its list; with none, it gets one at random, as the others do.
+  The first stream on the Clerk Pick list goes on Streams' Clerk Pick.
+- **Cardboard standee** by the door: the **Newest release**, the **Most popular** (the most
+  viewed: the catalog's `views`, fetched at each restock) or the first **Staff pick**. Either
+  of the last two falls back to the newest.
+- **Signs**: the two lines under the counter, and each season's banner over the door (empty
+  keeps the store's own; try a season with `?season=halloween`, `winter` or `valentine`).
+- **Floor**: pictures for the **carpet** (one square repeats every 2 m), the **floor tiles**
+  (one square repeats every 60 cm: the store's own has four tiles in it) and the **welcome mat** (8:5). Draw the carpet and tiles to repeat edge to
+  edge. **The store's own** goes back to the painted ones.
+
+In `custom.json`:
+
+```json
+"store": {
+  "picks": { "staff": ["dQw4w9WgXcQ"], "mustSee": [], "clerk": [] },
+  "standee": "newest",
+  "counter": ["RENTALS · RETURNS", "PAY HERE"],
+  "seasons": { "halloween": ["", ""], "winter": ["", ""], "valentine": ["", ""] },
+  "floor": { "carpet": "my-carpet.png", "tile": "", "mat": "" }
+}
+```
+
 ## Store
 
-**Store** tab: the car radio and every file uploaded. On staging, for owners and admins,
+The rest of the **Store** tab: the car radio and every file uploaded. On staging, for owners and admins,
 also **Publish to brutalbuster.com's draft** (press twice): everything here (prizes, sets,
 games, boards, backdrops, radio) replaces brutalbuster.com's draft, for an owner or admin to
 approve there; and **Copy from brutalbuster.com**, which replaces staging's content with what

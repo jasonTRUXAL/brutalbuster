@@ -91,7 +91,7 @@ async function fromApi(key, channel, { playlists: readPlaylists = true, playthro
   const ids = await playlistVideoIds(ch.contentDetails.relatedPlaylists.uploads);
   const videos = [];
   for (let i = 0; i < ids.length; i += 50) {
-    const page = await getJson(q('videos', { part: 'snippet,contentDetails,status', id: ids.slice(i, i + 50).join(','), maxResults: 50 }));
+    const page = await getJson(q('videos', { part: 'snippet,contentDetails,status,statistics', id: ids.slice(i, i + 50).join(','), maxResults: 50 }));
     for (const v of page.items || []) {
       if (v.status?.privacyStatus === 'private') continue;
       const dur = isoDuration(v.contentDetails?.duration);
@@ -104,6 +104,7 @@ async function fromApi(key, channel, { playlists: readPlaylists = true, playthro
         duration: dur.text,
         seconds: dur.seconds,
         live: v.snippet.liveBroadcastContent !== 'none',
+        views: v.statistics?.viewCount !== undefined ? Number(v.statistics.viewCount) : null,
       });
     }
     process.stdout.write(`   ${Math.min(i + 50, ids.length)}/${ids.length} videos\r`);

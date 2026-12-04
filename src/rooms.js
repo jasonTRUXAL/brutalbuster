@@ -10,7 +10,7 @@ import { DIM, BRAND } from './config.js';
 import { FONT } from './fonts.js';
 import { neonTexture, panelTexture, cardboardTexture } from './textures.js';
 import { rng, shuffle } from './util.js';
-import { Batcher, signPlane, batchWall, troffers, flatGeometry, buildGondolaShell, buildFace, addPoster } from './fixtures.js';
+import { Batcher, signPlane, batchWall, troffers, CEILING_TILE, flatGeometry, buildGondolaShell, buildFace, addPoster } from './fixtures.js';
 import { buildLounge } from './lounge.js';
 import { buildCabinets } from './cabinets.js';
 import { visibleRooms } from './layout.js';
@@ -57,7 +57,7 @@ export function buildAnnex({ scene, root, mat, plan, catalog, trackArt, animated
     const r = plan[id];
     const top = id === 'hall' ? H : DIM.CEILING;
     if (!fades[id]) batch[id].add(floors[id], flatGeometry(r.x0, r.x1, r.z0, r.z1, 0, id === 'extras' ? 1 / 0.6 : 0.5));
-    batch[id].add(ceilings[id], flatGeometry(r.x0, r.x1, r.z0, r.z1, top, 1 / 0.6, { down: true }));
+    batch[id].add(ceilings[id], flatGeometry(r.x0, r.x1, r.z0, r.z1, top, 1 / CEILING_TILE, { down: true }));
   }
   // The hallway, lounge and Streams carpets fade into each other across their doorways
   // instead of changing colour on a line. The lounge's and Streams' floors also run in

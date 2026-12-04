@@ -18,6 +18,8 @@ const FEATURED = [
   'Blast From the Past', 'Grab Bag', 'Weird Stuff', 'Dollar Rentals', 'Rewind Classics',
 ];
 const ENDCAP_LABELS = ['Staff Pick', 'Now Showing', 'Must See', 'Customer Fave', 'Clerk Pick', 'Spotlight'];
+// the endcaps admin mode stocks (store-settings.js's PICKS)
+const PICK_LABELS = { 'Staff Pick': 'staff', 'Must See': 'mustSee', 'Clerk Pick': 'clerk' };
 const FEATURE_COLORS = ['#ffc61a', '#ff2e88', '#2ee6ff', '#3ddc84', '#ff7a00', '#b388ff'];
 
 const COLLATOR = new Intl.Collator(undefined, { numeric: true }); // (the same order as localeCompare, without a new collator per comparison)
@@ -176,7 +178,12 @@ function fillSlots(faces, boxes = []) {
   return slots;
 }
 
-export function planStore(catalog) {
+/**
+ * `picks` (store-settings.js, set in admin mode): the tapes for the Staff Pick, Must See
+ * and Clerk Pick endcaps, by video id ({ staff, mustSee, clerk }); an endcap with none of
+ * its own on the shelves gets one at random, as the rest do.
+ */
+export function planStore(catalog, { picks = {} } = {}) {
   const { videos, aisles } = catalog;
   const random = rng(hash(videos.map((v) => v.id).join('|')) || 1);
 
@@ -291,12 +298,18 @@ export function planStore(catalog) {
   // Endcaps — one title, face-out, many copies.
   const endcapSections = [];
   const spotlight = shuffle(videos, random);
+  const byId = new Map(videos.map((v) => [v.id, v]));
+  const chosen = Object.fromEntries(Object.entries(PICK_LABELS).map(([label, k]) => [label, (picks[k] || []).map((id) => byId.get(id)).filter(Boolean)]));
+  const seen = {}; // (how many endcaps of each label so far: a second Staff Pick gets the second tape)
   let ec = 0;
   for (const g of gondolas) {
     for (const front of [true, false]) {
-      const video = spotlight[ec % spotlight.length];
+      const label = ENDCAP_LABELS[ec % ENDCAP_LABELS.length];
+      const own = chosen[label] || [];
+      const n = (seen[label] = (seen[label] ?? -1) + 1);
+      const video = own.length ? own[n % own.length] : spotlight[ec % spotlight.length];
       const sec = {
-        key: `endcap-${ec}`, label: ENDCAP_LABELS[ec % ENDCAP_LABELS.length], color: FEATURE_COLORS[ec % FEATURE_COLORS.length],
+        key: `endcap-${ec}`, label, color: FEATURE_COLORS[ec % FEATURE_COLORS.length],
         kind: 'endcap', bays: 1, items: [],
       };
       const bayW = DIM.G_DEPTH - 0.04;
@@ -348,7 +361,7 @@ export function planStore(catalog) {
   const door = { x: doorX, width: 1.9, height: 2.35 };
 
   // The rooms off the sales floor, and every wall in the building.
-  const annex = planAnnex({ ...dims, door }, catalog.areas?.streams);
+  const annex = planAnnex({ ...dims, door }, catalog.areas?.streams, picks);
   colliders.push(...annex.colliders);
   slots.push(...annex.slots);
   const bounds = { minX: Infinity, maxX: -Infinity, minZ: Infinity, maxZ: -Infinity };
@@ -476,7 +489,7 @@ const square = (x, z, half) => ({ minX: x - half, maxX: x + half, minZ: z - half
  * and runs further back when that needs more shelf than the sales floor's depth gives.
  * Without one, and in Extras for now, the shelving is empty "coming soon" stock.
  */
-function planAnnex(d, streamsArea) {
+function planAnnex(d, streamsArea, picks = {}) {
   const { W, D, hall: h, backDoor: bd } = d;
   const H = DIM.OPENING_H;
   const WU = DIM.WALL_UNIT;
@@ -597,7 +610,9 @@ function planAnnex(d, streamsArea) {
     // the gondola's ends: the newest upload faces the archway, a clerk's pick the back
     const videos = streamsArea.videos;
     const latest = videos.reduce((a, b) => (String(b.publishedAt) > String(a.publishedAt) ? b : a));
-    const pick = videos[Math.floor(rng(hash(videos.map((v) => v.id).join('|')) || 1)() * videos.length)];
+    // (admin mode's first Clerk Pick that's a stream, or one at random)
+    const streamIds = new Map(videos.map((v) => [v.id, v]));
+    const pick = (picks.clerk || []).map((id) => streamIds.get(id)).find(Boolean) || videos[Math.floor(rng(hash(videos.map((v) => v.id).join('|')) || 1)() * videos.length)];
     for (const [face, key, label, color, video] of [
       [endcaps.front, 'streams-latest', 'Latest Stream', '#ff2e88', latest],
       [endcaps.rear, 'streams-pick', 'Clerk Pick', '#ffc61a', pick],

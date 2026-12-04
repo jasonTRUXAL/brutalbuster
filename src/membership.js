@@ -156,7 +156,10 @@ export class Membership {
     this.tz = tz; // (the member's time zone, where that isn't this computer's: the Worker)
     this.state = null;
     this.onEarn = null; // (event) — for the toast
+    this.onCapped = null; // (kind: 'watch' | 'drivein' | 'finish' | 'return') — tried to earn past the day's cap
     this.onChange = null;
+    this._capped = new Set(); // (said once a day per visit: kept on this copy only, not saved)
+    this._overCap = {}; // seconds watched since the day's cap, by where
   }
 
   load(now = Date.now()) {
@@ -183,6 +186,31 @@ export class Membership {
     const day = dayKey(now, this.tz);
     if (this.state.today?.day !== day) this.state.today = { day, watchSec: 0, watchTokens: 0, finishes: 0, returns: 0 };
     return this.state.today;
+  }
+
+  /** Once per visit and day: you tried to earn `kind` past today's cap. */
+  _cap(kind, now) {
+    const key = `${dayKey(now, this.tz)}:${kind}`;
+    if (this._capped.has(key)) return;
+    this._capped.add(key);
+    this.onCapped?.(kind);
+  }
+
+  /**
+   * Today's progress on each capped way to earn (for the card): { visit, watch, drivein,
+   * finish, return }, each { n, cap }.
+   */
+  todayCounts(now = Date.now()) {
+    const s = this.state;
+    const day = dayKey(now, this.tz);
+    const t = s.today?.day === day ? s.today : {};
+    return {
+      visit: { n: s.lastDay === day ? 1 : 0, cap: 1 },
+      watch: { n: t.watchTokens || 0, cap: REWARDS.WATCH_DAILY_CAP },
+      drivein: { n: t.driveIn ? 1 : 0, cap: 1 },
+      finish: { n: t.finishes || 0, cap: REWARDS.FINISH_DAILY_CAP },
+      return: { n: t.returns || 0, cap: REWARDS.RETURN_DAILY_CAP },
+    };
   }
 
   /** Add (or, with a negative amount, spend) tokens, and say so. */
@@ -281,7 +309,7 @@ export class Membership {
       if (!t.driveIn && t.driveSec >= REWARDS.DRIVEIN_MINUTES * 60) {
         t.driveIn = true;
         event = this.earn(REWARDS.DRIVEIN, 'drivein', 'A night at the drive-in', now);
-      }
+      } else if (t.driveIn) this._watchedOver('drivein', seconds, REWARDS.DRIVEIN_MINUTES, now);
     } else {
       t.watchSec += seconds;
       s.watchSec += seconds; // (the card's "in the lounge")
@@ -290,13 +318,19 @@ export class Membership {
       if (due > t.watchTokens) {
         event = this.earn(due - t.watchTokens, 'watch', `${REWARDS.WATCH_MINUTES} minutes in the lounge`, now);
         t.watchTokens = due;
-      }
+      } else if (t.watchTokens >= REWARDS.WATCH_DAILY_CAP) this._watchedOver('watch', seconds, REWARDS.WATCH_MINUTES, now);
     }
     if (event || (this._unsaved = (this._unsaved || 0) + seconds) >= 15) {
       this._unsaved = 0;
       this.save();
     }
     return event;
+  }
+
+  /** Watching past the day's cap: said once another token's worth has gone by. */
+  _watchedOver(kind, seconds, minutes, now) {
+    this._overCap[kind] = (this._overCap[kind] || 0) + seconds;
+    if (this._overCap[kind] >= minutes * 60) this._cap(kind, now);
   }
 
   /** The tape in the VCR played to the end. */
@@ -310,7 +344,7 @@ export class Membership {
     if (t.finishes < REWARDS.FINISH_DAILY_CAP) {
       t.finishes++;
       event = this.earn(REWARDS.FINISH, 'finish', 'Watched to the end', now);
-    }
+    } else this._cap('finish', now);
     this.save();
     return event;
   }
@@ -336,7 +370,7 @@ export class Membership {
       if (t.returns < REWARDS.RETURN_DAILY_CAP) {
         t.returns++;
         event = this.earn(REWARDS.RETURN, 'return', 'Be kind, rewind', now);
-      }
+      } else this._cap('return', now);
     }
     this.save();
     return { rented: true, late, event };

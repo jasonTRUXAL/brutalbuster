@@ -177,7 +177,12 @@ function buildGacha(B, mat, mats, parent, theme, x, z, rotY, seed, capsules) {
   B.boxAt(mats.steel, m, 0, sh + 0.05, front + 0.012, 0.11, 0.075, 0.03); // prize flap
   B.boxAt(mat.dark, m, 0, sh + 0.035, front + 0.028, 0.08, 0.028, 0.004);
   B.boxAt(mat.dark, m, 0, sh + bh + 0.0125, 0, w + 0.01, 0.025, d + 0.01); // seam
-  B.boxAt(mat.glass, m, 0, yWin, 0, w - 0.02, wh, d - 0.02);
+  // (the glass runs into the seam below and the lid above, so its bottom and top aren't in
+  // the same plane as the seam's top and the lid's underside: those fought, and the window's
+  // floor flickered)
+  const g0 = sh + bh + 0.0125;
+  const g1 = yTop + 0.03;
+  B.boxAt(mat.glass, m, 0, (g0 + g1) / 2, 0, w - 0.02, g1 - g0, d - 0.02);
   for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
     B.boxAt(mats.steel, m, sx * (w / 2 - 0.01), yWin, sz * (d / 2 - 0.01), 0.012, wh, 0.012);
   }

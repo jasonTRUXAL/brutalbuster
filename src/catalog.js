@@ -66,6 +66,7 @@ export function normalizeCatalog(raw) {
       year: v.year ? Number(v.year) : null,
       duration: v.duration || '',
       publishedAt: v.publishedAt || '',
+      views: Number.isInteger(v.views) && v.views >= 0 ? v.views : null, // (the standee's "most popular")
       // YouTube's 320x180 thumbnail on the shelves (half the download of the 480x360 one,
       // and it looks the same at shelf size); the sharper one for the tape in your hands
       thumb: v.thumb || (v.youtubeId ? `https://i.ytimg.com/vi/${v.youtubeId}/mqdefault.jpg` : null),

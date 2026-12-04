@@ -11,6 +11,13 @@ const BARCODE = 'Created by Lavarinth';
 /** A little VHS cassette (the streak stamps: a day you rented a tape). */
 const CASSETTE =
   '<svg viewBox="0 0 20 13" aria-hidden="true"><rect x="0.7" y="0.7" width="18.6" height="11.6" rx="1.6" fill="none" stroke="currentColor" stroke-width="1.4"/><circle cx="6.2" cy="5.6" r="1.9" fill="currentColor"/><circle cx="13.8" cy="5.6" r="1.9" fill="currentColor"/><path d="M4.2 12.3 5.6 9.4h8.8l1.4 2.9" fill="none" stroke="currentColor" stroke-width="1.2"/></svg>';
+/** A little clock face (the card: when today's tokens reset). */
+const CLOCK =
+  '<svg viewBox="0 0 14 14" aria-hidden="true"><circle cx="7" cy="7" r="5.9" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M7 3.6V7l2.4 1.6" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>';
+
+/** A ticked box (the card's Earn list: all of today's earned). */
+const CHECK =
+  '<svg viewBox="0 0 14 14" aria-hidden="true"><rect x="0.75" y="0.75" width="12.5" height="12.5" rx="2.5" fill="currentColor"/><path d="M3.6 7.2 6 9.6l4.6-5" fill="none" stroke="#14101e" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>';
 
 const $ = (sel, root = document) => root.querySelector(sel);
 // (the graphics button's tooltip, for each setting)
@@ -558,7 +565,7 @@ export class UI {
    * (account.js): their name, number, since they followed the channel, and their sub tier
    * (Tier 2: PREMIUM, Tier 3: PLATINUM, with a shimmer). A guest's is a Valued Member's.
    */
-  showCard(s, { rewards, holder = null, now = Date.now() }) {
+  showCard(s, { rewards, holder = null, counts = null, now = Date.now() }) {
     const c = this.card;
     const card = $('.member-card', c);
     const tier = holder?.tier || 0;
@@ -593,22 +600,44 @@ export class UI {
       stamps.appendChild(dot);
     }
     const r = rewards;
-    // two to a row, the amount first; the details on hover (short, to fit; the coin's the
-    // same as on the machines)
+    // two to a row, the amount first, then today's count (a tick once it's all earned); the
+    // names short, to fit, and the details on hover (the coin's the same as on the machines)
     const coin = (n) => `<span class="price"><span class="token-coin" aria-hidden="true"></span>${n}</span>`;
     const milestones = Object.entries(r.MILESTONES);
+    const k = counts || {};
+    const count = (c) => (c ? `<span class="count${c.n >= c.cap ? ' done' : ''}">${c.n >= c.cap ? CHECK : ''}${c.n}/${c.cap}</span>` : '');
     $('.cp-earn', c).innerHTML = [
-      ['Daily visit', `${r.VISIT}, and +${r.STREAK_STEP} for each day in a row, up to ${r.VISIT + r.STREAK_CAP}`, `${r.VISIT}–${r.VISIT + r.STREAK_CAP}`],
+      ['Visit', `Daily visit: ${r.VISIT}, and +${r.STREAK_STEP} for each day in a row, up to ${r.VISIT + r.STREAK_CAP}`, `${r.VISIT}–${r.VISIT + r.STREAK_CAP}`, k.visit],
       ['Streaks', `At ${milestones.map(([d, n]) => `${d} days in a row: ${n.toLocaleString()}`).join('; ')}`, `${milestones[0][1]}–${milestones.at(-1)[1].toLocaleString()}`],
-      [`Lounge, ${r.WATCH_MINUTES} min`, `Every ${r.WATCH_MINUTES} minutes a tape plays in the lounge, up to ${r.WATCH_DAILY_CAP} a day`, 1],
-      ['Drive-in', `${r.DRIVEIN_MINUTES} minutes of the drive-in's feature, once a day`, r.DRIVEIN],
-      ['Watched it all', `A tape watched to the end in the lounge, up to ${r.FINISH_DAILY_CAP} a day`, r.FINISH],
-      ['Be kind, rewind', `Back through the drop box on time, up to ${r.RETURN_DAILY_CAP} a day`, r.RETURN],
-    ].map(([what, how, n]) => `<li title="${escapeHtml(how)}">${coin(n)}<span>${what}</span></li>`).join('');
+      ['Lounge', `Every ${r.WATCH_MINUTES} minutes a tape plays in the lounge, up to ${r.WATCH_DAILY_CAP} a day`, 1, k.watch],
+      ['Drive-in', `${r.DRIVEIN_MINUTES} minutes of the drive-in's feature, once a day`, r.DRIVEIN, k.drivein],
+      ['Full tape', `A tape watched to the end in the lounge, up to ${r.FINISH_DAILY_CAP} a day`, r.FINISH, k.finish],
+      ['Return', `Be kind, rewind: back through the drop box on time, up to ${r.RETURN_DAILY_CAP} a day`, r.RETURN, k.return],
+    ].map(([what, how, n, today]) => `<li title="${escapeHtml(how)}"${today && today.n >= today.cap ? ' class="capped"' : ''}>${coin(n)}<span class="what">${what}</span>${count(today)}</li>`).join('');
+    this._resetClock();
     const list = $('.cp-history', c);
     list.innerHTML = s.history.length
       ? s.history.map((h) => `<li><span class="t">${escapeHtml(h.title)}</span><span class="m${h.finished ? ' done' : ''}">${h.late ? '<b class="late">LATE</b> ' : ''}${h.finished ? '✓ ' : ''}${hoursMinutes(h.watchSec)}</span></li>`).join('')
       : '<li class="empty">Nothing yet.</li>';
+  }
+
+  /**
+   * Beside Earn: how long until the day's caps reset (your midnight), in hours, and in
+   * minutes in the last hour. Kept up to date while the card's open.
+   */
+  _resetClock() {
+    const el = $('.cp-reset', this.card);
+    const tick = () => {
+      if (this.card.hidden) return clearInterval(this._resetTimer);
+      const now = new Date();
+      const midnight = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1);
+      const min = Math.ceil((midnight - now) / 60000);
+      el.innerHTML = `${CLOCK}${min > 60 ? `${Math.floor(min / 60)}h` : `${min}m`}`;
+      el.title = `Today's tokens reset at midnight, in ${min > 60 ? `${Math.floor(min / 60)} h ${min % 60} min` : `${min} min`}`;
+    };
+    clearInterval(this._resetTimer);
+    tick();
+    this._resetTimer = setInterval(tick, 20000);
   }
 
   /**
@@ -649,7 +678,7 @@ export class UI {
     const fig = (p) =>
       `<figure data-id="${escapeHtml(p.id)}" title="${escapeHtml(p.name)}"${p.count ? '' : ' class="missing"'}><span class="cp-pic">${p.count > 1 ? `<b>×${p.count}</b>` : ''}</span><figcaption>${escapeHtml(p.name)}</figcaption></figure>`;
     const html = sets.map(
-      (s) => `<section class="cp-set">
+      (s) => `<section class="cp-set" data-set="${escapeHtml(s.id)}">
         <header><b>${escapeHtml(s.name)}</b><span>${s.pieces.filter((p) => p.count).length}/${s.pieces.length}</span>${s.complete ? `<button class="btn primary" type="button" data-turnin="${escapeHtml(s.id)}">Turn in</button>` : ''}</header>
         <div class="cp-grid cp-pieces">${s.pieces.map(fig).join('')}</div>
         <hr class="cp-for">
@@ -658,6 +687,15 @@ export class UI {
     );
     if (others.length) html.push(`<section class="cp-set"><header><b>Also won</b></header><div class="cp-grid">${others.map(fig).join('')}</div></section>`);
     box.innerHTML = html.join('') || '<p class="cp-empty">Nothing yet.</p>';
+    // sets of the same height side by side, tallest first (so a row of the grid has no gaps
+    // under its shorter sets); measured as laid out, as how many fit a row depends on the
+    // width. "Also won" stays last.
+    const sections = [...box.querySelectorAll('.cp-set[data-set]')];
+    const tall = new Map(sections.map((el) => [el, el.offsetHeight]));
+    sections
+      .map((el, i) => ({ el, i, h: tall.get(el) }))
+      .sort((a, b) => b.h - a.h || a.i - b.i)
+      .forEach(({ el }) => box.insertBefore(el, box.querySelector('.cp-set:not([data-set])')));
     box.querySelectorAll('figure').forEach((f) => {
       picture(f.dataset.id)?.then((url) => {
         if (url) f.querySelector('.cp-pic').style.backgroundImage = `url(${url})`;

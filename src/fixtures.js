@@ -120,6 +120,9 @@ export function signPlane(tex, w, h, x, y, z, rotY, { additive = false, doubleSi
 
 // ------------------------------------------------------------- ceiling lights
 
+/** The ceiling's tiles, in metres (flatGeometry's `perMetre` for the ceiling is 1 / this). */
+export const CEILING_TILE = 0.6;
+
 /**
  * Ceiling troffers at `spots` ([x, ceiling height, z]): a lit panel in a chrome frame,
  * as two instanced meshes. Both hang only a centimetre or two under the ceiling, so in
@@ -135,7 +138,13 @@ export function troffers(chrome, spots) {
   const panel = new THREE.InstancedMesh(new THREE.BoxGeometry(0.6, 0.03, 1.2), panelMat, spots.length);
   const frame = new THREE.InstancedMesh(new THREE.BoxGeometry(0.66, 0.012, 1.26), frameMat, spots.length);
   const m = new THREE.Matrix4();
-  spots.forEach(([x, y, z], i) => {
+  // (each one fills a 2×4 opening in the ceiling's grid: the tiles are CEILING_TILE square,
+  // their lines on the world's multiples of it, so a panel's middle goes on a line
+  // lengthways and between two across; a light moves 30 cm at most)
+  const T = CEILING_TILE;
+  spots.forEach(([x0, y, z0], i) => {
+    const x = (Math.round(x0 / T - 0.5) + 0.5) * T;
+    const z = Math.round(z0 / T) * T;
     panel.setMatrixAt(i, m.makeTranslation(x, y - 0.015, z));
     frame.setMatrixAt(i, m.makeTranslation(x, y - 0.008, z));
   });

@@ -18,11 +18,12 @@ import { setMaxAnisotropy, setRenderer } from './textures.js';
 import { DIM } from './config.js';
 import { mapLimit } from './util.js';
 import { UI } from './ui.js';
-import { Membership, REWARDS } from './membership.js';
+import { Membership, REWARDS, cardNumber } from './membership.js';
 import { phaseFor, seasonFor, PHASES, SEASON_IDS, featureFor, showtime } from './calendar.js';
 import { StoreAudio } from './audio.js';
 import { DebugOverlay } from './debug.js';
-import { loadCustom, customUrl, live } from './custom.js';
+import { loadCustom, customUrl, loadImage, live } from './custom.js';
+import { storeSettings } from './store-settings.js';
 import { adminEnabled, setAdminEnabled, tryBoard, AdminPanel } from './admin.js';
 import { PRICES, prizeContent, prizePools, setProgress, backdropFor, Collection } from './rewards.js';
 import { boardFor, dateOf, dayNumber } from './droppings-physics.js';
@@ -132,7 +133,10 @@ async function main() {
   const fovFor = (aspect) => THREE.MathUtils.clamp(THREE.MathUtils.radToDeg(2 * Math.atan(Math.tan(THREE.MathUtils.degToRad(37.5)) / aspect)), 70, 95);
   const camera = new THREE.PerspectiveCamera(fovFor(window.innerWidth / window.innerHeight), window.innerWidth / window.innerHeight, 0.08, 140); // near 0.08: more depth precision for far shelves
 
-  const plan = planStore(catalog);
+  // (your own content first: admin mode's Store tab picks some endcaps' tapes)
+  const custom = await customFile;
+  const storeSet = storeSettings(custom.store);
+  const plan = planStore(catalog, { picks: storeSet.picks });
   mark('store planned');
   const atlas = new CoverAtlas();
   const covered = new Set(); // (tapes whose cover is painted)
@@ -159,7 +163,6 @@ async function main() {
   const timeParam = PHASES.includes(params.get('time')) ? params.get('time') : null;
   const seasonParam = params.get('season');
   const season = seasonParam === 'none' ? null : SEASON_IDS.includes(seasonParam) ? seasonParam : seasonFor(new Date());
-  const custom = await customFile;
   let admin = adminEnabled(params); // (?admin, or Ctrl+Shift+A: admin.js)
   const boards = Array.isArray(custom.boards) ? custom.boards : [];
   // what each prize-corner machine gives today (rewards.js): the sets in it, yours from custom.json or the built-in ones
@@ -180,7 +183,7 @@ async function main() {
   if (!staffRole) admin = false;
   const peopleParam = params.get('people');
   const showPeople = peopleParam === null ? account.available : peopleParam !== '0';
-  const store = buildStore(scene, plan, catalog, { cctv: showPeople, season, phase: timeParam || phaseFor(new Date()), boards, tryBoard: admin ? tryBoard() : null, droppingsPool: pools.droppings, feature });
+  const store = buildStore(scene, plan, catalog, { cctv: showPeople, season, phase: timeParam || phaseFor(new Date()), boards, tryBoard: admin ? tryBoard() : null, droppingsPool: pools.droppings, feature, settings: storeSet });
   mark('store built');
   // each capsule machine's label is its set's, and the Moose Droppings backdrop the day's (rewards.js backdropFor)
   const art = {
@@ -188,6 +191,7 @@ async function main() {
     droppingsBoard: backdropFor(prizeStock, store.prizes.droppings?.board, today, pools),
   };
   applyCustomArt(store.prizes, art); // (painted in as each image arrives)
+  store.applyFloors(storeSet.floor, (f) => loadImage(customUrl(f))); // (the Store tab's carpet, tiles and welcome mat)
   const controls = new PlayerControls(camera, canvas, { colliders: store.colliders, bounds: plan.bounds, spawn: plan.spawn });
   const culling = new RoomCulling(plan, store.annex.groups, [...tapes.covers, ...boxSets.meshes]);
   // other people in the store (presence.js, people.js; docs/presence.md): the room's real
@@ -383,6 +387,9 @@ async function main() {
     ui.toast(event);
     if (event.amount > 0) setTimeout(() => sound('token'), 350);
   };
+  // trying to earn past a daily cap: said once a visit
+  const CAPPED = { watch: 'Daily lounge complete', drivein: 'Daily drive-in complete', finish: 'Daily watched-it-all complete', return: 'Daily returns complete' };
+  member.onCapped = (kind) => ui.notice('', CAPPED[kind] || 'Daily tokens complete');
   member.onChange = (s) => {
     ui.setTokens(s.tokens);
     ui.refreshPlay();
@@ -778,13 +785,33 @@ async function main() {
     const late = member.overdue();
     if (wasOverdue === false && late) ui.notice('It’s overdue now: drop it in the returns box by the door.', 'YOUR RENTAL');
     wasOverdue = late;
-    const key = r ? `${r.id}|${late}` : '';
+    // (repainted on a change: the rental, the minute, the card)
+    const now = new Date();
+    const st = member.state;
+    const key = `${r ? `${r.id}|${late}` : ''}|${now.getHours()}:${now.getMinutes()}|${st.tokens}|${st.streak}|${account.user?.name || ''}`;
     if (key === registerKey) return;
     registerKey = key;
-    const d = r && new Date(r.due);
-    if (!r) store.register.show([`MEMBER #${memberNo().slice(-4)}`, 'RENTAL: 2 DAYS', 'TOTAL  $ 0.00', '> READY_']);
-    else if (late) store.register.show(['** OVERDUE **', r.title.toUpperCase(), `DUE ${d.getMonth() + 1}/${d.getDate()}`, '> RETURN IT_'], true);
-    else store.register.show([`MEMBER #${memberNo().slice(-4)}`, r.title.toUpperCase(), `DUE ${d.getMonth() + 1}/${d.getDate()}`, 'TOTAL  $ 0.00']);
+    store.register.show(...registerScreen(r, late, now));
+  }
+  /** What the register's screen says: your card, and your rental (or that you've none out). */
+  function registerScreen(r, late, now) {
+    const st = member.state;
+    const clock = (d) => d.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' }).replace(' ', '');
+    const date = (d) => `${d.toLocaleDateString('en-US', { weekday: 'short' }).toUpperCase()} ${d.getMonth() + 1}/${d.getDate()}`;
+    const span = (ms) => {
+      const m = Math.max(0, Math.floor(ms / 60000));
+      const h = Math.floor(m / 60);
+      return h >= 24 ? `${Math.floor(h / 24)}D ${h % 24}H` : h ? `${h}H ${m % 60}M` : `${m}M`;
+    };
+    const head = [late ? '** OVERDUE **' : 'BRUTALBUSTER POS', clock(now)];
+    const card = [['MBR', cardNumber(memberNo())], (account.user?.name || 'Valued Member').toUpperCase()];
+    if (!r) {
+      const days = st.streak === 1 ? 'DAY' : 'DAYS';
+      return [[head, ...card, ['TOKENS', st.tokens.toLocaleString()], ['STREAK', `${st.streak} ${days}`], '-', 'NO RENTAL OUT', '> BRING A TAPE UP_']];
+    }
+    const due = new Date(r.due);
+    if (late) return [[head, ...card, r.title.toUpperCase(), ['DUE', `${date(due)} ${clock(due)}`], ['LATE BY', span(now - due)], '-', '> RETURNS BOX BY DOOR_'], true];
+    return [[head, ...card, r.title.toUpperCase(), ['OUT', `${date(new Date(r.at))} ${clock(new Date(r.at))}`], ['DUE', `${date(due)} ${clock(due)}`], ['TIME LEFT', span(due - now)], '> ENJOY THE SHOW_']];
   }
   /** The clerk, the first time you come up to the counter with a tape overdue. */
   function clerkReminder() {
@@ -941,7 +968,11 @@ async function main() {
   function openAdmin() {
     if (!admin) return;
     if (mode === 'inspect') putBack(false);
-    adminPanel ??= new AdminPanel({ onClose: () => closeAdmin(true), onOff: adminOff, renderer, testing, live, role: staffRole });
+    adminPanel ??= new AdminPanel({
+      onClose: () => closeAdmin(true), onOff: adminOff, renderer, testing, live, role: staffRole,
+      videos: [...catalog.videoById.values()].map((v) => ({ id: v.id, title: v.title, area: v.area || null, publishedAt: v.publishedAt })),
+      endcaps: [...plan.endcapSections, ...plan.slots.filter((s) => s.section?.key === 'streams-pick').slice(0, 1).map((s) => s.section)].reduce((n, s) => ({ ...n, [s.label]: (n[s.label] || 0) + 1 }), {}),
+    });
     setMode('admin');
     controls.unlock();
     adminPanel.open();
@@ -977,7 +1008,7 @@ async function main() {
     if (mode === 'inspect') putBack(false);
     setMode('card');
     controls.unlock();
-    ui.showCard(member.state, { rewards: REWARDS, holder: account.user });
+    ui.showCard(member.state, { rewards: REWARDS, holder: account.user, counts: member.todayCounts() });
     showCollection();
   }
 
