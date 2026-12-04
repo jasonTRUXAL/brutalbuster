@@ -13,11 +13,12 @@ import { FONT } from './fonts.js';
 import { makeCanvas, rng, shuffle } from './util.js';
 import { CrtScreen } from './crt.js';
 import { buildPrizeCorner } from './prizes.js';
-import { Batcher, tiledPlane, signPlane, batchWall, troffers, flatGeometry, buildGondolaShell, buildFace, addPoster } from './fixtures.js';
+import { Batcher, tiledPlane, signPlane, batchWall, troffers, CEILING_TILE, flatGeometry, buildGondolaShell, buildFace, addPoster } from './fixtures.js';
 import { buildAnnex } from './rooms.js';
 import { buildSeason } from './seasons.js';
 import { buildOutside } from './outside.js';
 import { buildCar, carCollider } from './car.js';
+import { COUNTER_SIGN, signLines, standeePick, storeSettings } from './store-settings.js';
 
 // ------------------------------------------------------------- store
 
@@ -27,7 +28,7 @@ import { buildCar, carCollider } from './car.js';
  * `boards`: hand-made Moose Droppings boards (custom.json); `tryBoard`: one admin mode is
  * trying out today.
  */
-export function buildStore(scene, plan, catalog, { cctv = false, season = null, phase = 'night', boards = [], tryBoard = null, droppingsPool = null, feature = null } = {}) {
+export function buildStore(scene, plan, catalog, { cctv = false, season = null, phase = 'night', boards = [], tryBoard = null, droppingsPool = null, feature = null, settings = storeSettings() } = {}) {
   const { W, D, faces, gondolas, counter } = plan;
   const root = new THREE.Group();
   root.name = 'store';
@@ -78,7 +79,7 @@ export function buildStore(scene, plan, catalog, { cctv = false, season = null, 
   if (plan.hall.z1 > hz0) B.box(mat.chrome, -W / 2, 0.003, (hz0 + plan.hall.z1) / 2, 0.04, 0.006, plan.hall.z1 - hz0);
 
   // ---- ceiling with light troffers
-  B.add(mat.ceiling, flatGeometry(-W / 2, W / 2, -D / 2, D / 2, DIM.CEILING, 1 / 0.6, { down: true }));
+  B.add(mat.ceiling, flatGeometry(-W / 2, W / 2, -D / 2, D / 2, DIM.CEILING, 1 / CEILING_TILE, { down: true }));
 
   const aisleXs = plan.aisleSigns.map((a) => a.x);
   const lightZs = [];
@@ -88,7 +89,7 @@ export function buildStore(scene, plan, catalog, { cctv = false, season = null, 
   // ---- walls, with the openings to the hallway and the Extras room
   for (const w of plan.walls) if (w.room === 'main') batchWall(B, mat.wall, w, plan.walls);
 
-  const doors = buildFrontWall(root, B, mat, plan); // (its doors open as you come up to them, once unlocked)
+  const doors = buildFrontWall(root, B, mat, plan, tex); // (its doors open as you come up to them, once unlocked)
   animated.push(doors);
   const outside = buildOutside(root, plan, catalog.store, feature, { catalog, trackArt });
   animated.push(outside); // (the traffic)
@@ -124,9 +125,9 @@ export function buildStore(scene, plan, catalog, { cctv = false, season = null, 
   root.add(signPlane(nr, nrH * nr.userData.aspect, nrH, nrX, 2.86, -D / 2 + 0.03, 0, { additive: true }));
 
   // ---- checkout counter, entrance, decor
-  const register = buildCounter(root, B, mat, plan, catalog, animated);
-  const dropBox = buildEntrance(root, B, mat, plan, catalog, extraColliders, trackArt, animated);
-  const decorations = buildSeason({ root, plan, season, colliders: extraColliders, dropBox, doors, cctv });
+  const register = buildCounter(root, B, mat, plan, catalog, animated, settings);
+  const dropBox = buildEntrance(root, B, mat, plan, catalog, extraColliders, trackArt, animated, settings);
+  const decorations = buildSeason({ root, plan, season, colliders: extraColliders, dropBox, doors, cctv, banner: season ? settings.seasons[season] : null });
   if (decorations) animated.push(decorations);
   const setPhase = (p) => {
     outside.setPhase(p);
@@ -181,6 +182,26 @@ export function buildStore(scene, plan, catalog, { cctv = false, season = null, 
     update(dt, t, camera) {
       for (const a of animated) a.update(dt, t, camera);
     },
+    /**
+     * The Store tab's pictures for the floor ({ carpet, tile, mat }: files), each swapped in
+     * as it loads (`load(file)` gives an image, or null); what's painted in code otherwise.
+     */
+    applyFloors(floor, load) {
+      for (const [k, t] of [['carpet', tex.carpet], ['tile', tex.vct], ['mat', tex.mat]]) {
+        if (!floor?.[k] || !t) continue;
+        load(floor[k]).then((img) => {
+          if (!img) return;
+          // (painted over the canvas it had, at its size: the graphics card keeps a texture's
+          // size, and a picture of another size only replaced its corner)
+          const c = t.image;
+          const s = Math.max(c.width / img.width, c.height / img.height);
+          const ctx = c.getContext('2d');
+          ctx.clearRect(0, 0, c.width, c.height);
+          ctx.drawImage(img, (img.width - c.width / s) / 2, (img.height - c.height / s) / 2, c.width / s, c.height / s, 0, 0, c.width, c.height);
+          t.needsUpdate = true;
+        });
+      }
+    },
     /** Repaint posters / standee for a tape whose thumbnail just loaded. */
     refreshArt(video) {
       for (const { material, width } of art.get(video.id) || []) {
@@ -194,7 +215,7 @@ export function buildStore(scene, plan, catalog, { cctv = false, season = null, 
 
 // ------------------------------------------------------------- front wall
 
-function buildFrontWall(root, B, mat, plan) {
+function buildFrontWall(root, B, mat, plan, tex) {
   const { W, D, door } = plan;
   const z = D / 2;
   const sill = 0.5;
@@ -275,7 +296,7 @@ function buildFrontWall(root, B, mat, plan) {
     },
   };
   // doormat
-  const matTex = toTexture(doormatCanvas());
+  const matTex = (tex.mat = toTexture(doormatCanvas()));
   const mt = new THREE.Mesh(tiledPlane(door.width - 0.1, 1.2), new THREE.MeshStandardMaterial({ map: matTex, roughness: 1 }));
   mt.material.userData.decal = true;
   mt.rotation.x = -Math.PI / 2;
@@ -302,7 +323,7 @@ function doormatCanvas() {
 
 // ------------------------------------------------------------- checkout counter
 
-function buildCounter(root, B, mat, plan, catalog, animated) {
+function buildCounter(root, B, mat, plan, catalog, animated, settings) {
   const { W, counter } = plan;
   const { store } = catalog;
   const len = counter.zMax - counter.zMin;
@@ -318,7 +339,7 @@ function buildCounter(root, B, mat, plan, catalog, animated) {
 
   // front panel signage
   // (kept clear of the candy rack at the far end)
-  const panel = panelTexture(['RENTALS  ·  RETURNS', 'PAY HERE'], { w: 1024, h: 256, bg: BRAND.navy });
+  const panel = panelTexture(signLines(settings.counter, COUNTER_SIGN), { w: 1024, h: 256, bg: BRAND.navy }); // (admin mode's Store tab can change it)
   const panelW = Math.min(2.4, len - 1.3);
   const panelZ = Math.min(cz, (counter.zMin + 0.15 + counter.zMax - 1.15) / 2);
   root.add(signPlane(panel, panelW, panelW / 4, front - 0.006, 0.58, panelZ, -Math.PI / 2));
@@ -327,19 +348,50 @@ function buildCounter(root, B, mat, plan, catalog, animated) {
   const rz = (counter.zMin + counter.zMax) / 2 - 0.2; // (towards the counter's middle, not jammed at its end)
   B.box(mat.dark, counter.x, 1.12, rz, 0.4, 0.16, 0.44);
   B.box(mat.dark, counter.x + 0.08, 1.33, rz, 0.06, 0.26, 0.36);
-  const scr = makeCanvas(256, 192);
+  // its screen: a point-of-sale readout (main.js says what's on it). A line is a string or
+  // [left, right]; the first is the title bar (inverted), '-' a rule.
+  const SW = 384;
+  const SH = 288;
+  const scr = makeCanvas(SW, SH);
   const sctx = scr.getContext('2d');
   const scrTex = toTexture(scr);
   // (`alarm`: red, for an overdue rental)
   const showOnRegister = (lines, alarm = false) => {
-    sctx.fillStyle = alarm ? '#1f0303' : '#031a07';
-    sctx.fillRect(0, 0, 256, 192);
-    sctx.fillStyle = alarm ? '#ff4a3a' : '#39ff6a';
-    sctx.font = `34px ${FONT.vt}`;
-    lines.slice(0, 4).forEach((l, i) => sctx.fillText(String(l).slice(0, 15), 14, 40 + i * 40));
+    const bg = alarm ? '#1f0303' : '#031a07';
+    const fg = alarm ? '#ff4a3a' : '#39ff6a';
+    sctx.fillStyle = bg;
+    sctx.fillRect(0, 0, SW, SH);
+    sctx.font = `27px ${FONT.vt}`;
+    sctx.textBaseline = 'middle';
+    const row = 33;
+    lines.slice(0, 8).forEach((l, i) => {
+      const y = 22 + i * row + (i ? 6 : 0);
+      if (i === 0) {
+        sctx.fillStyle = fg;
+        sctx.fillRect(6, y - 15, SW - 12, 30);
+      }
+      sctx.fillStyle = i === 0 ? bg : fg;
+      if (l === '-') {
+        sctx.globalAlpha = 0.5;
+        sctx.fillRect(12, y, SW - 24, 2);
+        sctx.globalAlpha = 1;
+        return;
+      }
+      const [left, right] = Array.isArray(l) ? l : [l, ''];
+      const max = SW - 28 - (right ? sctx.measureText(` ${right}`).width : 0);
+      let text = String(left);
+      while (text.length > 1 && sctx.measureText(text).width > max) text = text.slice(0, -1);
+      if (text !== String(left)) text = `${text.slice(0, -1)}…`;
+      sctx.textAlign = 'left';
+      sctx.fillText(text, 14, y);
+      if (right) {
+        sctx.textAlign = 'right';
+        sctx.fillText(String(right), SW - 14, y);
+      }
+    });
     scrTex.needsUpdate = true;
   };
-  showOnRegister(['MEMBER #____', 'RENTAL: 2 DAYS', 'TOTAL  $ 0.00', '> READY_']);
+  showOnRegister([['BRUTALBUSTER POS', ''], ['MEMBER', '—'], '-', '> BRING A TAPE UP_']);
   const screen = signPlane(scrTex, 0.3, 0.22, counter.x + 0.045, 1.35, rz, -Math.PI / 2);
   root.add(screen);
 
@@ -381,7 +433,7 @@ function buildCounter(root, B, mat, plan, catalog, animated) {
 
 // ------------------------------------------------------------- entrance decor
 
-function buildEntrance(root, B, mat, plan, catalog, colliders, trackArt, animated) {
+function buildEntrance(root, B, mat, plan, catalog, colliders, trackArt, animated, settings) {
   const { W, D, door } = plan;
   const z = D / 2;
 
@@ -431,8 +483,10 @@ function buildEntrance(root, B, mat, plan, catalog, colliders, trackArt, animate
     },
   });
 
-  // cardboard standee promoting the newest upload
-  const pick = catalog.videos.reduce((a, b) => (String(b.publishedAt) > String(a.publishedAt) ? b : a), catalog.videos[0]);
+  // cardboard standee promoting the newest upload (or, set in admin mode's Store tab, the
+  // most popular or a staff pick)
+  const promo = standeePick(catalog.videos, settings);
+  const pick = promo?.video;
   if (pick) {
     const d = coverData(pick, catalog.aisleById.get(pick.aisle), catalog.store);
     const tex = toTexture(coverCanvas(d, 384));
@@ -450,7 +504,7 @@ function buildEntrance(root, B, mat, plan, catalog, colliders, trackArt, animate
     const base = new THREE.Mesh(new THREE.BoxGeometry(0.9, 0.2, 0.3), mat.counter);
     base.position.set(0, 0.1, 0);
     stand.add(base);
-    const flag = signPlane(panelTexture(['NEWEST RELEASE'], { w: 512, h: 128, bg: BRAND.magenta, border: '#fff' }), 0.85, 0.2, 0, 0.1, 0.153, 0);
+    const flag = signPlane(panelTexture([promo.flag], { w: 512, h: 128, bg: BRAND.magenta, border: '#fff' }), 0.85, 0.2, 0, 0.1, 0.153, 0);
     stand.add(flag);
     stand.position.set(sx, 0, szz);
     stand.rotation.y = 0.55;

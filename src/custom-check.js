@@ -54,6 +54,10 @@ export const PICTURES = {
   label: { w: 512, h: 736, mode: 'cover', min: [384, 552], what: 'Capsule machine label', ratio: 'about 7:10, portrait' },
   backsplash: { w: 832, h: 784, mode: 'cover', min: [624, 588], what: 'Moose Droppings backdrop', ratio: 'nearly square (about 1.06:1)' },
   prize: { w: 1024, h: 1024, mode: 'fit', min: [256, 256], what: 'Sticker or pin', ratio: 'square-ish, with a see-through background' },
+  // the floor (admin mode's Store tab): patterns that repeat edge to edge
+  carpet: { w: 512, h: 512, mode: 'cover', min: [256, 256], what: 'Carpet', ratio: 'square: one repeat is 2 m of carpet' },
+  tile: { w: 256, h: 256, mode: 'cover', min: [128, 128], what: 'Floor tiles', ratio: 'square: repeats every 60 cm (the store’s own is four tiles)' },
+  mat: { w: 768, h: 480, mode: 'cover', min: [384, 240], what: 'Welcome mat', ratio: '8:5, landscape (reads the right way up as you come in the door)' },
 };
 
 /**

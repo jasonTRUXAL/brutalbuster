@@ -88,6 +88,7 @@ export function buildCatalog({ config = {}, overrides = {}, channel, videos: raw
       year: o.year ?? findYear(title, v.description?.split('\n')[0]),
       duration: v.duration || '',
       publishedAt: v.publishedAt || '',
+      ...(Number.isInteger(v.views) && v.views >= 0 ? { views: v.views } : {}),
     });
   }
 

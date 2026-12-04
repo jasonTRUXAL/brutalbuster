@@ -90,12 +90,29 @@ export function dieCut(art, color) {
 function stickerMesh(canvas, foil = false) {
   // (foil: a thin film over a shinier sticker, whose colours shift with the angle you see it at)
   const mat = foil
-    ? new THREE.MeshPhysicalMaterial({ map: toTexture(canvas), alphaTest: 0.5, side: THREE.DoubleSide, roughness: 0.22, metalness: 0.35, iridescence: 1, iridescenceIOR: 1.6, iridescenceThicknessRange: [250, 900] })
-    : new THREE.MeshStandardMaterial({ map: toTexture(canvas), alphaTest: 0.5, side: THREE.DoubleSide, roughness: 0.55 });
-  mat.userData.decal = true;
-  const mesh = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), mat);
+    ? new THREE.MeshPhysicalMaterial({ map: toTexture(canvas), alphaTest: 0.5, roughness: 0.22, metalness: 0.35, iridescence: 1, iridescenceIOR: 1.6, iridescenceThicknessRange: [250, 900] })
+    : new THREE.MeshStandardMaterial({ map: toTexture(canvas), alphaTest: 0.5, roughness: 0.55 });
+  // the back: plain white paper in the same die-cut shape (the same triangles, seen from behind)
+  const back = new THREE.MeshStandardMaterial({ map: toTexture(silhouette(canvas, '#f4f4f0')), alphaTest: 0.5, side: THREE.BackSide, roughness: 0.8 });
+  for (const m of [mat, back]) m.userData.decal = true;
+  const geo = new THREE.PlaneGeometry(1, 1);
+  geo.clearGroups();
+  geo.addGroup(0, Infinity, 0);
+  geo.addGroup(0, Infinity, 1);
+  const mesh = new THREE.Mesh(geo, [mat, back]);
   mesh.name = 'sticker';
   return mesh;
+}
+
+/** `canvas`'s shape, filled with `color`. */
+function silhouette(canvas, color) {
+  const c = makeCanvas(canvas.width, canvas.height);
+  const ctx = c.getContext('2d');
+  ctx.drawImage(canvas, 0, 0);
+  ctx.globalCompositeOperation = 'source-in';
+  ctx.fillStyle = color;
+  ctx.fillRect(0, 0, c.width, c.height);
+  return c;
 }
 
 /** An enamel pin: the die-cut silhouette extruded, the art on its face, metal round the edge (gold for a premium one). */
@@ -107,6 +124,10 @@ function pinMesh(canvas, premium = false) {
   const geo = new THREE.ExtrudeGeometry(shape, { depth, bevelEnabled: true, bevelThickness: 0.012, bevelSize: 0.008, bevelSegments: 2, curveSegments: 1 });
   // (the caps' UVs are the shape's own coordinates, 0–1 across the art: the picture lands on them)
   geo.translate(-0.5, -0.5, -depth / 2);
+  // (the caps are one group, the back's triangles first: the back is plain metal, like the edge)
+  const caps = geo.groups[0];
+  const half = caps.count / 2;
+  geo.groups.splice(0, 1, { start: caps.start, count: half, materialIndex: 1 }, { start: caps.start + half, count: half, materialIndex: 0 });
   const face = new THREE.MeshStandardMaterial({ map: toTexture(canvas), roughness: 0.3, metalness: 0.15 });
   const gold = premium ? new THREE.MeshStandardMaterial({ color: 0xd9b24a, roughness: 0.28, metalness: 0.8 }) : new THREE.MeshStandardMaterial({ color: 0xc9ced8, roughness: 0.26, metalness: 0.85 });
   const pin = new THREE.Group();

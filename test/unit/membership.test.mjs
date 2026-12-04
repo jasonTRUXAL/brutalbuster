@@ -133,3 +133,37 @@ test('spending needs enough tokens', () => {
   assert.equal(m.spend(5, 'a capsule'), true);
   assert.equal(m.state.tokens, FIRST - 5);
 });
+
+test('the card shows today\'s count of each capped way to earn', () => {
+  const m = member();
+  m.visit(at('2026-11-01', 9));
+  m.watch(REWARDS.WATCH_MINUTES * 60 * 3, at('2026-11-01', 10));
+  m.finish({ id: 'a', title: 'A' }, at('2026-11-01', 11));
+  const c = m.todayCounts(at('2026-11-01', 12));
+  assert.deepEqual(c.visit, { n: 1, cap: 1 });
+  assert.deepEqual(c.watch, { n: 3, cap: REWARDS.WATCH_DAILY_CAP });
+  assert.deepEqual(c.finish, { n: 1, cap: REWARDS.FINISH_DAILY_CAP });
+  assert.deepEqual(c.drivein, { n: 0, cap: 1 });
+  // (the next day, all back to nothing)
+  const next = m.todayCounts(at('2026-11-02', 9));
+  assert.equal(next.visit.n + next.watch.n + next.finish.n, 0);
+});
+
+test('trying to earn past a daily cap says so, once a visit', () => {
+  const m = member();
+  const said = [];
+  m.onCapped = (kind) => said.push(kind);
+  for (let i = 0; i < REWARDS.FINISH_DAILY_CAP + 2; i++) m.finish({ id: `t${i}`, title: 'T' }, at('2026-11-01', 10));
+  assert.deepEqual(said, ['finish']);
+  // lounge: a full token's worth past the cap, not the first second of it
+  m.watch(REWARDS.WATCH_MINUTES * 60 * REWARDS.WATCH_DAILY_CAP, at('2026-11-01', 11));
+  m.watch(60, at('2026-11-01', 12));
+  assert.deepEqual(said, ['finish']);
+  m.watch(REWARDS.WATCH_MINUTES * 60, at('2026-11-01', 13));
+  assert.deepEqual(said, ['finish', 'watch']);
+  m.watch(REWARDS.WATCH_MINUTES * 60 * 2, at('2026-11-01', 14));
+  assert.deepEqual(said, ['finish', 'watch']);
+  // a new day, the same again
+  for (let i = 0; i < REWARDS.FINISH_DAILY_CAP + 1; i++) m.finish({ id: `u${i}`, title: 'U' }, at('2026-11-02', 10));
+  assert.deepEqual(said, ['finish', 'watch', 'finish']);
+});

@@ -8,8 +8,11 @@
 //     rotation in order, or one set for some dates), and what it gives this month.
 //   - Moose Droppings: your boards (saved from the editor, admin.js) and the backdrops that
 //     take turns behind the nails, each More often … Rare.
-//   - Store: uploaded files, the car radio, and on staging, Publish (into brutalbuster.com's
-//     draft) and Copy from brutalbuster.com.
+//   - Store: the store itself (store-settings.js: the Staff Pick, Must See and Clerk Pick
+//     endcaps' tapes, the counter's sign and the seasons' banners, what the standee by the
+//     door promotes, pictures for the carpet, floor tiles and welcome mat), uploaded files,
+//     the car radio, and on staging, Publish (into brutalbuster.com's draft) and Copy from
+//     brutalbuster.com.
 //   - Staff (owners and admins): who's an admin or mod (src/roles.js).
 //   - The draft bar, over every tab, on a store with drafts (brutalbuster.com): every change
 //     is a draft until an owner or admin approves it; preview it in the store, approve, discard.
@@ -25,6 +28,7 @@ import { prizePicture, prizeTurntable } from './prize-models.js';
 import { customUrl } from './custom.js';
 import { dateOf, dayNumber } from './droppings-physics.js';
 import { escapeHtml } from './util.js';
+import { COUNTER_SIGN, FLOORS, MAX_PICKS, PICKS, SEASON_BANNERS, SEASON_NAMES, SIGN_LINE, STANDEE, storeSettings } from './store-settings.js';
 
 export const MACHINE_NAMES = { 'gacha-1': 'Capsule machine 1', 'gacha-2': 'Capsule machine 2', 'gacha-3': 'Capsule machine 3', 'gacha-4': 'Capsule machine 4', droppings: 'Moose Droppings' };
 const PLURAL = { sticker: 'Stickers', pin: 'Pins', figurine: 'Figurines' };
@@ -694,6 +698,7 @@ export class ContentEditor {
         <div class="ab-row"><button class="btn" type="button" data-st="pull">Copy from brutalbuster.com</button></div><p class="ce-notes st-pull"></p></section>`
           : ''
       }
+      ${this._storeSection(cat)}
       <section><h3>Car radio</h3>
         <ul class="st-radio">${(cat?.radio || []).map((t, i) => `<li>${esc(t.artist || '')}${t.artist ? ' – ' : ''}${esc(t.title || t.file)} <button class="btn ghost" type="button" data-st="song-drop" data-i="${i}">Remove</button></li>`).join('') || '<li class="ce-hint">No songs of yours: it plays the store’s own.</li>'}</ul>
         <div class="ab-row"><label class="btn ghost ce-upload">Upload an MP3… <input type="file" class="st-mp3" accept=".mp3" hidden></label></div>
@@ -703,6 +708,7 @@ export class ContentEditor {
       <section><h3>Files</h3><p class="ce-hint">Everything uploaded, newest first.</p>
         <ul class="st-files">${files.map((f) => `<li><a href="${esc(f.url)}" target="_blank" rel="noopener">${esc(f.name)}</a> <span>${size(f.size)}</span></li>`).join('') || '<li class="ce-hint">None yet.</li>'}</ul>
       </section></div>`;
+    this._storeWire(el);
     el.onchange = async (e) => {
       if (!e.target.classList.contains('st-mp3')) return;
       const f = e.target.files[0];
@@ -745,5 +751,125 @@ export class ContentEditor {
         }
       }
     };
+  }
+
+  // ------------------------------------------------------------ the store itself
+
+  /** The Store tab's settings (store-settings.js), as a form: saved together with Save. */
+  _storeSection(cat) {
+    const st = (this.storeDraft = storeSettings(cat?.store));
+    const counts = this.panel.endcaps || {};
+    const lineInputs = (cls, own, fallback) =>
+      [0, 1].map((i) => `<input class="${cls}" data-line="${i}" maxlength="${SIGN_LINE}" value="${esc(own[i] || '')}" placeholder="${esc(fallback[i] || '')}">`).join('');
+    return `<section class="st-store"><h3>The store</h3>
+      <p class="ce-hint">Players see these on their next visit${live.drafts ? ', once the draft’s approved' : ''}. Anything left empty keeps the store’s own.</p>
+      <h4>Endcaps</h4>
+      ${PICKS.map(([k, label]) => {
+        const n = counts[label] || 0;
+        return `<div class="st-picks" data-pick="${k}"><b>${esc(label)}</b> <span class="ce-hint">${n ? `${n} endcap${n === 1 ? '' : 's'}: each takes the next tape on the list${k === 'clerk' ? ' (the first stream on it goes on Streams’ Clerk Pick)' : ''}` : 'no endcap of this name in the store just now'}</span>
+          <ul class="st-chips"></ul>
+          <div class="ab-row"><input class="st-find" list="st-videos" placeholder="Add a tape: start typing its title"><button class="btn ghost" type="button" data-st="pick-add">Add</button></div></div>`;
+      }).join('')}
+      <datalist id="st-videos">${(this.panel.videos || []).map((v) => `<option value="${esc(v.title)}${v.area ? ' (Streams)' : ''}"></option>`).join('')}</datalist>
+      <h4>Cardboard standee</h4>
+      <div class="ab-row st-standee">${STANDEE.map(([k, label]) => `<label><input type="radio" name="st-standee" value="${k}"${st.standee === k ? ' checked' : ''}> ${esc(label)}</label>`).join('')}</div>
+      <p class="ce-hint">Most popular needs the catalog’s view counts (each restock fetches them); Staff pick shows the first Staff Pick on the sales floor. Either falls back to the newest.</p>
+      <h4>Signs</h4>
+      <label class="st-sign">Under the counter ${lineInputs('st-counter', st.counter, COUNTER_SIGN)}</label>
+      ${Object.keys(SEASON_BANNERS).map((k) => `<label class="st-sign">${SEASON_NAMES[k]} banner ${lineInputs(`st-season`, st.seasons[k], SEASON_BANNERS[k]).replaceAll('class="st-season"', `class="st-season" data-season="${k}"`)}</label>`).join('')}
+      <p class="ce-hint">Try a season’s with <code>?season=halloween</code>, <code>winter</code> or <code>valentine</code> in the address.</p>
+      <h4>Floor</h4>
+      ${FLOORS.map(([k, label]) => `<div class="ce-art" data-floor="${k}">
+        <div class="ce-art-pic st-floor-${k}"></div>
+        <div><b>${esc(label)}</b> <span class="ce-hint">${sizeOf(PICTURES[k])}</span>
+          <label class="btn ghost ce-upload">Choose… <input type="file" accept=".png,.jpg,.jpeg,.webp" hidden></label>
+          <button class="btn ghost" type="button" data-st="floor-clear" data-k="${k}">The store’s own</button>
+          <p class="ce-notes"></p></div></div>`).join('')}
+      <div class="ab-row"><button class="btn primary" type="button" data-st="store-save">Save</button></div>
+    </section>`;
+  }
+
+  /** The Store tab's form, wired up (`el`: the tab). */
+  _storeWire(el) {
+    const st = this.storeDraft;
+    const box = el.querySelector('.st-store');
+    if (!box) return;
+    const videos = this.panel.videos || [];
+    const byId = new Map(videos.map((v) => [v.id, v]));
+    const uploads = {};
+    const chips = () => {
+      for (const p of box.querySelectorAll('[data-pick]')) {
+        const list = st.picks[p.dataset.pick];
+        p.querySelector('.st-chips').innerHTML = list.length
+          ? list.map((id, i) => `<li><span>${esc(byId.get(id)?.title || `${id} (not in the store)`)}</span><button class="btn ghost" type="button" data-st="pick-drop" data-i="${i}" title="Take it off">×</button></li>`).join('')
+          : '<li class="ce-hint">None: a tape at random.</li>';
+      }
+    };
+    const floors = () => {
+      for (const [k] of FLOORS) {
+        const url = uploads[k]?.url || (st.floor[k] && customUrl(st.floor[k]));
+        box.querySelector(`.st-floor-${k}`).style.backgroundImage = url ? `url(${url})` : '';
+      }
+    };
+    chips();
+    floors();
+    for (const art of box.querySelectorAll('[data-floor]')) {
+      const k = art.dataset.floor;
+      art.querySelector('input').onchange = async (e) => {
+        const f = e.target.files[0];
+        if (!f) return;
+        const r = await preparePicture(f, k);
+        art.querySelector('.ce-notes').innerHTML = r.error ? `<span class="bad">${esc(r.error)}</span>` : `${r.width} × ${r.height} px: saved with Save.${r.notes.length ? ` <span class="warn">${esc(r.notes.join(' '))}</span>` : ''}`;
+        if (!r.error) uploads[k] = r;
+        floors();
+      };
+    }
+    // (a title typed or picked from the list: the tape whose title it is)
+    const find = (text) => {
+      const t = text.replace(/ \(Streams\)$/, '').trim().toLowerCase();
+      return videos.find((v) => v.title.toLowerCase() === t) || videos.find((v) => v.id === text.trim());
+    };
+    box.addEventListener('click', async (e) => {
+      const b = e.target.closest('[data-st]');
+      const act = b?.dataset.st;
+      if (!act) return;
+      e.stopPropagation(); // (the tab's own clicks are the radio's and Publish's)
+      const pick = b.closest('[data-pick]')?.dataset.pick;
+      if (act === 'pick-add') {
+        const input = b.closest('[data-pick]').querySelector('.st-find');
+        const v = find(input.value);
+        if (!v) return this.toast('No tape by that title: pick one from the list.', true);
+        if (!st.picks[pick].includes(v.id)) st.picks[pick] = [...st.picks[pick], v.id].slice(0, MAX_PICKS);
+        input.value = '';
+        chips();
+      }
+      if (act === 'pick-drop') {
+        st.picks[pick].splice(Number(b.dataset.i), 1);
+        chips();
+      }
+      if (act === 'floor-clear') {
+        st.floor[b.dataset.k] = '';
+        delete uploads[b.dataset.k];
+        box.querySelector(`[data-floor="${b.dataset.k}"] .ce-notes`).textContent = '';
+        floors();
+      }
+      if (act === 'store-save') {
+        st.standee = box.querySelector('[name="st-standee"]:checked')?.value || 'newest';
+        st.counter = [...box.querySelectorAll('.st-counter')].map((i) => i.value.trim());
+        for (const k of Object.keys(SEASON_BANNERS)) st.seasons[k] = [...box.querySelectorAll(`.st-season[data-season="${k}"]`)].map((i) => i.value.trim());
+        b.disabled = true;
+        for (const [k, up] of Object.entries(uploads)) {
+          const r = await uploadFile(up.file);
+          if (!r.ok) {
+            b.disabled = false;
+            return this.toast(r.error, true);
+          }
+          st.floor[k] = r.url;
+          delete uploads[k];
+        }
+        await this._do('PUT', 'store', { store: st }, () => this.toast(live.drafts ? 'Saved to the draft.' : 'Saved.'));
+        b.disabled = false;
+      }
+    });
   }
 }

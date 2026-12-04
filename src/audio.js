@@ -427,11 +427,22 @@ const SOUNDS = {
     a._tone(t, 0.005, 6100, { type: 'sine', gain: 0.025, attack: 0.001, release: 0.08, out: a.sfx });
     for (let k = 1; k < 4; k++) a._burst(t + 0.05 + k * 0.035, 0.015, { freq: 4800 - k * 500, q: 4, gain: 0.04 / k, out: a.sfx });
   },
-  /** the crank's quarter turn: a ratchet's clicks, and the click it lands on */
+  /**
+   * the crank's quarter turn (a pull of about a third of a second): the pawl ticking over
+   * the ratchet's teeth, faster as it gets going, a low metal groan under it, and the
+   * heavy click it lands on
+   */
   ratchet(a, t) {
-    for (let k = 0; k < 5; k++) a._burst(t + k * 0.045, 0.018, { freq: 1900 + k * 80, q: 3, gain: 0.05, out: a.sfx });
-    a._burst(t + 0.27, 0.03, { freq: 1300, q: 2, gain: 0.16, out: a.sfx });
-    a._kick(t + 0.27, a.sfx, 0.08);
+    let at = t;
+    for (let k = 0; k < 7; k++) {
+      a._burst(at, 0.022, { freq: 2100 + k * 90 + a.rand() * 150, q: 3, gain: 0.13, out: a.sfx });
+      a._burst(at, 0.012, { type: 'highpass', freq: 5000, gain: 0.04, out: a.sfx });
+      at += 0.062 - k * 0.005;
+    }
+    a._burst(t, 0.34, { freq: 210, q: 2.5, gain: 0.09, decay: 0.34, out: a.sfx });
+    a._tone(t, 0.26, 92, { type: 'sawtooth', gain: 0.018, attack: 0.04, release: 0.08, cutoff: 420, out: a.sfx });
+    a._burst(at + 0.01, 0.035, { freq: 1300, q: 2, gain: 0.24, out: a.sfx });
+    a._kick(at + 0.01, a.sfx, 0.14);
   },
   /** the end of the crank's circle: the mechanism letting go, heavy */
   clunk(a, t) {

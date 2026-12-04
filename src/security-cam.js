@@ -130,19 +130,20 @@ export class SecurityMonitor {
       box(0.5, 0.01, 0.43, 0, 0.071, -0.01, 0x34353a),
       box(0.4, 0.022, 0.01, 0, 0.042, 0.2055, 0x7a6a3a), // (a brass strip along the front, for the labels)
       // the monitor: a steel cabinet with a deep bezel, a tube behind
-      box(0.48, 0.4, 0.38, 0, 0.31, -0.07, steel),
-      box(0.48, 0.4, 0.03, 0, 0.31, 0.13, 0x3c3e44),
-      box(0.36, 0.29, 0.02, -0.045, 0.32, 0.142, 0x101012), // (the screen's recess)
+      // (no two faces in one plane, or a few mm apart: they fought, and the dark greys flickered)
+      box(0.48, 0.4, 0.375, 0, 0.31, -0.0725, steel),
+      box(0.488, 0.408, 0.03, 0, 0.31, 0.13, 0x3c3e44),
+      box(0.36, 0.29, 0.016, -0.045, 0.32, 0.14, 0x101012), // (the screen's recess)
       box(0.3, 0.3, 0.2, 0, 0.29, -0.34, steel),
       box(0.07, 0.29, 0.01, 0.185, 0.32, 0.146, 0x2e3034), // the control strip
       box(0.035, 0.012, 0.012, 0.185, 0.17, 0.152, 0xc8281e), // the power light
     ];
-    for (let i = 0; i < 7; i++) parts.push(box(0.025, 0.004, 0.22, -0.15 + i * 0.05, 0.512, -0.09, 0x1c1c1e)); // vents
+    for (let i = 0; i < 7; i++) parts.push(box(0.025, 0.012, 0.22, -0.15 + i * 0.05, 0.512, -0.09, 0x1c1c1e)); // vents
     for (const y of [0.4, 0.32, 0.24]) parts.push(box(0.03, 0.03, 0.03, 0.185, y, 0.162, 0x9a9690)); // knobs
     for (const g of parts.slice(3)) g.translate(0, -SIT, 0); // (the monitor sits down on the low switcher)
     const body = new THREE.Mesh(mergeGeometries(parts), new THREE.MeshBasicMaterial({ vertexColors: true }));
     const screen = new THREE.Mesh(new THREE.PlaneGeometry(0.34, 0.255), this.screenMat);
-    screen.position.set(-0.045, 0.32 - SIT, 0.153);
+    screen.position.set(-0.045, 0.32 - SIT, 0.156);
     // the buttons (instanced, so a press can sink one) and the lamp behind each
     this.buttons = new THREE.InstancedMesh(mergeGeometries([box(0.05, 0.022, 0.04, 0, 0, 0, 0xffffff), box(0.04, 0.005, 0.03, 0, 0.012, 0, 0xe8e8e8)]), new THREE.MeshBasicMaterial({ vertexColors: true }), BUTTONS.length);
     this.lamps = new THREE.InstancedMesh(box(0.016, 0.01, 0.012, 0, 0, 0, 0xffffff), new THREE.MeshBasicMaterial({ vertexColors: true, toneMapped: false }), BUTTONS.length);
@@ -161,7 +162,7 @@ export class SecurityMonitor {
     const labelTex = new THREE.CanvasTexture(label);
     labelTex.colorSpace = THREE.SRGBColorSpace;
     const strip = new THREE.Mesh(new THREE.PlaneGeometry(0.4, 0.022), new THREE.MeshBasicMaterial({ map: labelTex, transparent: true }));
-    strip.position.set(0, 0.042, 0.212);
+    strip.position.set(0, 0.042, 0.215);
     strip.material.userData.decal = true;
     // a maker's plate under the screen
     const plate = makeCanvas(256, 32);
@@ -173,7 +174,7 @@ export class SecurityMonitor {
     const plateTex = new THREE.CanvasTexture(plate);
     plateTex.colorSpace = THREE.SRGBColorSpace;
     const name = new THREE.Mesh(new THREE.PlaneGeometry(0.2, 0.025), new THREE.MeshBasicMaterial({ map: plateTex, transparent: true }));
-    name.position.set(-0.11, 0.155 - SIT, 0.147);
+    name.position.set(-0.11, 0.155 - SIT, 0.152);
     name.material.userData.decal = true;
     this.group.add(body, screen, this.buttons, this.lamps, strip, name);
     this.screen = screen;

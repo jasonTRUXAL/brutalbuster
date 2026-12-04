@@ -82,6 +82,7 @@ export async function assemble(db, prefix = '') {
       boards: boards.map((b) => ({ id: b.id, name: b.name, pins: JSON.parse(b.pins), image: b.image || '', date: b.date || '', rotation: Boolean(b.rotation), checked: true })),
       backdrops: backdrops.map((b) => ({ id: b.id, file: b.file, frequency: b.frequency })),
       radio: Array.isArray(body.radio) ? body.radio : [],
+      store: body.store && typeof body.store === 'object' ? body.store : {},
     },
   };
 }

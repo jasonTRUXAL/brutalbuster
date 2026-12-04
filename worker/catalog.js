@@ -23,12 +23,14 @@
 //   POST   /api/admin/backdrops              { file, frequency }
 //   PUT    /api/admin/backdrops/<id>  DELETE /api/admin/backdrops/<id>
 //   PUT    /api/admin/radio                  { radio: [{ file, artist?, title? }] }
+//   PUT    /api/admin/store                  { store } (src/store-settings.js: the picks, signs, standee, floor pictures)
 import { json } from './http.js';
 import { roleOf } from './staff.js';
 import { can } from '../src/roles.js';
 import { COLUMNS, TABLES, copyContent, draftRow, tables } from './content.js';
 import { MACHINES, MODES, TYPES } from '../src/rewards.js';
 import { FREQUENCIES, turnOf } from '../src/custom-check.js';
+import { storeSettings } from '../src/store-settings.js';
 
 const text = (v, max) => String(v ?? '').trim().slice(0, max);
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
@@ -200,11 +202,8 @@ export async function catalog(request, url, env, user) {
     if (m === 'DELETE') return save(env, T, user, () => [env.DB.prepare(`DELETE FROM ${T.backdrops} WHERE id = ?`).bind(id)]);
   }
 
-  if (kind === 'radio' && m === 'PUT') {
-    const radio = (Array.isArray(body.radio) ? body.radio : [])
-      .filter((t) => SONG.test(t?.file || ''))
-      .slice(0, 50)
-      .map((t) => ({ file: t.file, ...(t.artist ? { artist: text(t.artist, 60) } : {}), ...(t.title ? { title: text(t.title, 80) } : {}) }));
+  // the radio and the store's settings: both kept in the `content` row's body
+  if ((kind === 'radio' || kind === 'store') && m === 'PUT') {
     const row = await env.DB.prepare(`SELECT body FROM ${T.content} WHERE id = 'custom'`).first();
     let misc = {};
     try {
@@ -212,7 +211,13 @@ export async function catalog(request, url, env, user) {
     } catch {
       misc = {};
     }
-    const next = JSON.stringify({ ...misc, radio });
+    if (kind === 'radio') {
+      misc.radio = (Array.isArray(body.radio) ? body.radio : [])
+        .filter((t) => SONG.test(t?.file || ''))
+        .slice(0, 50)
+        .map((t) => ({ file: t.file, ...(t.artist ? { artist: text(t.artist, 60) } : {}), ...(t.title ? { title: text(t.title, 80) } : {}) }));
+    } else misc.store = storeSettings(body.store, { file: (v) => IMAGE.test(v || '') });
+    const next = JSON.stringify(misc);
     return save(env, T, user, (now) => [
       env.DB.prepare(`INSERT INTO ${T.content} (id, body, version, updated_at, updated_by) VALUES ('custom', ?, 0, ?, ?) ON CONFLICT (id) DO UPDATE SET body = excluded.body`).bind(next, now, by),
     ]);
@@ -299,8 +304,9 @@ async function everything(env, draft) {
     ? (await env.DB.batch(items.map((i) => env.DB.prepare('SELECT COUNT(*) AS n FROM economy WHERE json_extract(prizes, ?) > 0').bind(`$.items."${i.id}".count`)))).map((r) => r.results[0].n)
     : [];
   let radio = [];
+  let store = {};
   try {
-    radio = JSON.parse(misc[0]?.body || '{}').radio || [];
+    ({ radio = [], store = {} } = JSON.parse(misc[0]?.body || '{}'));
   } catch {
     radio = [];
   }
@@ -315,5 +321,6 @@ async function everything(env, draft) {
     boards: boards.map((b) => ({ id: b.id, name: b.name, pins: JSON.parse(b.pins), image: b.image || '', date: b.date || '', rotation: Boolean(b.rotation), ...audit(b) })),
     backdrops: backdrops.map((b) => ({ id: b.id, file: b.file, frequency: b.frequency, ...audit(b) })),
     radio,
+    store: storeSettings(store),
   });
 }

@@ -91,6 +91,7 @@ export function validateCatalog(cat) {
       if (v.thumb !== undefined && v.thumb !== null && !(isStr(v.thumb) && /^https:\/\//.test(v.thumb))) {
         errors.push(`${at}.thumb must be an https:// URL`);
       }
+      if (v.views !== undefined && v.views !== null && !(Number.isInteger(v.views) && v.views >= 0)) errors.push(`${at}.views must be a whole number, 0 or more, or null`);
       if (v.hidden !== undefined && typeof v.hidden !== 'boolean') errors.push(`${at}.hidden must be true or false`);
     });
     if (cat.playthroughs !== undefined) {

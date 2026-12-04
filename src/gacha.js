@@ -137,7 +137,7 @@ export class GachaGame {
       // four heavy quarter turns, each a pull and a click; the capsules tumble harder as it goes
       const q = k * 4;
       crank.rotation.z = -(Math.floor(q) + easeInOut(Math.min(1, (q % 1) * 1.35))) * (Math.PI / 2);
-      if (Math.floor(q) > Math.floor((t0 / T.turn) * 4) && q < 4) sound('ratchet');
+      if ((t0 === 0 || Math.floor(q) > Math.floor((t0 / T.turn) * 4)) && q < 4) sound('ratchet'); // (as each quarter starts)
       this._shakePile(0.35 + 0.65 * Math.sin(k * Math.PI * 0.5), this.t);
       if (k >= 1) {
         crank.rotation.z = 0;

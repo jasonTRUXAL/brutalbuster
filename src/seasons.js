@@ -8,20 +8,21 @@ import * as THREE from 'three';
 import { DIM, BRAND } from './config.js';
 import { Batcher, signPlane } from './fixtures.js';
 import { panelTexture, toTexture } from './textures.js';
+import { SEASON_BANNERS, signLines } from './store-settings.js';
 import { FONT } from './fonts.js';
 import { makeCanvas, rng } from './util.js';
 
 const THEMES = {
-  halloween: { lights: ['#ff7a00', '#9b4dff', '#ff7a00', '#3ddc84'], banner: ['SPOOKY SEASON', 'HORROR RENTALS · 2 FOR 1'], bannerBg: '#2a0f3d', bannerBorder: '#ff7a00' },
-  winter: { lights: ['#ff3b3b', '#3ddc84', '#ffc61a', '#29b6f6', '#fff4e2'], banner: ['HAPPY HOLIDAYS', 'FROM ALL OF US AT THE STORE'], bannerBg: '#0f3d24', bannerBorder: '#ff3b3b' },
-  valentine: { lights: ['#ff4fa3', '#ff1744', '#ffd1e3'], banner: ['BE MINE', 'ROM-COM NIGHT · RENT 2, CUDDLE 1'], bannerBg: '#5a0f2e', bannerBorder: '#ffd1e3' },
+  halloween: { lights: ['#ff7a00', '#9b4dff', '#ff7a00', '#3ddc84'], banner: SEASON_BANNERS.halloween, bannerBg: '#2a0f3d', bannerBorder: '#ff7a00' },
+  winter: { lights: ['#ff3b3b', '#3ddc84', '#ffc61a', '#29b6f6', '#fff4e2'], banner: SEASON_BANNERS.winter, bannerBg: '#0f3d24', bannerBorder: '#ff3b3b' },
+  valentine: { lights: ['#ff4fa3', '#ff1744', '#ffd1e3'], banner: SEASON_BANNERS.valentine, bannerBg: '#5a0f2e', bannerBorder: '#ffd1e3' },
 };
 
 /**
  * Put up `season`'s decorations under `root`, adding any footprints to `colliders`.
  * Returns { group, update(dt, t, camera) } (the twinkle, falling snow), or null for no season.
  */
-export function buildSeason({ root, plan, season, colliders, dropBox, doors = null, cctv = false }) {
+export function buildSeason({ root, plan, season, colliders, dropBox, doors = null, cctv = false, banner = null }) {
   const theme = THEMES[season];
   if (!theme) return null;
   const { W, D, door, counter } = plan;
@@ -82,8 +83,9 @@ export function buildSeason({ root, plan, season, colliders, dropBox, doors = nu
   });
 
   // ---- a banner over the way in
-  const banner = panelTexture(theme.banner, { w: 1024, h: 256, bg: theme.bannerBg, border: theme.bannerBorder, font: FONT.bebas });
-  group.add(signPlane(banner, 2.2, 0.55, door.x, 2.95, z - 0.12, Math.PI));
+  // (its words: admin mode's Store tab can change them)
+  const bannerTex = panelTexture(signLines(banner, theme.banner), { w: 1024, h: 256, bg: theme.bannerBg, border: theme.bannerBorder, font: FONT.bebas });
+  group.add(signPlane(bannerTex, 2.2, 0.55, door.x, 2.95, z - 0.12, Math.PI));
 
   // ---- the season's own props (the shop front's floor is taken: Moose Droppings, the drop box,
   // the security gates and the gacha row; so they go on the counter and the drop box)
