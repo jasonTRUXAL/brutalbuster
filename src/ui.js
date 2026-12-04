@@ -137,7 +137,7 @@ export class UI {
     document.querySelectorAll('.brand-name').forEach((el) => (el.textContent = store.name));
     document.querySelectorAll('.brand-sub').forEach((el) => (el.textContent = store.subtitle || ''));
     $('.tagline').textContent = store.tagline || '';
-    document.title = `${titleCase(store.name)} ${titleCase(store.subtitle || '')}`.trim();
+    document.title = titleCase(store.name); // (just the name: VIDEO is only on the sign)
     const credit = $('#splash-credit');
     if (store.channelUrl) {
       credit.innerHTML = `Every tape on these shelves comes from <a href="${escapeHtml(store.channelUrl)}" target="_blank" rel="noopener">${escapeHtml(store.channelName || 'our friends')}</a> on YouTube.`;

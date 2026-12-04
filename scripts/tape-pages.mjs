@@ -13,18 +13,23 @@ const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const DIST = resolve(ROOT, 'dist');
 const configFile = resolve(ROOT, 'store.config.json');
 const config = existsSync(configFile) ? JSON.parse(readFileSync(configFile, 'utf8')) : {};
-const storeName = [config.store?.name || 'BRUTALBUSTER', config.store?.subtitle || 'VIDEO'].join(' ');
+// (the site's name, as in the tab: "Brutalbuster", not the sign's BRUTALBUSTER VIDEO)
+const name = config.store?.name || 'BRUTALBUSTER';
+const storeName = name.charAt(0) + name.slice(1).toLowerCase();
 
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 // (a safe folder name: YouTube ids are [A-Za-z0-9_-], sample ids are slugs)
 const SAFE_ID = /^[\w-]{1,64}$/;
+// (absolute, as link previews need: public/og-image.png, from scripts/brand-images.mjs)
+const SITE_IMAGE = 'https://brutalbuster.com/og-image.png';
 
 export function tapePage(video, store = storeName) {
   const id = encodeURIComponent(video.id);
   const title = `${video.title} · ${store}`;
   // (not the video's description: those often open with a sponsor read)
   const desc = [video.duration, 'Pick it up off the shelf at the walk-in 1990s video store.'].filter(Boolean).join(' · ');
-  const thumb = video.thumb || (video.youtubeId ? `https://i.ytimg.com/vi/${video.youtubeId}/hqdefault.jpg` : '');
+  // (a tape with no thumbnail of its own shows the shop front, the site's own preview)
+  const thumb = video.thumb || (video.youtubeId ? `https://i.ytimg.com/vi/${video.youtubeId}/hqdefault.jpg` : SITE_IMAGE);
   const to = `../../?tape=${id}`;
   return `<!doctype html>
 <html lang="en">
@@ -37,11 +42,14 @@ export function tapePage(video, store = storeName) {
 <meta property="og:site_name" content="${esc(store)}">
 <meta property="og:title" content="${esc(video.title)}">
 <meta property="og:description" content="${esc(desc)}">
-${thumb ? `<meta property="og:image" content="${esc(thumb)}">\n<meta name="twitter:card" content="summary_large_image">\n<meta name="twitter:image" content="${esc(thumb)}">` : '<meta name="twitter:card" content="summary">'}
+<meta property="og:image" content="${esc(thumb)}">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:image" content="${esc(thumb)}">
 <meta name="twitter:title" content="${esc(video.title)}">
-<meta name="theme-color" content="#0a0f26">
+<meta name="theme-color" content="#ffc61a">
 <meta http-equiv="refresh" content="0; url=${esc(to)}">
 <link rel="icon" href="../../favicon.svg" type="image/svg+xml">
+<link rel="icon" href="../../favicon-32.png" type="image/png" sizes="32x32">
 <script>location.replace(${JSON.stringify(to)} + location.hash)</script>
 </head>
 <body style="background:#0a0f26;color:#fff;font-family:sans-serif">
