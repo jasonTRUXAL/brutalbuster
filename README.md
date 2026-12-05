@@ -44,7 +44,7 @@ npm run sync -- --out public/_preview.json
 
 For each video, in this order:
 
-1. **Manual override.** Copy `catalog.overrides.example.json` to `catalog.overrides.json` and key entries by YouTube video ID. You can set `aisle`, `title`, `year`, `description`, or `hidden: true`.
+1. **Manual override.** Copy `catalog.overrides.example.json` to `catalog.overrides.json` and key entries by YouTube video ID. You can set `aisle`, `title`, `year`, `description`, `cover` (to pin the front cover's layout when the automatic pick gets it wrong: `classic`, `bleed`, `block`, `chrome` or `sideways`), or `hidden: true`.
 2. **The channel's own playlists.** A playlist whose name matches one of the configured aisles' keywords goes to that aisle (so "Horror Tapes" goes to *Horror*). Otherwise the playlist name becomes an aisle of its own.
 3. **Keywords** in the title and tags, using the `match` lists under `aisles` in `store.config.json`.
 4. Anything else goes to the default aisle, `Rare Finds`.

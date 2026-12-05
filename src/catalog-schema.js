@@ -9,6 +9,9 @@ const YT_ID = /^[\w-]{11}$/;
 const HEX = /^#[0-9a-f]{6}$/i;
 const DURATION = /^(\d+:)?\d{1,2}:\d{2}$/;
 
+/** The cover layouts a video's `cover` can pin (covers.js draws them; cover-look.js picks one when it's not pinned). */
+export const COVER_LAYOUTS = ['classic', 'bleed', 'block', 'chrome', 'sideways'];
+
 /** Aisle ids are slugs of the aisle name: "Cartoons & Kids" -> "cartoons-and-kids". */
 export function slug(s) {
   return String(s).toLowerCase().trim().replace(/&/g, 'and').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'misc';
@@ -93,6 +96,7 @@ export function validateCatalog(cat) {
       }
       if (v.views !== undefined && v.views !== null && !(Number.isInteger(v.views) && v.views >= 0)) errors.push(`${at}.views must be a whole number, 0 or more, or null`);
       if (v.hidden !== undefined && typeof v.hidden !== 'boolean') errors.push(`${at}.hidden must be true or false`);
+      if (v.cover !== undefined && v.cover !== null && !COVER_LAYOUTS.includes(v.cover)) errors.push(`${at}.cover "${v.cover}" must be one of ${COVER_LAYOUTS.join(', ')}`);
     });
     if (cat.playthroughs !== undefined) {
       if (!Array.isArray(cat.playthroughs)) errors.push('playthroughs must be an array of video ids');

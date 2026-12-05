@@ -50,6 +50,8 @@ npm run check:catalog -- some/file.json
       "publishedAt": "2026-03-02T18:00:00Z",   // ISO date or ""; newest go on the New Releases wall
       "views": 81234,                 // optional; YouTube's view count, or null (the standee can promote the most viewed)
       "thumb": "https://…",           // optional; defaults to YouTube's thumbnails (320x180 mqdefault on the shelves, 480x360 hqdefault for the tape in your hands)
+      "cover": "sideways",            // optional; pins the front cover's layout: classic, bleed, block,
+                                      // chrome or sideways (otherwise it's picked from the thumbnail)
       "hidden": false                 // optional; true = left off the shelves
     }
   ],
@@ -68,7 +70,7 @@ npm run check:catalog -- some/file.json
 - `video.aisle` doesn't match any `aisles[].id`
 - `youtubeId` isn't null and isn't an 11-character YouTube id
 - `aisles[].id` isn't a slug, or is duplicated
-- malformed `color` (`#rrggbb`), `year` (whole number 1880–2100), `duration`, `publishedAt`, `thumb` (https), or `store.channelUrl` (https)
+- malformed `color` (`#rrggbb`), `year` (whole number 1880–2100), `duration`, `publishedAt`, `thumb` (https), `cover` (a layout's name), or `store.channelUrl` (https)
 - an unsupported `schemaVersion`
 - `playthroughs` isn't an array, names an id that isn't one of `videos`, or names one twice
 
