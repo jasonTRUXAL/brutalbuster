@@ -1431,9 +1431,14 @@ test('Moose Droppings: step up, aim, drop, the ball drifts down and wins a prize
   await page.keyboard.up('ArrowRight');
   const aimed = await page.evaluate(() => window.__bb.arcade.active.aim);
   expect(aimed).toBeGreaterThan(info.aim + 0.08);
-  // then drop from a fixed spot: how far a held key steers depends on the machine's key
-  // repeat, and a drop down the edge can miss every nail (no tinks)
-  await page.evaluate(() => window.__bb.arcade.active.setAim(0.02));
+  // then drop right above the board's top nail: how far a held key steers depends on the
+  // machine's key repeat, and a fixed spot can fall down a gap between nails on some days'
+  // boards (2026-12-05's Chevrons let x = 0.02 through without a tink)
+  await page.evaluate(() => {
+    const g = window.__bb.arcade.active;
+    const top = g.board.pins.filter(([x]) => Math.abs(x) < 0.2).reduce((a, p) => (p[1] > a[1] ? p : a));
+    g.setAim(top[0]);
+  });
 
   // drop: one slow ball, and it lands in a slot and announces the prize
   // (tests share one page, so use a listener of our own: earlier tests left theirs attached)
