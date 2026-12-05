@@ -37,6 +37,7 @@ import { loadAccount, signIn, signOut } from './account.js';
 import { Presence } from './presence.js';
 import { STATE, tapeKey } from './presence-wire.js';
 import { People, fakeCrowd, cornerCrowd, cashier } from './people.js';
+import { ArrivalBell, arrivalLevel } from './arrivals.js';
 import { LotCars } from './lot-cars.js';
 import { SecurityMonitor } from './security-cam.js';
 
@@ -204,6 +205,7 @@ async function main() {
   let pillowKey = '';
   let peopleLive = false; // (drawing the presence room's real people, not a made-up crowd)
   let carsClock = 0;
+  const arrivalBell = new ArrivalBell(); // (at most one ding every few seconds, however many come in)
   if (showPeople) {
     people = new People({ plan, catalog, tapes, scene, hold: params.get('hold') !== '0', gaps: params.get('gaps') !== '0', rules: params.get('rules') !== '0' });
     monitor = new SecurityMonitor(plan, { hide: [store.outside], phase: () => store.phase });
@@ -1826,6 +1828,14 @@ async function main() {
       lotCars.update(dt);
       // (the rooms the security monitor's showing too, when it's drawing its picture this frame)
       const mySeat = theater.seat ? plan.lounge.seats.indexOf(theater.seat) : -1;
+      if (peopleLive && people.arrivals.length) {
+        people.arrivals.length = 0;
+        // someone else came in: a soft ding of the door's chime, fainter the further off you are
+        if (mode !== 'splash' && arrivalBell.ring(performance.now() / 1000)) {
+          const dist = Math.hypot(camera.position.x - plan.door.x, camera.position.z - plan.D / 2);
+          audio.play('softChime', { level: arrivalLevel(dist, room) });
+        }
+      }
       people.update(dt, camera, monitor.due ? new Set([...culling.visible, ...monitor.rooms()]) : culling.visible, mySeat);
       // (a throw pillow's put away while someone's in its seat, you included)
       const sat = new Set(people.seatsTaken);

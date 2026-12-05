@@ -224,6 +224,7 @@ export class People {
     this.set([], staff, machines);
     this.source = presence;
     this.reserved = new Set();
+    this.arrivals = []; // (newcomers since main.js last looked)
   }
 
   /** The presence room's latest, into the crowd: where everyone is, and what they're doing. */
@@ -241,6 +242,9 @@ export class People {
         p = { id: key, fade: 0, walk: null, slot: null, num: w.look || o.id };
         this.byId.set(key, p);
         this.people.push(p);
+        // someone new to the room since you came in (not back from a dropped connection,
+        // who'd still be here): main.js dings the door for them (arrivals.js)
+        if (o.joined) this.arrivals.push(p);
       }
       p.lost = 0;
       const q = src.at(o, now);
