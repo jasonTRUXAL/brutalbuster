@@ -89,6 +89,7 @@ export function buildCatalog({ config = {}, overrides = {}, channel, videos: raw
       duration: v.duration || '',
       publishedAt: v.publishedAt || '',
       ...(Number.isInteger(v.views) && v.views >= 0 ? { views: v.views } : {}),
+      ...(o.cover ? { cover: o.cover } : {}),
     });
   }
 

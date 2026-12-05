@@ -5,6 +5,7 @@
 import { FONT } from './fonts.js';
 import { hash, rng, shade, rgba, hexToRgb, makeCanvas } from './util.js';
 import { shelfName } from './catalog.js';
+import { lookAt, fitPicture, chooseLayout, PICTURE_BOX } from './cover-look.js';
 
 // ---------------------------------------------------------------- thumbnails
 
@@ -12,7 +13,7 @@ import { shelfName } from './catalog.js';
 // and `video.thumbSharp` (480x360) for the tape in your hands, loaded when you pick it up
 // (catalog.js). The small one is half the download and looks the same on the shelf.
 const thumbPromises = new Map();
-const thumbs = new Map(); // video.id -> { img, crop } | null
+const thumbs = new Map(); // video.id -> { img, crop, look } | null
 const sharpPromises = new Map();
 const sharpThumbs = new Map();
 
@@ -44,9 +45,9 @@ function loadInto(url, id, promises, loaded) {
           // a thumbnail (~1,000 of them, most while the store's being built).
           const bitmap = await createImageBitmap(img).catch(() => null);
           try {
-            done({ img, crop: detectCrop(bitmap || img, img.naturalWidth, img.naturalHeight) });
+            done({ img, ...lookOver(bitmap || img, img.naturalWidth, img.naturalHeight) });
           } catch {
-            done({ img, crop: { sx: 0, sy: 0, sw: img.naturalWidth, sh: img.naturalHeight } });
+            done({ img, crop: { sx: 0, sy: 0, sw: img.naturalWidth, sh: img.naturalHeight }, look: null });
           } finally {
             bitmap?.close();
           }
@@ -70,8 +71,11 @@ export const getThumb = (video) => thumbs.get(video.id) || null;
 
 let cropCtx = null; // (one small canvas for all of them: a new one apiece cost more than the looking)
 
-/** Find the picture inside letterbox / pillarbox bars (`img` is naturalW × naturalH). */
-function detectCrop(img, naturalW, naturalH) {
+/**
+ * Find the picture inside letterbox / pillarbox bars (`img` is naturalW × naturalH), and
+ * what's where in it (`look`, cover-look.js), from one small copy.
+ */
+function lookOver(img, naturalW, naturalH) {
   const W = 96;
   const H = 72;
   const ctx = (cropCtx ??= makeCanvas(W, H).getContext('2d', { willReadFrequently: true }));
@@ -113,11 +117,12 @@ function detectCrop(img, naturalW, naturalH) {
   const kx = naturalW / W;
   const ky = naturalH / H;
   const inset = 1;
+  const box = { x0: left + inset, y0: top + inset, x1: right + 1 - inset, y1: bot + 1 - inset };
+  const lums = new Uint8Array(W * H);
+  for (let i = 0; i < W * H; i++) lums[i] = d[i * 4] * 0.299 + d[i * 4 + 1] * 0.587 + d[i * 4 + 2] * 0.114;
   return {
-    sx: (left + inset) * kx,
-    sy: (top + inset) * ky,
-    sw: (right - left + 1 - inset * 2) * kx,
-    sh: (bot - top + 1 - inset * 2) * ky,
+    crop: { sx: box.x0 * kx, sy: box.y0 * ky, sw: (box.x1 - box.x0) * kx, sh: (box.y1 - box.y0) * ky },
+    look: lookAt(lums, W, H, box, ((box.x1 - box.x0) * kx) / ((box.y1 - box.y0) * ky)),
   };
 }
 
@@ -167,9 +172,13 @@ export function maskedSleeve(draw) {
 
 // ---------------------------------------------------------------- helpers
 
-function drawThumbCover(ctx, thumb, x, y, w, h, focusY = 0.45) {
+/**
+ * The thumbnail (or `crop`, a part of it) filling x, y, w, h: cut down to that shape, the
+ * cut `focusX` of the way across (0.5 = centred) or `focusY` of the way down.
+ */
+function drawThumbCover(ctx, thumb, x, y, w, h, focusY = 0.45, focusX = 0.5, crop = thumb.crop) {
   mark(ctx, true, (c) => c.rect(x, y, w, h));
-  const { img, crop } = thumb;
+  const { img } = thumb;
   const srcAspect = crop.sw / crop.sh;
   const dstAspect = w / h;
   let sw = crop.sw;
@@ -178,7 +187,7 @@ function drawThumbCover(ctx, thumb, x, y, w, h, focusY = 0.45) {
   let sy = crop.sy;
   if (srcAspect > dstAspect) {
     sw = crop.sh * dstAspect;
-    sx = crop.sx + (crop.sw - sw) / 2;
+    sx = crop.sx + (crop.sw - sw) * focusX;
   } else {
     sh = crop.sw / dstAspect;
     sy = crop.sy + (crop.sh - sh) * focusY;
@@ -511,9 +520,20 @@ export function drawArt(ctx, x, y, w, h, seed, accent) {
   ctx.restore();
 }
 
+/**
+ * An upright layout's picture: the thumbnail cropped to where its detail is, under the
+ * channel's banner (if it has one) as a masthead across the top (cover-look.js); or, with
+ * no thumbnail, generated art.
+ */
 function drawPicture(ctx, d, x, y, w, h, focusY) {
-  if (d.thumb) drawThumbCover(ctx, d.thumb, x, y, w, h, focusY);
-  else drawArt(ctx, x, y, w, h, d.seed, d.color);
+  if (!d.thumb) return drawArt(ctx, x, y, w, h, d.seed, d.color);
+  if (!d.look) return drawThumbCover(ctx, d.thumb, x, y, w, h, focusY);
+  const { mast, at } = fitPicture(d.look, d.layout);
+  const m = (mast * w) / PICTURE_BOX[d.layout][0]; // (fitPicture's on the design grid)
+  const { crop } = d.thumb;
+  const cut = crop.sh * d.look.banner;
+  if (m) drawThumbCover(ctx, d.thumb, x, y, w, m, 0, 0.5, { ...crop, sh: cut });
+  drawThumbCover(ctx, d.thumb, x, y + m, w, h - m, focusY, at, { ...crop, sy: crop.sy + cut, sh: crop.sh - cut });
 }
 
 // ---------------------------------------------------------------- front covers
@@ -526,6 +546,7 @@ const STICKERS = ['RARE!', 'HI-FI', 'CULT!', 'GEM!'];
  */
 export function coverData(video, aisle, store, { sharp = false } = {}) {
   const seed = hash(video.id);
+  const thumb = (sharp && sharpThumbs.get(video.id)) || getThumb(video);
   return {
     seed,
     title: video.title.toUpperCase(),
@@ -535,7 +556,11 @@ export function coverData(video, aisle, store, { sharp = false } = {}) {
     duration: video.duration,
     aisleName: shelfName(aisle) || 'Rare Finds',
     color: aisle?.color || '#ffc61a',
-    thumb: (sharp && sharpThumbs.get(video.id)) || getThumb(video),
+    thumb,
+    // what's in the picture (the shelf's thumbnail's, so the tape in your hands is laid
+    // out the same), and a layout pinned in catalog.overrides.json (`cover`)
+    look: thumb ? (getThumb(video) || thumb).look : null,
+    pinned: video.cover,
     store,
     catNo: `${(store?.name || 'BB').slice(0, 2).toUpperCase()}-${String(seed % 10000).padStart(4, '0')}`,
   };
@@ -548,14 +573,11 @@ function paintCover(ctx, w, h, d) {
   const s = w / 160;
   ctx.save();
   ctx.clearRect(0, 0, w, h);
-  const template = d.seed % 4;
-  if (template === 0) coverClassic(ctx, w, h, s, d);
-  else if (template === 1) coverBleed(ctx, w, h, s, d);
-  else if (template === 2) coverBlock(ctx, w, h, s, d);
-  else coverChrome(ctx, w, h, s, d);
+  d = { ...d, layout: chooseLayout(d.look, d.seed, d.pinned) };
+  const sticker = LAYOUT_DRAW[d.layout](ctx, w, h, s, d) || [w - 20 * s, 34 * s];
 
   const r = rng(d.seed ^ 0x51ed);
-  if (r() < 0.3) roundSticker(ctx, w - 20 * s, 34 * s, s, STICKERS[Math.floor(r() * STICKERS.length)], r() < 0.5 ? '#ff2e88' : '#ff7a00');
+  if (r() < 0.3) roundSticker(ctx, sticker[0], sticker[1], s, STICKERS[Math.floor(r() * STICKERS.length)], r() < 0.5 ? '#ff2e88' : '#ff7a00');
 
   // Sleeve wear: subtle vignette + edge darkening
   const v = ctx.createRadialGradient(w / 2, h / 2, h * 0.3, w / 2, h / 2, h * 0.75);
@@ -719,18 +741,20 @@ function coverBleed(ctx, w, h, s, d) {
   g.addColorStop(1, 'rgba(0,0,0,.95)');
   ctx.fillStyle = g;
   ctx.fillRect(0, 0, w, h);
-  const tg = ctx.createLinearGradient(0, 0, 0, 40 * s);
-  tg.addColorStop(0, 'rgba(0,0,0,.7)');
-  tg.addColorStop(1, 'rgba(0,0,0,0)');
-  ctx.fillStyle = tg;
-  ctx.fillRect(0, 0, w, 40 * s);
+  if (!d.look?.banner) {
+    const tg = ctx.createLinearGradient(0, 0, 0, 40 * s);
+    tg.addColorStop(0, 'rgba(0,0,0,.7)');
+    tg.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.fillStyle = tg;
+    ctx.fillRect(0, 0, w, 40 * s);
+  }
   ctx.fillStyle = d.color;
   ctx.fillRect(0, 0, 5 * s, h);
   ctx.fillStyle = 'rgba(255,255,255,.8)';
   ctx.font = `700 ${7 * s}px ${FONT.narrow}`;
   ctx.textAlign = 'center';
   ctx.textBaseline = 'top';
-  ctx.fillText(`${(d.store?.name || '').toUpperCase()} PRESENTS`, w / 2 + 2 * s, 8 * s, w - 20 * s);
+  if (!d.look?.banner) ctx.fillText(`${(d.store?.name || '').toUpperCase()} PRESENTS`, w / 2 + 2 * s, 8 * s, w - 20 * s);
   ctx.fillStyle = shade(d.color, 0.35);
   const f = fit(ctx, d.title, (z) => `${z}px ${FONT.bungee}`, w - 22 * s, 66 * s, 3, 24 * s, 8 * s, 1.02);
   const blockH = f.lines.length * f.lineH;
@@ -843,6 +867,67 @@ function coverChrome(ctx, w, h, s, d) {
   }
   vhsLogo(ctx, w / 2 - 13 * s, 258 * s, s, 'rgba(255,255,255,.85)');
 }
+
+/**
+ * The whole thumbnail turned on its side, filling the sleeve (16:9 is nearly a sleeve's
+ * shape), so the channel's banner runs up the left edge like a spine title. The title
+ * gets a panel of its own across the bottom (or the top, if that end of the picture is the
+ * quieter one), meeting the banner's dark strip in an L.
+ */
+function coverSideways(ctx, w, h, s, d) {
+  ctx.fillStyle = '#0c0c10';
+  ctx.fillRect(0, 0, w, h);
+  // turned a quarter left: the picture's top is the sleeve's left edge, its left the bottom
+  ctx.save();
+  ctx.translate(0, h);
+  ctx.rotate(-Math.PI / 2);
+  if (d.thumb) drawThumbCover(ctx, d.thumb, 0, 0, h, w, 0.5);
+  else drawArt(ctx, 0, 0, h, w, d.seed, d.color);
+  ctx.restore();
+
+  const spine = (d.look?.banner || 0) * w;
+  const ph = 104 * s;
+  // the panel covers the end of the picture with less going on (its left third is the
+  // bottom of the sleeve; its right third, the top)
+  const cols = d.look?.cols || [];
+  const third = Math.round(cols.length * (ph / h));
+  const sum = (a) => a.reduce((n, e) => n + e, 0);
+  const top = sum(cols.slice(cols.length - third)) < sum(cols.slice(0, third)) - 0.06;
+  const py = top ? 0 : h - ph;
+  mark(ctx, false, (c) => c.rect(spine, py, w - spine, ph));
+  ctx.fillStyle = '#0c0c10';
+  ctx.fillRect(spine, py, w - spine, ph);
+  ctx.fillStyle = d.color;
+  ctx.fillRect(spine, top ? ph - 3 * s : py, w - spine, 3 * s);
+
+  // in the panel: the shelf, the title, then the year, running time and the VHS mark
+  const x = spine + 9 * s;
+  const tw = w - x - 9 * s;
+  let y = py + (top ? 9 : 12) * s;
+  ctx.fillStyle = d.color;
+  ctx.font = `${10 * s}px ${FONT.bebas}`;
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'top';
+  ctx.fillText(d.aisleName.toUpperCase(), x, y, tw);
+  y += 12 * s;
+  ctx.fillStyle = '#fff';
+  const f = fit(ctx, d.title, (z) => `${z}px ${FONT.anton}`, tw, 58 * s, 4, 26 * s, 8 * s, 1.0);
+  drawLines(ctx, f, x, y + (58 * s - f.lines.length * f.lineH) / 2, tw, 'left');
+  const fy = py + ph - (top ? 22 : 19) * s;
+  vhsLogo(ctx, x, fy, s, 'rgba(255,255,255,.8)');
+  const meta = [d.year, d.duration].filter(Boolean).join('  ·  ');
+  if (meta) {
+    ctx.fillStyle = 'rgba(255,255,255,.75)';
+    ctx.font = `${12 * s}px ${FONT.vt}`;
+    ctx.textAlign = 'right';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(meta, w - 9 * s, fy + 5.5 * s, tw - 32 * s);
+  }
+  // (a sticker, if it gets one, goes on the picture, clear of the panel)
+  return [w - 22 * s, top ? h - 30 * s : 30 * s];
+}
+
+const LAYOUT_DRAW = { classic: coverClassic, bleed: coverBleed, block: coverBlock, chrome: coverChrome, sideways: coverSideways };
 
 // ---------------------------------------------------------------- back cover + spine
 

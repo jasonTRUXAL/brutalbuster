@@ -88,7 +88,7 @@ test('buildCatalog: override > playlist > keyword > default', () => {
     ['ccccccccccc', [{ title: 'Aerobic Tapes', size: 4 }]],
     ['ddddddddddd', [{ title: 'Grandpa’s Basement', size: 9 }]],
   ]);
-  const overrides = { eeeeeeeeeee: { aisle: 'Holiday', year: 1979 } };
+  const overrides = { eeeeeeeeeee: { aisle: 'Holiday', year: 1979, cover: 'block' } };
   const { catalog } = buildCatalog({ config, overrides, channel, videos, memberships, now: '2026-01-01T00:00:00.000Z' });
   const aisleOf = Object.fromEntries(catalog.videos.map((x) => [x.youtubeId, x.aisle]));
   assert.equal(aisleOf.aaaaaaaaaaa, 'horror');
@@ -98,6 +98,8 @@ test('buildCatalog: override > playlist > keyword > default', () => {
   assert.equal(aisleOf.eeeeeeeeeee, 'holiday');
   assert.equal(catalog.videos.find((x) => x.youtubeId === 'bbbbbbbbbbb').title, 'Some Tape');
   assert.equal(catalog.videos.find((x) => x.youtubeId === 'eeeeeeeeeee').year, 1979);
+  assert.equal(catalog.videos.find((x) => x.youtubeId === 'eeeeeeeeeee').cover, 'block');
+  assert.equal(catalog.videos.find((x) => x.youtubeId === 'aaaaaaaaaaa').cover, undefined);
   assert.equal(catalog.store.channelName, 'Tape Vault');
   assert.deepEqual(validateCatalog(catalog).errors, []);
 });
