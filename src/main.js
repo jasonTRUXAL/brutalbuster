@@ -582,6 +582,7 @@ async function main() {
   ui.on('leaveCar', () => leaveCar(true));
   ui.on('radioToggle', () => radio.toggle());
   ui.on('radioNext', () => radio.next());
+  ui.on('radioVolume', () => radio.stepVolume());
   ui.on('carSpot', (spot, prize) => {
     decor.set(spot, prize);
     dressCar(store.car, decor, known);
@@ -1250,6 +1251,7 @@ async function main() {
     endCarDrag(e);
     if (b?.act === 'toggle') radio.toggle();
     else if (b?.act === 'next') radio.next();
+    else if (b?.act === 'volume') radio.stepVolume();
     if (b) sound('pickup');
   });
   canvas.addEventListener('pointercancel', endCarDrag);
@@ -1773,7 +1775,7 @@ async function main() {
     theater.update(dt, camera); // the couch's camera, the tape playing
     carSeat.update(dt, camera); // getting in and out of your car
     if (mode === 'car') dresser.frame(); // (the spots' rings follow the view)
-    radio.update(camera.position, carSeat.car && carSeat.car === radio.car, roomAt(plan, camera.position) !== 'outside'); // (muffled once you're out, unheard indoors)
+    radio.update(camera.position, carSeat.car && carSeat.car === radio.car, roomAt(plan, camera.position) !== 'outside', dt); // (muffled once you're out, unheard indoors)
     showPrizes(store.car, camera.position.distanceToSquared(store.car.position) < 18 * 18);
     if (mode === 'walk') {
       // (on a touchscreen there's no crosshair: only the VCR's prompt shows)
@@ -1845,7 +1847,7 @@ async function main() {
       pillowKey = key;
     }
     showPrizes(store.driveIn.car, camera.position.distanceToSquared(store.driveIn.car.position) < 18 * 18);
-    if (store.car.userData.prizesShown || store.driveIn.car.userData.prizesShown) lcd.update(dt, radio.title, radio.on);
+    if (store.car.userData.prizesShown || store.driveIn.car.userData.prizesShown) lcd.update(dt, radio.display, radio.on || radio.volShown > 0); // (VOL shows even while it's muted)
     // a visit that runs past midnight counts for the new day too
     if (mode !== 'splash' && (dayCheck += dt) > 30) {
       dayCheck = 0;

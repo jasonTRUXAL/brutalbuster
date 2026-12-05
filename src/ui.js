@@ -309,12 +309,13 @@ export class UI {
   }
 
   /** The car radio's row in the panel: what's on ({ title, on, tracks }); none without tracks. */
-  setRadio({ title, on, tracks }) {
+  setRadio({ title, on, tracks, volume }) {
     const row = $('.car-radio', this.car);
     row.hidden = !tracks;
     row.classList.toggle('off', !on);
     $('.cr-title', row).textContent = title; // (muted: greyed out, and the button says Unmute)
     $('[data-act="radioToggle"]', row).textContent = on ? 'Mute' : 'Unmute';
+    $('[data-act="radioVolume"]', row).textContent = `Vol ${volume}`;
   }
 
   /** In your car at the drive-in: what's on (`feature`), and whether it's showtime (`live`). */

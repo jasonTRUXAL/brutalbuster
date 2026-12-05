@@ -1,17 +1,66 @@
 // Your car's radio: MP3s from public/custom/ (named in custom.json's `radio` list; see
-// docs/custom.md), played in order and round again. It's in whichever car you last got
-// into: the one out front turns it on as you get in; the drive-in's starts off (the film's
-// on), though you can turn it on. "Mute" really pauses it. Get out and it keeps playing,
-// muffled by the closed windows, fading out a few metres away; out of earshot it pauses
-// itself, and picks up again if you come back while it's still on.
-// It's played by an <audio> element routed into the store's sound (audio.js), so the
-// sound switch and a hidden tab quieten it too. The radio's display (RadioDisplay) scrolls
-// the artist and song, like a car stereo's LCD.
+// docs/custom.md), shuffled each load and played round again in that order. It's in
+// whichever car you last got into: the one out front turns it on as you get in; the
+// drive-in's starts off (the film's on), though you can turn it on. "Mute" really pauses
+// it. Get out and it keeps playing, muffled by the closed windows, fading out a few
+// metres away; out of earshot it pauses itself, and picks up again if you come back
+// while it's still on.
+// It's played by an <audio> element through the store's audio context (audio.js), so the
+// sound switch and a hidden tab quieten it too, but straight to the speakers, round the
+// store's compressor (it flattened finished songs: the radio sounded far quieter than a
+// tape in the lounge). Its volume is a step of VOLUMES, kept on the device (bb.radioVol).
+// The radio's display (RadioDisplay) scrolls the artist and song, like a car stereo's
+// LCD, and shows the volume for a moment when it's changed.
 import * as THREE from 'three';
 import { clamp } from './util.js';
 
 const HEARD = 9; // metres from the car it's audible (outside), and beyond which it stops
 const MUFFLED = 0.2; // how loud it is just outside the car, through the glass (any louder and it filled the lot)
+export const VOLUMES = [25, 50, 75, 100]; // the volume button's steps (percent)
+export const DEFAULT_VOLUME = 75;
+const VOL_KEY = 'bb.radioVol';
+const SHOW_VOL = 1.6; // seconds the display shows VOL after it's changed
+
+/** The step after `v` (round from 100 to 25); anything unknown goes to the default. */
+export function nextVolume(v) {
+  const i = VOLUMES.indexOf(v);
+  return i < 0 ? DEFAULT_VOLUME : VOLUMES[(i + 1) % VOLUMES.length];
+}
+
+/** A saved volume, if it's one of the steps; otherwise the default. */
+export function parseVolume(v) {
+  const n = Number(v);
+  return VOLUMES.includes(n) ? n : DEFAULT_VOLUME;
+}
+
+/**
+ * The tracks in a new order (Fisher-Yates). Deliberately not seeded like the store's other
+ * randomness: a different running order each load is the point, and it changes nothing
+ * that's drawn or tested.
+ */
+export function shuffled(list, random = Math.random) {
+  const out = list.slice();
+  for (let i = out.length - 1; i > 0; i--) {
+    const j = Math.floor(random() * (i + 1));
+    [out[i], out[j]] = [out[j], out[i]];
+  }
+  return out;
+}
+
+const loadVol = () => {
+  try {
+    return localStorage.getItem(VOL_KEY);
+  } catch {
+    return null; // (private browsing: not remembered)
+  }
+};
+const saveVol = (v) => {
+  try {
+    localStorage.setItem(VOL_KEY, String(v));
+  } catch {
+    // (not remembered)
+  }
+};
 
 /** The manifest's `radio` list ("file.mp3" or { file, artist, title }) as [{ url, artist, title }]. */
 export function radioTracks(list, resolve) {
@@ -29,10 +78,12 @@ export function titleFrom(file) {
 }
 
 export class CarRadio {
-  constructor(tracks, audio) {
-    this.tracks = tracks;
+  constructor(tracks, audio, { shuffle = true } = {}) {
+    this.tracks = shuffle ? shuffled(tracks) : tracks;
     this.audio = audio; // the store's StoreAudio
     this.index = 0;
+    this.volume = parseVolume(loadVol());
+    this.volShown = 0; // seconds left showing VOL on the display
     this.on = false; // what you want (Mute / Unmute)
     this.car = null; // the car it's playing in
     this.el = null;
@@ -44,6 +95,20 @@ export class CarRadio {
     const t = this.tracks[this.index];
     if (!t) return '';
     return t.artist ? `${t.artist} - ${t.title}` : t.title;
+  }
+
+  /** What the display shows: the volume, just after it's changed, otherwise what's on. */
+  get display() {
+    return this.volShown > 0 ? `VOL ${this.volume}` : this.title;
+  }
+
+  /** The volume button: the next step, remembered on this device. */
+  stepVolume() {
+    if (!this.tracks.length) return;
+    this.volume = nextVolume(this.volume);
+    this.volShown = SHOW_VOL;
+    saveVol(this.volume);
+    this._changed();
   }
 
   /** You got into `car`: the radio's in there now (`play`: turn it on, or off). */
@@ -73,7 +138,7 @@ export class CarRadio {
   }
 
   _changed() {
-    this.onChange?.({ title: this.title, on: this.on, tracks: this.tracks.length });
+    this.onChange?.({ title: this.title, on: this.on, tracks: this.tracks.length, volume: this.volume });
   }
 
   /** The <audio> element and its route into the store's sound (made on first play: after a click). */
@@ -86,7 +151,7 @@ export class CarRadio {
     el.addEventListener('error', () => console.warn(`[radio] couldn't play ${el.src}`));
     this.el = el;
     const ctx = this.audio?.ctx;
-    if (ctx && this.audio.master) {
+    if (ctx) {
       this.gain = ctx.createGain();
       this.gain.gain.value = 0;
       this.filter = ctx.createBiquadFilter();
@@ -94,7 +159,7 @@ export class CarRadio {
       this.filter.frequency.value = 18000;
       ctx.createMediaElementSource(el).connect(this.filter);
       this.filter.connect(this.gain);
-      this.gain.connect(this.audio.master);
+      this.gain.connect(ctx.destination); // (round the compressor: see the top)
     } else el.volume = 0; // (no Web Audio: set straight on the element)
     this._load();
   }
@@ -114,7 +179,8 @@ export class CarRadio {
    * Each frame: how loud it is where you are (`inside`: you're in the car it's in;
    * `indoors`: you're in the store, where it isn't heard through the walls).
    */
-  update(pos, inside, indoors = false) {
+  update(pos, inside, indoors = false, dt = 0) {
+    if (this.volShown > 0) this.volShown = Math.max(0, this.volShown - dt);
     if (!this.el || !this.car) return;
     let level = 1;
     if (indoors && !inside) level = 0;
@@ -125,11 +191,12 @@ export class CarRadio {
     // out of earshot it stops; back in earshot (and still on), it carries on
     if (this.on && level <= 0 && !this.el.paused) this.el.pause();
     else if (this.on && level > 0 && this.el.paused) this._play();
+    const loud = (this.volume / 100) * level * (this.audio?.enabled === false ? 0 : 1); // (the sound switch: it's not under the store's master volume)
     if (this.gain) {
       const t = this.audio.ctx.currentTime;
-      this.gain.gain.setTargetAtTime(0.55 * level, t, 0.12);
+      this.gain.gain.setTargetAtTime(loud, t, 0.12);
       this.filter.frequency.setTargetAtTime(inside ? 18000 : 650, t, 0.15);
-    } else this.el.volume = clamp(0.55 * level, 0, 1);
+    } else this.el.volume = clamp(loud, 0, 1);
   }
 }
 

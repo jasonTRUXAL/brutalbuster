@@ -97,7 +97,7 @@ says so), else the day's board's own, else one of these, else the store's painte
 
 ## Car radio
 
-Your car's radio plays its MP3s in order, then round again. In admin mode it's **Store → Car radio** (upload an MP3, then add it with its artist and title). In `custom.json`:
+Your car's radio plays its MP3s shuffled (a new order each time the store's loaded), then round again in that order. In admin mode it's **Store → Car radio** (upload an MP3, then add it with its artist and title). In `custom.json`:
 
 ```json
 "radio": [
@@ -114,7 +114,9 @@ placeholders, made in code; take them out of the list (and the folder) once you 
 
 It comes on when you get into your car out front; at the drive-in it starts muted, so it
 doesn't talk over the film. **Mute** (on the panel, or the left button under the radio's
-display) pauses it, and **Next** skips to the next song. Get out and it keeps playing,
+display) pauses it, **Vol** (the middle button) steps the volume through 25, 50, 75 and 100
+(75 to start; the display shows it for a moment, and it's remembered on that device), and
+**Next** skips to the next song. Get out and it keeps playing,
 muffled, for a few metres. Keep songs to a few MB each (an MP3 at 128 kbps is about 1 MB a
 minute): they're only downloaded when the radio's first turned on. An empty list means no radio.
 

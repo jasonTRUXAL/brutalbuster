@@ -104,8 +104,9 @@ export const LOOK_VIEWS = new Set(['free', 'drive']);
  * y0, y1, z0, z1): clicked from inside, they're the same as the panel's.
  */
 export const RADIO_BUTTONS = [
-  { act: 'toggle', label: 'Mute', box: [0.285, 0.3, 0.62, 0.67, -0.07, -0.012] },
-  { act: 'next', label: 'Next track', box: [0.285, 0.3, 0.62, 0.67, 0.012, 0.07] },
+  { act: 'toggle', label: 'Mute', box: [0.285, 0.3, 0.62, 0.67, -0.072, -0.032] },
+  { act: 'volume', label: 'Volume', box: [0.285, 0.3, 0.62, 0.67, -0.02, 0.02] },
+  { act: 'next', label: 'Next track', box: [0.285, 0.3, 0.62, 0.67, 0.032, 0.072] },
 ];
 const _inv = new THREE.Matrix4();
 const _ray = new THREE.Ray();
@@ -265,18 +266,22 @@ export function buildCar(color = 0x1f6f78) {
   box(light(0x2f7f8c), 0.42, 0.44, DASH_TOP + 0.005, 0.99, -SEAT_Z - 0.16, -SEAT_Z + 0.16); // the dials, lit
   box(trim, 0.3, 0.42, 0.45, 0.8, -0.12, 0.12); // the middle of the dash, down to the console
   box(light(0x2f8f52), 0.29, 0.3, 0.7, 0.75, -0.08, 0.08); // the radio's display, round the back (its LCD's in front, nearby: see below)
-  // and its two buttons (RADIO_BUTTONS): mute (two bars) and next track (a triangle and a bar)
+  // and its buttons (RADIO_BUTTONS): mute (two bars), volume (three rising bars) and next
+  // track (a triangle and a bar)
   const glyph = light(0xffc46a);
   for (const b of RADIO_BUTTONS) box(dark, ...b.box);
-  const [mx0, , my0, my1, mz0, mz1] = RADIO_BUTTONS[0].box;
+  const [mx0, , my0, my1] = RADIO_BUTTONS[0].box;
   const gy = [my0 + 0.012, my1 - 0.012];
-  const mz = (mz0 + mz1) / 2;
-  for (const dz of [-0.008, 0.008]) box(glyph, mx0 - 0.006, mx0, ...gy, mz + dz - 0.003, mz + dz + 0.003);
-  const [, , ny0, ny1, nz0, nz1] = RADIO_BUTTONS[1].box;
-  const nz = (nz0 + nz1) / 2;
+  const mid = (b) => (b.box[4] + b.box[5]) / 2;
+  const mz = mid(RADIO_BUTTONS[0]);
+  for (const dz of [-0.007, 0.007]) box(glyph, mx0 - 0.006, mx0, ...gy, mz + dz - 0.003, mz + dz + 0.003);
+  const vz = mid(RADIO_BUTTONS[1]);
+  for (const [i, h] of [0.35, 0.65, 1].entries()) box(glyph, mx0 - 0.006, mx0, gy[0], gy[0] + h * (gy[1] - gy[0]), vz + (i - 1) * 0.008 - 0.0025, vz + (i - 1) * 0.008 + 0.0025);
+  const ny = (my0 + my1) / 2;
+  const nz = mid(RADIO_BUTTONS[2]);
   const tri = new THREE.Shape([new THREE.Vector2(-0.01, -0.008), new THREE.Vector2(0.006, 0), new THREE.Vector2(-0.01, 0.008)]);
-  add(glyph, new THREE.ExtrudeGeometry(tri, { depth: 0.006, bevelEnabled: false }).rotateY(-Math.PI / 2).translate(mx0, (ny0 + ny1) / 2, nz)); // (the shape's x runs along the car's z; it stands out toward you)
-  box(glyph, mx0 - 0.006, mx0, (ny0 + ny1) / 2 - 0.008, (ny0 + ny1) / 2 + 0.008, nz + 0.008, nz + 0.012);
+  add(glyph, new THREE.ExtrudeGeometry(tri, { depth: 0.006, bevelEnabled: false }).rotateY(-Math.PI / 2).translate(mx0, ny, nz)); // (the shape's x runs along the car's z; it stands out toward you)
+  box(glyph, mx0 - 0.006, mx0, ny - 0.008, ny + 0.008, nz + 0.008, nz + 0.012);
   box(trim, -0.62, 0.3, FLOOR, 0.52, -0.1, 0.1); // console
   box(trim, 0.04, 0.06, 0.52, 0.66, -0.01, 0.01); // the gear stick
   box(trim, 0.025, 0.075, 0.66, 0.71, -0.025, 0.025);
