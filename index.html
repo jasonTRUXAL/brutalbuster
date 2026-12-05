@@ -3,10 +3,29 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-    <meta name="theme-color" content="#0a0f26" />
-    <title>Brutalbuster Video</title>
-    <meta name="description" content="Walk the aisles of a retro video store and pick a tape to watch — rare VHS transfers, shelved like it's 1994." />
+    <!-- (the card's yellow: also the stripe down the side of a Discord link preview) -->
+    <meta name="theme-color" content="#ffc61a" />
+    <title>Brutalbuster</title>
+    <meta name="description" content="Welcome to Brutalbuster, your walk-in ’90s video store for VHS rentals starring brutalmoose, and the place to feed your gacha collection." />
+    <!-- The membership card (scripts/brand-images.mjs makes the PNGs and the .ico from the SVG) -->
     <link rel="icon" href="favicon.svg" type="image/svg+xml" />
+    <link rel="icon" href="favicon-32.png" type="image/png" sizes="32x32" />
+    <link rel="apple-touch-icon" href="apple-touch-icon.png" />
+    <link rel="manifest" href="site.webmanifest" />
+    <!-- A shared link's preview (Discord, etc.): the shop front at dusk, also from
+         brand-images.mjs. The addresses must be absolute; a tape's page (t/<id>/) has its own. -->
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="Brutalbuster" />
+    <meta property="og:title" content="Brutalbuster" />
+    <meta property="og:description" content="Welcome to Brutalbuster, your walk-in ’90s video store for VHS rentals starring brutalmoose, and the place to feed your gacha collection." />
+    <meta property="og:url" content="https://brutalbuster.com/" />
+    <meta property="og:image" content="https://brutalbuster.com/og-image.png" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:image:alt" content="The Brutalbuster Video shop front at dusk, its neon sign lit and the shelves showing through the glass" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="Brutalbuster" />
+    <meta name="twitter:image" content="https://brutalbuster.com/og-image.png" />
     <script>
       // The catalogs start downloading now, alongside the script, instead of once it's run
       // (on a phone's connection, about half a second sooner). fetchEarly() in util.js

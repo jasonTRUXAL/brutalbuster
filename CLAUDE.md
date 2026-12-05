@@ -1,4 +1,4 @@
-# Brutalbuster Video
+# Brutalbuster
 
 A first-person 1990s video rental store that runs in the browser. Its shelves hold only the videos from one YouTube channel, [brutalmoose](https://www.youtube.com/brutalmoose) (set in `store.config.json`). Built with Vite and Three.js in plain ES modules: no framework, no TypeScript, and no 3D models or image assets. Everything is painted procedurally on `<canvas>`. The README is the user-facing guide; this file is for working on the code. Where the project is headed (theater room, streaming-archive area, VHS vault) and the content decisions so far are in `docs/roadmap.md` and `docs/channel-notes.md`. Read them before changing what gets shelved.
 
@@ -10,6 +10,7 @@ npm run check          # everything CI runs: lint, catalog, unit, build, browser
 npm run check:fast     # lint + catalog contract + unit tests (~2s), for quick feedback
 npm test               # unit tests only (node --test, no browser)
 npm run test:smoke     # Playwright against the dev server, using installed Edge/Chrome
+node scripts/brand-images.mjs   # redraw the favicon PNGs/ICO and the link preview (public/og-image.png, the shop front at dusk; BB_SHOTS to scout framings)
 npm run sync           # rebuild public/catalog.json and each area's catalog (public/streams.json) from YouTube
 npm run preview:cf     # serve the built dist/ and the API on Cloudflare's runtime (wrangler dev), http://localhost:8787
 BB_API=http://localhost:8787 npm run dev   # the dev server (hooks and all) with /api/* sent to that Worker: play as a member

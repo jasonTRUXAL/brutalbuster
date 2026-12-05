@@ -1,4 +1,4 @@
-# Brutalbuster Video
+# Brutalbuster
 
 A walk-in, first-person 1990s video rental store that runs in the browser. Every tape on the shelves is a video from one YouTube channel — VHS transfers of public-domain and otherwise unavailable tapes — shelved by genre, face-out, with procedurally generated box art built from each video's thumbnail.
 
