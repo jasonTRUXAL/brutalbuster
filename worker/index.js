@@ -9,7 +9,7 @@
 //   PUT  /api/save            save progress: { set: { key: value }, remove: [key] } (the car, the front door)
 //   POST /api/act             tokens and prizes: the game's actions, decided here (economy.js)
 //   GET  /api/plays           how many times each prize-corner machine's been played today
-//   …/api/custom, /api/publish, /api/pull, /api/media, /media/*: the store's own content (content.js)
+//   …/api/custom, /api/publish, /api/pull, /api/media(/<file>), /media/*: the store's own content (content.js)
 //   …/api/admin/staff: owners, admins and mods (staff.js)
 //   …/api/admin/*: admin mode's records of the content, and its draft (catalog.js)
 //   GET  /api/presence        a WebSocket to a room of who else is in the store (presence.js)
@@ -26,7 +26,7 @@ import { cookie, json, parseCookies, randomId, safeReturn, sha256 } from './http
 import { actions, playsToday, savedEconomy } from './economy.js';
 import { roleOf, staff } from './staff.js';
 import { SCOPES, membership, refreshed, sealRefresh } from './twitch.js';
-import { getContent, listMedia, publish, pull, serveMedia, upload } from './content.js';
+import { deleteMedia, getContent, listMedia, publish, pull, serveMedia, upload } from './content.js';
 import { catalog } from './catalog.js';
 import { memberNumber } from '../src/membership.js';
 
@@ -82,12 +82,14 @@ async function route(request, url, env, ctx) {
       return m === 'POST' ? jsonOnly(request) || pull(env, (await session(request, env))?.user) : notAllowed();
     case '/api/media': {
       const s = await session(request, env);
-      if (m === 'GET') return listMedia(env, s?.user);
+      if (m === 'GET') return listMedia(env, s?.user, url);
       // (a file's bytes as they are: never a form's type, which another site could send without asking)
       if (m === 'POST') return /^(multipart|application\/x-www-form|text\/plain)/.test(request.headers.get('Content-Type') || '') ? json({ error: 'Send the file as it is' }, 415) : upload(request, env, s?.user);
       return notAllowed();
     }
     default:
+      // (a DELETE has no body, and the session cookie is SameSite: another site can't send one)
+      if (url.pathname.startsWith('/api/media/')) return m === 'DELETE' ? deleteMedia(url, env, (await session(request, env))?.user) : notAllowed();
       if (url.pathname.startsWith('/api/admin/')) {
         if (m !== 'GET' && m !== 'DELETE' && jsonOnly(request)) return jsonOnly(request);
         // (a DELETE has no body; it can't come from another site's form, and the session cookie is SameSite)

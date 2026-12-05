@@ -33,12 +33,15 @@ export const loadStaff = () => call('admin/staff', { cache: 'no-store' });
 /** Make a Twitch name an admin or mod (`role`), or (null) take their role away (by `id`). */
 export const setStaff = (login, role, id) => (role ? call('admin/staff', asJson('POST', { login, role })) : call(`admin/staff/${encodeURIComponent(id)}`, { method: 'DELETE' }));
 
-/** Upload a File: { url ('/media/…'), name, size }. */
-export const uploadFile = (file) =>
-  call('media', { method: 'POST', headers: { 'Content-Type': file.type || 'application/octet-stream', 'X-File-Name': encodeURIComponent(file.name) }, body: file });
+/** Upload a File into a folder (media-folders.js's FOLDERS): { url ('/media/…'), name, size, folder }. */
+export const uploadFile = (file, folder = '') =>
+  call('media', { method: 'POST', headers: { 'Content-Type': file.type || 'application/octet-stream', 'X-File-Name': encodeURIComponent(file.name), 'X-File-Folder': folder }, body: file });
 
-/** The uploaded files: { files: [{ url, name, size, at }] }. */
+/** The uploaded files: { files: [{ url, name, size, at, folder, usedBy }], canDelete }. */
 export const listFiles = () => call('media', { cache: 'no-store' });
+
+/** Delete an uploaded file (its '/media/…' url): refused (409, naming them) while anything uses it. */
+export const deleteFile = (url) => call(`media/${url.split('/').pop()}`, { method: 'DELETE' });
 
 /** Admin mode's records (worker/catalog.js): everything, with who made and changed what. */
 export const loadCatalog = () => call('admin/catalog', { cache: 'no-store' });

@@ -16,11 +16,13 @@
 //   GET  /api/custom        the live list (?draft: the draft, for staff), its version, and what this visitor may do
 //   POST /api/publish       staging's content into brutalbuster.com's draft (owners, admins, on staging)
 //   POST /api/pull          brutalbuster.com's live content to staging (owners, admins, on staging)
-//   POST /api/media         upload a file (staff): its bytes, named by X-File-Name
-//   GET  /api/media         the uploaded files (staff)
+//   POST /api/media         upload a file (staff): its bytes, named by X-File-Name, its folder X-File-Folder
+//   GET  /api/media         the uploaded files (staff), each with its folder and what uses it
+//   DELETE /api/media/<file> delete one (owners, admins), if nothing uses it
 //   GET  /media/<file>      an uploaded file (anyone)
 import { MEDIA, mediaExt, sniff } from '../src/custom-check.js';
 import { can } from '../src/roles.js';
+import { folderName, folderOf, usedBy, uses } from '../src/media-folders.js';
 import { json } from './http.js';
 import { roleOf } from './staff.js';
 
@@ -191,22 +193,69 @@ export async function upload(request, env, user) {
   // (named by what's in it: the same file twice is one file, and its address never changes)
   const hex = [...new Uint8Array(await crypto.subtle.digest('SHA-256', bytes))].map((b) => b.toString(16).padStart(2, '0')).join('');
   const key = `${hex.slice(0, 32)}.${ext === 'jpeg' ? 'jpg' : ext}`;
-  await env.MEDIA.put(key, bytes, { httpMetadata: { contentType: MEDIA[ext].type }, customMetadata: { name, by: String(user.id) } });
-  return json({ ok: true, url: `/media/${key}`, name, size: bytes.length });
+  // (its folder, media-folders.js: a label kept with it, not part of its address)
+  const folder = folderName(request.headers.get('X-File-Folder'));
+  await env.MEDIA.put(key, bytes, { httpMetadata: { contentType: MEDIA[ext].type }, customMetadata: { name, by: String(user.id), ...(folder ? { folder } : {}) } });
+  return json({ ok: true, url: `/media/${key}`, name, size: bytes.length, folder: folder || 'other' });
 }
 
-export async function listMedia(env, user) {
-  if (!can(await roleOf(env, user), 'content')) return json({ error: 'Staff only' }, 403);
+/**
+ * Everything that uses a file, in any content that can reach it (media-folders.js's
+ * uses()): this store's live list and draft, and on staging brutalbuster.com's too (both
+ * stores share the files). Not staging's content when this is brutalbuster.com: it can't
+ * see staging's database.
+ */
+export async function mediaUses(env, url) {
+  const out = [];
+  const draft = async (db, where) => {
+    if (await draftRow(db)) out.push(...uses((await assemble(db, 'draft_')).custom, where));
+  };
+  out.push(...uses((await liveContent(env, url)).custom));
+  await draft(env.DB, 'in the draft');
+  if (env.PROD_DB) {
+    const live = (await env.PROD_DB.prepare('SELECT version FROM content WHERE id = ?').bind(ID).first().catch(() => null))?.version;
+    if (live) out.push(...uses((await assemble(env.PROD_DB)).custom, 'on brutalbuster.com'));
+    await draft(env.PROD_DB, 'in brutalbuster.com’s draft');
+  }
+  return out;
+}
+
+export async function listMedia(env, user, url) {
+  const role = await roleOf(env, user);
+  if (!can(role, 'content')) return json({ error: 'Staff only' }, 403);
   if (!env.MEDIA) return json({ files: [] });
+  const used = await mediaUses(env, url);
   const files = [];
   let cursor;
   do {
     const page = await env.MEDIA.list({ cursor, include: ['customMetadata'], limit: 1000 });
-    for (const o of page.objects) files.push({ url: `/media/${o.key}`, name: o.customMetadata?.name || o.key, size: o.size, at: o.uploaded });
+    for (const o of page.objects) {
+      const file = `/media/${o.key}`;
+      files.push({ url: file, name: o.customMetadata?.name || o.key, size: o.size, at: o.uploaded, folder: folderOf(file, o.customMetadata?.folder, used), usedBy: usedBy(file, used) });
+    }
     cursor = page.truncated ? page.cursor : undefined;
   } while (cursor);
   files.sort((a, b) => String(b.at).localeCompare(String(a.at)));
-  return json({ files });
+  return json({ files, canDelete: can(role, 'files') });
+}
+
+/** DELETE /api/media/<file>: gone for good, unless anything still uses it (then 409, naming what). Logged in media_log. */
+export async function deleteMedia(url, env, user) {
+  if (!can(await roleOf(env, user), 'files')) return json({ error: 'Owners and admins only' }, 403);
+  if (!env.MEDIA) return json({ error: 'No file storage here' }, 503);
+  const key = url.pathname.slice('/api/media/'.length);
+  if (!/^[0-9a-f]{32}\.(png|jpg|webp|glb|mp3)$/.test(key)) return json({ error: 'No such file' }, 404);
+  const file = `/media/${key}`;
+  const obj = await env.MEDIA.head(key);
+  if (!obj) return json({ error: 'No such file' }, 404);
+  const used = usedBy(file, await mediaUses(env, url));
+  if (used.length) return json({ error: `Still in use: ${used.join('; ')}. Take it out of ${used.length > 1 ? 'those' : 'that'} first.`, usedBy: used }, 409);
+  await env.MEDIA.delete(key);
+  const name = obj.customMetadata?.name || key;
+  await env.DB.prepare(`INSERT INTO media_log (at, by, action, file, name, folder) VALUES (?, ?, 'deleted', ?, ?, ?)`)
+    .bind(Date.now(), String(user.id), file, name, folderOf(file, obj.customMetadata?.folder))
+    .run();
+  return json({ ok: true, name });
 }
 
 /** GET /media/<file>: an uploaded file, cached for good (its name is its contents). */

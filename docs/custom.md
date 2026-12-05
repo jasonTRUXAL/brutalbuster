@@ -156,6 +156,36 @@ games, boards, backdrops, radio) replaces brutalbuster.com's draft, for an owner
 approve there; and **Copy from brutalbuster.com**, which replaces staging's content with what
 brutalbuster.com's players have now, to work from.
 
+### Files
+
+Every uploaded file, in folders by where it was uploaded from (`src/media-folders.js`).
+Click a folder to open it, and a name in the path above to go back up. Each file shows
+what uses it.
+
+| Uploaded from | Folder |
+|---|---|
+| Prizes > a figurine's model | `prizes/models/` |
+| Prizes > a sticker's or pin's picture | `prizes/png/` |
+| Prizes > a set's capsule machine label | `artwork/capsule/` |
+| Prizes > a set's Moose Droppings backdrop, and Moose Droppings > backdrops | `artwork/moosedroppings/` |
+| Moose Droppings > a board's picture (the board editor) | `artwork/moosedroppings/boards/` |
+| Store > Floor > Carpet, Floor tiles, Welcome mat | `store/carpet/`, `store/floortiles/`, `store/welcomemat/` |
+| Store > Car radio | `audio/car/` |
+| anything else | `other/` |
+
+A folder is a label kept with the file in R2 (its `folder` metadata), not part of its
+address: a file is still `/media/<hash>.<ext>`, so nothing saved changes, and the same file
+uploaded twice is still one file (in the folder it was last uploaded to). A file uploaded
+before folders goes in the folder of whatever uses it, worked out each time the list is
+read; one nothing uses is in `other/`.
+
+Owners and admins can **Delete** a file (press twice); mods can't, because a deletion can't
+wait in a draft and both stores share the files. A file anything still uses can't be
+deleted: the store says what (a prize, retired or not, a set's art, a backdrop, a board, the
+floor, the radio), in the live content, the draft, and on staging brutalbuster.com's live
+content and draft too. brutalbuster.com can't see staging's content, so deleting there
+doesn't check it. Every deletion is logged, with who did it (`media_log`, migrations/0010).
+
 ## Where there's no server: custom.json
 
 A copy of the site without its server (GitHub Pages, `npm run dev`) reads
