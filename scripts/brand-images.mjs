@@ -2,7 +2,8 @@
 // Makes the site's pictures that aren't the game: the favicon's PNG and ICO copies (from
 // public/favicon.svg, the membership card), the home-screen icons, and the link preview
 // (public/og-image.png, 1200×630: what Discord and the like show for a shared link), a
-// shot of the shop front from the lot at dusk, rendered by the real game in a browser.
+// low three-quarter shot of the shop front past your car at dusk, rendered by the real game
+// in a browser from a free camera, then graded (glow, vignette) with the address on it.
 // The outputs are committed; run this again when the favicon or the shop front changes.
 //
 //   node scripts/brand-images.mjs            # both
@@ -15,6 +16,7 @@
 import { writeFileSync, existsSync } from 'node:fs';
 import { resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { tmpdir } from 'node:os';
 import { createServer } from 'vite';
 import { chromium } from '@playwright/test';
 /* global window, document, location, Image */ // (in the page: page.evaluate)
@@ -24,9 +26,13 @@ const PUBLIC = resolve(ROOT, 'public');
 const what = process.argv[2] || 'all';
 const channel = process.env.PW_CHANNEL || (process.platform === 'win32' ? 'msedge' : 'chrome');
 
-// The shot: where the camera stands (relative to the front door, on the lot), and the time.
-// (BB_SHOT='{"back":8}' overrides any of it, to try another framing)
-const SHOT = { time: 'dusk', back: 8, side: 0.8, yaw: 0, pitch: 0.06, ...JSON.parse(process.env.BB_SHOT || '{}') };
+// The shot, from a free camera (not the player's: any height, any aim, any lens). Metres,
+// relative to the front door's threshold: x along the shop front (+ is right, seen from
+// the lot), y up from the ground, z out onto the lot. `at` is what it looks at, `fov` the
+// lens (vertical degrees; smaller is longer), `roll` a slight dutch tilt in radians.
+// BB_SHOT='{"from":[…]}' overrides any of it; BB_SHOTS='[{…},{…}]' renders each as
+// og-scout-N.png in BB_OUT (or the system's temp folder) instead, to compare framings.
+const SHOT = { time: 'dusk', from: [10, 0.7, 10], at: [-0.5, 2.6, 0], fov: 42, roll: 0, ...JSON.parse(process.env.BB_SHOT || '{}') };
 
 /** An .ico holding PNGs (every browser since Vista reads them), for /favicon.ico requests. */
 function ico(pngs) {
@@ -95,22 +101,45 @@ async function liveCatalogs() {
 
 async function card(page, base) {
   await liveCatalogs();
-  await page.goto(`${base}?manual&time=${SHOT.time}&season=none&people=0&catalog=_live.json&streams=_streams-live.json`);
+  const scouting = process.env.BB_SHOTS ? JSON.parse(process.env.BB_SHOTS).map((o) => ({ ...SHOT, ...o })) : null;
+  const shots = scouting || [SHOT];
+  await page.goto(`${base}?manual&time=${shots[0].time}&season=none&people=0&catalog=_live.json&streams=_streams-live.json`);
   await page.waitForFunction(() => window.__bb?.plan, null, { timeout: 120_000 });
+  for (const [i, shot] of shots.entries()) {
+    const png = await take(page, shot, i === 0);
+    const out = scouting ? resolve(process.env.BB_OUT || tmpdir(), `og-scout-${i + 1}.png`) : resolve(PUBLIC, 'og-image.png');
+    writeFileSync(out, png);
+    console.log(`brand-images: ${scouting ? out : 'public/og-image.png'}`);
+  }
+}
+
+async function take(page, shot, first) {
   await page.evaluate((shot) => {
     const bb = window.__bb;
     bb.setMode('walk');
     const { door, D } = bb.plan;
-    bb.controls.teleport(door.x + shot.side, D / 2 + shot.back, shot.yaw, shot.pitch);
+    const cam = bb.camera;
+    const pos = { x: door.x + shot.from[0], y: shot.from[1], z: D / 2 + shot.from[2] };
+    // (stand the player there too, so the rooms and sounds it works out are for the shot)
+    bb.controls.teleport(pos.x, pos.z, 0, 0);
+    // the free camera: the controls' own placing of the camera, replaced for the shot
+    bb.controls._apply = () => {
+      cam.position.set(pos.x, pos.y, pos.z);
+      cam.up.set(Math.sin(shot.roll), Math.cos(shot.roll), 0);
+      cam.lookAt(door.x + shot.at[0], shot.at[1], D / 2 + shot.at[2]);
+    };
+    cam.fov = shot.fov;
+    cam.updateProjectionMatrix();
+    bb.store.setPhase?.(shot.time);
     bb.advance(0.5);
-  }, SHOT);
+  }, shot);
   // the covers and their thumbnails come in over a few seconds (a frame now and then
   // lets them be painted and sent to the graphics card)
-  for (let i = 0; i < 40; i++) {
+  for (let i = 0; i < (first ? 40 : 6); i++) {
     await page.evaluate(() => window.__bb.advance(0.05));
     await page.waitForTimeout(250);
   }
-  const b64 = await page.evaluate(async () => {
+  const b64 = await page.evaluate(async (shot) => {
     const bb = window.__bb;
     await document.fonts.ready;
     const W = 1200;
@@ -121,8 +150,28 @@ async function card(page, base) {
     const g = c.getContext('2d');
     // (drawn straight after a frame, before the browser clears the WebGL canvas)
     bb.advance(0);
-    g.imageSmoothingQuality = 'high';
-    g.drawImage(bb.renderer.domElement, 0, 0, W, H);
+    const frame = document.createElement('canvas');
+    frame.width = W;
+    frame.height = H;
+    const f = frame.getContext('2d');
+    f.imageSmoothingQuality = 'high';
+    f.drawImage(bb.renderer.domElement, 0, 0, W, H);
+    // the grade: a touch more contrast and colour, the neon's glow (a blurred copy, added),
+    // and a vignette, like a film still
+    g.filter = 'contrast(1.08) saturate(1.15)';
+    g.drawImage(frame, 0, 0);
+    g.filter = 'blur(14px) brightness(1.1)';
+    g.globalCompositeOperation = 'lighter';
+    g.globalAlpha = shot.glow ?? 0.35;
+    g.drawImage(frame, 0, 0);
+    g.filter = 'none';
+    g.globalAlpha = 1;
+    g.globalCompositeOperation = 'source-over';
+    const v = g.createRadialGradient(W / 2, H * 0.45, H * 0.35, W / 2, H * 0.45, W * 0.7);
+    v.addColorStop(0, 'rgba(5, 4, 16, 0)');
+    v.addColorStop(1, 'rgba(5, 4, 16, 0.6)');
+    g.fillStyle = v;
+    g.fillRect(0, 0, W, H);
     // a quiet line along the bottom: the address, on a fade so it reads over the asphalt
     const fade = g.createLinearGradient(0, H - 120, 0, H);
     fade.addColorStop(0, 'rgba(10, 15, 38, 0)');
@@ -140,9 +189,8 @@ async function card(page, base) {
     g.fillStyle = '#f4ecd8';
     g.fillText('VHS RENTALS · PRIZE CORNER · BE KIND, PLEASE REWIND', W - 44, H - 36);
     return c.toDataURL('image/png').split(',')[1];
-  });
-  writeFileSync(resolve(PUBLIC, 'og-image.png'), Buffer.from(b64, 'base64'));
-  console.log('brand-images: public/og-image.png');
+  }, shot);
+  return Buffer.from(b64, 'base64');
 }
 
 const server = await createServer({ root: ROOT, logLevel: 'warn', server: { port: 5198, strictPort: false } });
