@@ -2,8 +2,9 @@
 // Makes the site's pictures that aren't the game: the favicon's PNG and ICO copies (from
 // public/favicon.svg, the membership card), the home-screen icons, and the link preview
 // (public/og-image.png, 1200×630: what Discord and the like show for a shared link), a
-// low three-quarter shot of the shop front past your car at dusk, rendered by the real game
-// in a browser from a free camera, then graded (glow, vignette) with the address on it.
+// three-quarter shot of the shop front at dusk, into the shop and along to the poster cases
+// (the lot emptied of cars), rendered by the real game in a browser from a free camera,
+// then graded (glow, vignette) with the address on it.
 // The outputs are committed; run this again when the favicon or the shop front changes.
 //
 //   node scripts/brand-images.mjs            # both
@@ -30,9 +31,10 @@ const channel = process.env.PW_CHANNEL || (process.platform === 'win32' ? 'msedg
 // relative to the front door's threshold: x along the shop front (+ is right, seen from
 // the lot), y up from the ground, z out onto the lot. `at` is what it looks at, `fov` the
 // lens (vertical degrees; smaller is longer), `roll` a slight dutch tilt in radians.
+// `car: false` leaves your car out of the picture, `cars: false` every car.
 // BB_SHOT='{"from":[…]}' overrides any of it; BB_SHOTS='[{…},{…}]' renders each as
 // og-scout-N.png in BB_OUT (or the system's temp folder) instead, to compare framings.
-const SHOT = { time: 'dusk', from: [10, 0.7, 10], at: [-0.5, 2.6, 0], fov: 42, roll: 0, ...JSON.parse(process.env.BB_SHOT || '{}') };
+const SHOT = { time: 'dusk', from: [7, 1.2, 10], at: [-1.3, 2.9, 0], fov: 28, roll: 0, cars: false, ...JSON.parse(process.env.BB_SHOT || '{}') };
 
 /** An .ico holding PNGs (every browser since Vista reads them), for /favicon.ico requests. */
 function ico(pngs) {
@@ -128,6 +130,9 @@ async function take(page, shot, first) {
       cam.up.set(Math.sin(shot.roll), Math.cos(shot.roll), 0);
       cam.lookAt(door.x + shot.at[0], shot.at[1], D / 2 + shot.at[2]);
     };
+    // (car: false parks your car out of shot; cars: false, every car: the lot's and the street's)
+    bb.store.car.visible = shot.car !== false && shot.cars !== false;
+    for (const name of ['cars', 'car-lights']) bb.scene.getObjectByName(name).visible = shot.cars !== false;
     cam.fov = shot.fov;
     cam.updateProjectionMatrix();
     bb.store.setPhase?.(shot.time);
